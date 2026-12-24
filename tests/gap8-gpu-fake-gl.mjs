@@ -20,6 +20,7 @@ export function fakeGl({ probe = PROBE.expected, compiles = true, links = true, 
     getError: () => error,
     getShaderParameter: () => compiles, getProgramParameter: () => links,
     getShaderInfoLog: () => 'bad shader', getProgramInfoLog: () => 'bad link',
+    isProgram: p => p?.gone !== true,
     useProgram: p => { currentProgram = p; calls.push(['useProgram', p]); },
     getBufferSubData: (target, offset, out) => {
       calls.push(['getBufferSubData', target, offset, out.byteLength]);

@@ -132,7 +132,9 @@ export function preserveState(gl, work) {
   const program = gl.getParameter(gl.CURRENT_PROGRAM), vao = gl.getParameter(gl.VERTEX_ARRAY_BINDING), array = gl.getParameter(gl.ARRAY_BUFFER_BINDING);
   const feedback = gl.getParameter(gl.TRANSFORM_FEEDBACK_BINDING), discard = gl.isEnabled(gl.RASTERIZER_DISCARD);
   try { return work(); } finally {
-    gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, feedback); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, array); gl.useProgram(program);
+    gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, feedback); gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, array);
+    // A disposed material's program lives only while current; it is gone once work() switched, and rebinding it is a GL error.
+    gl.useProgram(program && gl.isProgram(program) ? program : null);
     if (discard) gl.enable(gl.RASTERIZER_DISCARD); else gl.disable(gl.RASTERIZER_DISCARD);
   }
 }

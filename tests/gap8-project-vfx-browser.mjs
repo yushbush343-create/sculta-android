@@ -1,5 +1,5 @@
 // Actual app project export/reimport with a sprite-sheet and graph. Desktop Chromium only.
-// ROOT=<assets> SHEET=... PLAYWRIGHT=... CHROMIUM=... node tests/gap8-project-vfx-browser.mjs
+// ROOT=<assets> SHEET=<balls.png; drawn here if unset> PLAYWRIGHT=... CHROMIUM=... node tests/gap8-project-vfx-browser.mjs
 import assert from 'node:assert/strict';
 const {open} = await import(process.env.KIT ?? './gap8-browser-kit.mjs');
 const {page,errors,close}=await open();
@@ -16,7 +16,11 @@ try {
  await source.focus(); await page.keyboard.press('Enter'); await sink.focus(); await page.keyboard.press('Enter');
  await btn('Materials').tap(); await btn('Add material').tap(); await btn('Use for Emitter 1').tap();
  await root.locator('summary',{hasText:'Import a sprite sheet'}).tap();
- await shown.getByLabel('Picture file (PNG, JPEG or WebP)').setInputFiles(process.env.SHEET);
+ await shown.getByLabel('Picture file (PNG, JPEG or WebP)').setInputFiles(process.env.SHEET ?? {name:'balls.png',mimeType:'image/png',buffer:Buffer.from(await page.evaluate(()=>{
+  const c=Object.assign(document.createElement('canvas'),{width:128,height:64}),g=c.getContext('2d');g.fillStyle='#fc4';
+  for(let i=0;i<8;i++){g.beginPath();g.arc(i%4*32+16,(i>>2)*32+16,4+i,0,7);g.fill();}
+  return c.toDataURL('image/png').split(',')[1];
+ }),'base64')});
  await shown.getByLabel('Sheet rows',{exact:true}).fill('2'); await page.keyboard.press('Tab');
  await btn('Import').tap();
  await root.locator('.vfxe-name',{hasText:'balls'}).waitFor();

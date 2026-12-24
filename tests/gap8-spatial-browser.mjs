@@ -8,7 +8,7 @@ import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT??'playwright');
 const assets=path.resolve(import.meta.dirname,'../app/src/main/assets');
-const html='<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><button id="go">Run spatial QA</button><canvas></canvas><script type="module" src="host.mjs"></script>';
+const html='<!doctype html><link rel="icon" href="data:,"><meta name="viewport" content="width=device-width,initial-scale=1"><button id="go">Run spatial QA</button><canvas></canvas><script type="module" src="host.mjs"></script>';
 const host=`
 import * as THREE from './vendor/three/build/three.module.js';
 import {createRuntime} from './js/vfx-runtime.mjs';

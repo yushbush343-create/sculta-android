@@ -123,7 +123,7 @@ void main() {
   float fade = vColor.a;
   if (uSoft > 0.0) {
     float z = texture2D(uDepth, gl_FragCoord.xy / uResolution).x, n = uNearFar.x, f = uNearFar.y;
-    float scene = uOrtho ? n + z * (f - n) : n * f / (f - z * (f - n));
+    float scene = uOrtho ? n + z * (f - n) : n * f / (f * (1.0 - z) + n * z); // not f - z * (f - n): that cancels to centimetres at near .001, far 10000
     fade *= clamp((scene - vDistance) / uSoft, 0.0, 1.0);
   }
   if (fade * tex.a < 0.003) discard;

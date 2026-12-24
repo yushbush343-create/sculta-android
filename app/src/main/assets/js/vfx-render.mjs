@@ -380,7 +380,7 @@ export function createVfxRenderer({ THREE, scene, materials = null, depthTexture
 // Depth of the solid scene, for soft particles. Run it before the main draw when stats().needsDepth is true:
 // the effect may not sample a depth texture that is attached to the target it is drawn into.
 export function createSceneDepth({ THREE, renderer, width, height }) {
-  const texture = new THREE.DepthTexture(width, height);
+  const texture = new THREE.DepthTexture(width, height, THREE.FloatType); // 24-bit steps are centimetres at 20 m with the viewport range
   const target = new THREE.WebGLRenderTarget(width, height, { depthTexture: texture, depthBuffer: true });
   const material = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
   const cutouts = new Map();

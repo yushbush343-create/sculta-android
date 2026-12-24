@@ -43,6 +43,12 @@ test('the probe puts back the GL state it changed and deletes its objects', () =
   assert.equal(gl.getParameter(gl.CURRENT_PROGRAM), before);
   for (const kind of ['Program', 'Buffer', 'VertexArray', 'TransformFeedback', 'Shader']) assert.equal(count(gl, 'create' + kind), count(gl, 'delete' + kind), kind);
 });
+test('a program its owner deleted while it was current is not bound again', () => {
+  const gl = fakeGl();
+  gl.useProgram({ gone: true });
+  detectCapabilities(gl);
+  assert.equal(gl.getParameter(gl.CURRENT_PROGRAM), null);
+});
 test('features outside the GPU path are named', () => {
   const tri = [0, 0, 0, 1, 0, 0, 0, 1, 0];
   const cases = [[{ collision: { enabled: true } }, /collision/], [{ interaction: { enabled: true } }, /interaction/], [{ graph: { version: 1 } }, /graph/],

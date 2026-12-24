@@ -1,8 +1,9 @@
-// Real WebGL check of the Roblox package. ROOT=app/src/main/assets node tests/gap8-roblox-browser.mjs <run.mjs that exports open()> <output folder>
+// Real WebGL check of the Roblox package. ROOT=app/src/main/assets node tests/gap8-roblox-browser.mjs [run.mjs that exports open()] [output folder]
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
-const { open } = await import(path.resolve(process.argv[2])), out = process.argv[3];
+const { open } = await import(path.resolve(process.argv[2] ?? path.join(import.meta.dirname, 'gap8-browser-kit.mjs'))), out = process.argv[3] ?? path.join(tmpdir(), 'sculta-gap8-roblox');
 await mkdir(out, { recursive: true });
 const { page, errors, close } = await open();
 try {

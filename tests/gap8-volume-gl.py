@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Compiles the volume shader as GLSL ES 3.00 in Mesa (software) and checks pixels against exact absorption.
 Not a browser or phone check. Needs an X display, Mesa GLX and a three.module.js r180 on disk:
-  xvfb-run -a python3 tests/gap8-volume-gl.py /path/to/three.module.min.js [picture-folder]"""
-import ctypes as C, json, math, os, struct, subprocess, sys, zlib
+  python3 tests/gap8-volume-gl.py [/path/to/three.module.js] [picture-folder]   (runs itself under xvfb-run when there is no display)"""
+import ctypes as C, json, math, os, shutil, struct, subprocess, sys, zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if not os.environ.get('DISPLAY') and shutil.which('xvfb-run'): os.execvp('xvfb-run', ['xvfb-run', '-a', sys.executable, *sys.argv])
+THREE = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else ROOT + '/app/src/main/assets/vendor/three/build/three.module.js'
 NODE = r"""
 const [three, root] = process.argv.slice(1);
 const THREE = await import(three);
@@ -45,7 +47,7 @@ live('cloud', { kind: 'cloud' }, 0, [3, -1, 17]);
 live('fog', { kind: 'fog' }, 0, [3, 3, 22]);
 process.stdout.write(JSON.stringify({ vertex: VOLUME_VERTEX, fragment: VOLUME_FRAGMENT, scenes }));
 """
-data = json.loads(subprocess.run(['node', '--input-type=module', '-e', NODE, os.path.abspath(sys.argv[1]), ROOT], check=True, capture_output=True, text=True).stdout)
+data = json.loads(subprocess.run(['node', '--input-type=module', '-e', NODE, THREE, ROOT], check=True, capture_output=True, text=True).stdout)
 
 X, G = C.CDLL('libX11.so.6'), C.CDLL('libGL.so.1')
 P, I, U, F = C.c_void_p, C.c_int, C.c_uint, C.c_float
