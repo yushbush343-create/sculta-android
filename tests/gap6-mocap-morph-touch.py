@@ -107,7 +107,8 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(Quiet, directory=assets)) as 
         page.wait_for_function('()=>!!window.bytes')
         fbx = page.evaluate('window.bytes')
         times = [0, 0.5, 31 / 60, 1.3, 2]
-        result = page.evaluate('''async ([b, times]) => {
+        # With `expected`, the file is compared with those points instead of the open scene's.
+        compare = '''async ([b, times, expected]) => {
           const T = await import('./vendor/three/build/three.module.js');
           const { GLTFLoader } = await import('./vendor/three/examples/jsm/loaders/GLTFLoader.js');
           const points = object => {
@@ -121,10 +122,10 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(Quiet, directory=assets)) as 
             });
             return list;
           };
-          const view = window.__viewport(), live = [], weights = [];
+          const view = window.__viewport(), live = expected ?? [], weights = [];
           let body;
           view.modelRoot.traverse(o => { if (o.isSkinnedMesh) body = o; });
-          for (const t of times) {
+          if (!expected) for (const t of times) {
             view.seekAnimation(t);
             live.push(points(view.modelRoot));
             weights.push(body.morphTargetInfluences[0]);
@@ -155,7 +156,8 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(Quiet, directory=assets)) as 
           const shape = Math.max(...Array.from({ length: g.count }, (_, i) => Math.hypot(g.getX(i), g.getY(i), g.getZ(i))));
           return { worst, live, weights, shape, moved: span(live[0], live[1]), vertices: live[0].length,
             clips: gltf.animations.map(a => a.name), duration: gltf.animations[0].duration };
-        }''', [glb, times])
+        }'''
+        result = page.evaluate(compare, [glb, times, None])
         assert not errors, errors
         assert result['shape'] > 0.001 and result['moved'] > 0.05, (result['shape'], result['moved'])
         assert abs(result['weights'][0]) < 1e-6 and abs(result['weights'][-1] - 1) < 1e-6, result['weights']
@@ -165,9 +167,44 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(Quiet, directory=assets)) as 
         (out / 'editor.json').write_text(json.dumps({'times': times, 'points': result['live']}))
         print('three.js reload PASS', {k: result[k] for k in ('worst', 'vertices', 'shape', 'moved', 'weights', 'clips', 'duration')})
 
+        def export(fmt):
+            page.evaluate('window.bytes=null')
+            page.select_option('#export-format', fmt)
+            page.tap('#export-button')
+            page.wait_for_function('()=>!!window.bytes')
+            return page.evaluate('window.bytes')
+
+        def check(label, data, limit):
+            other = page.evaluate(compare, [data, times, result['live']])
+            assert other['worst'] <= limit and abs(other['duration'] - 2) <= 1e-5, (label, other['worst'], other['duration'])
+            print(label, 'PASS', other['worst'], other['duration'])
+
+        def opened(name, data):
+            page.evaluate('window.__old = window.__viewport().modelRoot')
+            page.evaluate("([n, b]) => window.onNativeImport(n, '', b)", [name, data])
+            if name.endswith('.glb'):
+                page.tap('#run-button')
+            page.wait_for_function('() => window.__viewport().modelRoot && window.__viewport().modelRoot !== window.__old')
+            expect(page.locator('#run-button')).to_be_enabled()
+
+        # Sculta project: save, reopen, export again.
+        project = export('scultaproject')
+        opened('walk.scultaproject', project)
+        check('project reopen', export('glb'), 1e-6)
+        # Through the external file: open the exported GLB in the editor, then write both formats again.
+        opened('again.glb', glb)
+        check('GLB opened and exported as GLB', export('glb'), 1e-5)
+        again = out / 'again'
+        again.mkdir()
+        (again / 'editor.glb').write_bytes(base64.b64decode(export('glb')))
+        (again / 'editor.fbx').write_bytes(base64.b64decode(export('binaryfbx')))
+        (again / 'editor.json').write_text(json.dumps({'times': times, 'points': result['live']}))
+        assert not errors, errors
+
 if len(sys.argv) > 1:
     tool, script = sys.argv[1], str(root / 'tests/gap6-mocap-morph-blender.py')
     command = [tool, '-b', '--python-exit-code', '1', '-P', script, '--'] if Path(tool).name == 'blender' else [tool, '-I', script, '--']
-    subprocess.run(command + [str(out)], check=True)
+    for folder in (out, out / 'again'):
+        subprocess.run(command + [str(folder)], check=True)
 else:
     print('Blender comparison not run; files in', out)

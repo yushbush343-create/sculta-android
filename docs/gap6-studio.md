@@ -33,7 +33,7 @@ The pack page gives distances in studs; the check assumes 1 stud = 0.28 m, as Sc
 
 Limits of Sculta's own that affect this:
 
-* Binary FBX holds 180,000 samples. A 60-bone take with position, rotation and scale keys passes that at about 33 s, so the 60 s take cannot be exported for Studio in one clip. Preflight now warns; the limit is unchanged.
+* Binary FBX holds 500,000 animation keys and 25 MiB (round 5; before, 180,000, which stopped a 60-bone take at about 33 s).
 * `sculta_export` returns at most 4 MiB, and `sculta_keyframe` accepts times up to 30 s.
 * The "Roblox Studio checks" export writes GLB. The Animation Editor imports FBX files, so use Binary FBX for the steps below.
 
@@ -60,3 +60,24 @@ Pass means steps 3, 5 and 6 work without errors and the poses match. Until then 
 Complete means, each compared by sampled world transforms or deformed vertices: (1) GLB and binary FBX exports of a moving, morphed character in independent readers; (2) Sculta's own import of those exports; (3) Sculta project and animation file round trips; (4) timing kept, including a 60-bone 60 s take, off-grid keys and stepped shapes.
 
 Tolerances, set before this round's checks: joints within 1e-4 units and 0.05 degrees at 30 fps frames; duration within 1e-5 s; animation file keys within 1e-12; vertices 1e-5 (three.js), 1e-4 (Blender, on keys and frames), 1e-3 (Blender, between FBX keys); project reopen 1e-6.
+
+### Result
+
+G6.18 is complete on desktop. Evidence:
+
+| Path | Check | Worst difference |
+|---|---|---|
+| Editor export, morphed and moving character → three.js, Blender 5.3.1 (GLB, both FBX readers) | `tests/gap6-mocap-morph-touch.py` | 9.8e-8 and 5.5e-7 units |
+| Sculta project save and reopen → GLB | same | 9.8e-8 |
+| Exported GLB opened in the editor → GLB, FBX | same | 9.8e-8 (GLB), 5.5e-7 (Blender) |
+| 60 bones × 60 s → binary FBX (11.4 MiB) → Sculta import | `tests/gap6-studio-interchange.test.mjs` | within 1e-4 units, 0.05° |
+| Same take, 24 fps keys, stepped bones and shape → Blender | `tests/gap6-studio-interchange-blender.py` | 1.1e-6 units, 3e-5°, shape 0 |
+| Same take → animation file and back | interchange test | within 1e-12 |
+
+Fixed on the way:
+
+* Sculta imported its own FBX (any file with one top node and metre units) 100 times too small: FBXLoader drops the unit scale there, so it is now read from the file.
+* Blender reads every FBX key as linear, which turned stepped tracks into ramps. A hold key 1 ms before each change keeps them stepped.
+* The 60 s take passed neither the FBX sample cap nor the animation file's bone-key cap (now 130,000). Saving an animation file over 25 MiB, which could not be loaded again, is now refused.
+
+Scope: Sculta's FBX import is motion only, so morphs come back in through GLB. The animation file holds the active facial clip only. Roblox Studio import belongs to G6.29.

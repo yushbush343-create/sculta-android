@@ -293,6 +293,11 @@ function writeFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}){
         byTick.set(ticks(time),time);
       }
       for(const time of track.times) byTick.set(ticks(time),time);
+      // Blender and others read every key as linear. A hold key 1 ms before each change keeps a stepped track stepped.
+      if(track.getInterpolation()===T.InterpolateDiscrete) for(let i=1;i<track.times.length;i++){
+        const time=Math.fround(track.times[i]-.001);
+        if(time>track.times[i-1]) byTick.set(ticks(time),time);
+      }
       const entries=[...byTick].sort((a,b)=>a[1]-b[1]).map(([tick,time])=>({tick,time,value:transform(key,interp.evaluate(time))}));
       if(key==='quaternion'&&track.getInterpolation()!==T.InterpolateDiscrete){
         const q=new T.Quaternion();
