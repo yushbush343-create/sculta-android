@@ -1,0 +1,87 @@
+// Deliberately conservative local collaboration: position-only replacement of an
+// indexed static mesh with identical topology, attributes and material groups.
+// The receiving viewport owns materials, history and all editable authoring state.
+import {sha256} from './gap16-storage.mjs';
+import {layersFor} from './sculpt-layers.mjs';
+import {levelsFor} from './multires.mjs';
+import {regions} from './regions.mjs';
+import {faces} from './morph.mjs';
+import {cages} from './retopo.mjs';
+import {organization,visibleInScene} from './outliner.mjs';
+import {joinedNormals,softCopies,setSoftCopies} from './seams.mjs';
+
+const MAGIC=0x314d3653,HEADER=40,MAX_BYTES=2*1024*1024,MAX_VERTICES=160000,MAX_INDICES=480000;
+const encoder=new TextEncoder();
+function assertEditable(view,mesh){
+ if(!mesh?.isMesh||mesh.isSkinnedMesh||mesh.isInstancedMesh||view?.modelRoot?.getObjectById(mesh.id)!==mesh)
+   throw Error('Select one static mesh in the current scene.');
+ if(view.componentMode&&view.componentMode!=='object'||view.sculptMode||view.sculptStroke||view.paint||view.retopo||view.weights)
+   throw Error('Close active mesh editing before sharing geometry.');
+ if(view.riggedMeshes?.has(mesh)||view.modifierStacks?.get(mesh.uuid)?.length||layersFor.has(mesh)||levelsFor.has(mesh)||faces.has(mesh)||cages.has(mesh)||regions.has(mesh.geometry)||Object.values(mesh.geometry.morphAttributes??{}).some(v=>v.length))
+   throw Error('Bake or remove rig, morph, subdivision, sculpt layer, modifier, retopology or face sets before sharing positions.');
+ if(mesh.userData.scultaMask)throw Error('Clear sculpt mask before sharing positions.');
+ if(organization.get(mesh)?.locked||!visibleInScene(mesh))throw Error('Unlock and show the mesh before sharing positions.');
+ for(let p=mesh;p&&p!==view.modelRoot;p=p.parent){
+   if(p.isBone||p.isSkinnedMesh||organization.get(p)?.locked||p.userData?.scultaAnimationId&&view.animationTracks?.get(p.userData.scultaAnimationId)?.keyframes?.length)
+     throw Error('Animated, rigged or locked hierarchy is unsupported.');
+ }
+ if(view.importedClips?.length)throw Error('Imported animated scene is unsupported for mesh collaboration.');
+ const g=mesh.geometry,p=g?.attributes?.position,index=g?.index;
+ if(!p||p.itemSize!==3||p.isInterleavedBufferAttribute||p.normalized||!(p.array instanceof Float32Array)||p.count<3||p.count>MAX_VERTICES||
+    !index||index.isInterleavedBufferAttribute||index.normalized||!(index.array instanceof Uint16Array||index.array instanceof Uint32Array)||index.count%3||index.count<3||index.count>MAX_INDICES||
+    g.attributes.tangent||g.attributes.skinIndex||g.attributes.skinWeight)
+   throw Error('Unsupported mesh buffer format, tangent, skin or size.');
+ if(index.array.some(i=>i>=p.count))throw Error('Invalid mesh indices.');
+ return g;
+}
+async function topologyFingerprint(g){
+ // Index typed-array width may change on project reopen. Normalize its storage
+ // for stable comparisons and hash each authored attribute without huge JSON.
+ const parts=[g.attributes.position.count,await sha256(new Uint32Array(g.index.array)),JSON.stringify(g.groups),JSON.stringify(g.drawRange)];
+ for(const key of Object.keys(g.attributes).sort()){
+   if(key==='position'||key==='normal')continue;
+   const a=g.attributes[key];
+   if(a.isInterleavedBufferAttribute||a.array.byteLength>MAX_BYTES||a.count!==g.attributes.position.count)throw Error('Unsupported attribute layout or size.');
+   parts.push([key,a.itemSize,a.normalized,a.array.constructor.name,await sha256(a.array)]);
+ }
+ return await sha256(encoder.encode(JSON.stringify(parts)));
+}
+function checkPositions(positions){if(positions.some(x=>!Number.isFinite(x)||Math.abs(x)>1e6))throw Error('Invalid shared mesh positions.');}
+export async function packSharedMesh(view,mesh){
+ const g=assertEditable(view,mesh),positions=g.attributes.position.array.slice();
+ checkPositions(positions);
+ const fingerprint=await topologyFingerprint(g);
+ if(g!==mesh.geometry||assertEditable(view,mesh)!==g||positions.some((v,i)=>v!==g.attributes.position.array[i]))throw Error('Mesh changed while preparing collaboration payload.');
+ const bytes=new Uint8Array(HEADER+positions.byteLength),data=new DataView(bytes.buffer);
+ data.setUint32(0,MAGIC,true);data.setUint32(4,positions.length/3,true);
+ for(let i=0;i<32;i++)bytes[8+i]=parseInt(fingerprint.slice(2*i,2*i+2),16);
+ for(let i=0;i<positions.length;i++)data.setFloat32(HEADER+4*i,positions[i],true);
+ return bytes;
+}
+export async function prepareSharedMesh(view,mesh,input,hash){
+ const g=assertEditable(view,mesh);
+ if(!(input instanceof Uint8Array)||input.length<HEADER||input.length>MAX_BYTES)throw Error('Invalid shared mesh payload size.');
+ const bytes=input.slice(),data=new DataView(bytes.buffer),count=data.getUint32(4,true);
+ if(await sha256(bytes)!==hash)throw Error('Shared mesh payload hash mismatch.');
+ if(data.getUint32(0,true)!==MAGIC||count!==g.attributes.position.count||bytes.length!==HEADER+12*count)
+   throw Error('Shared mesh topology or vertex count mismatch.');
+ const fingerprint=Array.from(bytes.subarray(8,HEADER),v=>v.toString(16).padStart(2,'0')).join('');
+ if(fingerprint!==await topologyFingerprint(g))throw Error('Shared mesh topology or attribute layout mismatch.');
+ if(assertEditable(view,mesh)!==g)throw Error('Mesh changed while preparing collaboration payload.');
+ const positions=new Float32Array(count*3);
+ for(let i=0;i<positions.length;i++)positions[i]=data.getFloat32(HEADER+i*4,true);
+ checkPositions(positions);
+ const next=g.clone(),copies=softCopies(g);
+ setSoftCopies(next,copies);
+ next.attributes.position.array.set(positions);
+ next.attributes.position.needsUpdate=true;
+ joinedNormals(next);
+ next.computeBoundingBox();next.computeBoundingSphere();
+ return next;
+}
+export function installSharedMesh(view,mesh,next,original){
+ if(assertEditable(view,mesh)!==original)throw Error('Mesh changed before applying shared positions.');
+ // The normal viewport's owned surface swap rebuilds topology/cache and records
+ // one reversible edit, without touching source meshes or materials.
+ view.swapSurfaces([{mesh,geometry:next,material:mesh.material}]);
+}

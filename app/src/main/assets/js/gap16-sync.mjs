@@ -1,6 +1,8 @@
 // Local authoritative synchronization reference. No network, account service or cloud
 // deployment is implied. Transport authenticates tokens before handing operations here.
 import {SceneGraph} from './gap16-scene.mjs';
+import {sha256} from './gap16-storage.mjs';
+const MAX_GEOMETRY_BYTES=2*1024*1024,MAX_GEOMETRY_STORE=16*1024*1024,MAX_GEOMETRY_PENDING=16;
 const MAX_OPS=2048,MAX_ACTORS=32,MAX_CHANGES=128,MAX_PENDING=128;
 const ALLOWED=new Set(['name','collection','tags','links','visible','locked','parentId','geometryHash']);
 function id(v){if(typeof v!=='string'||! /^[A-Za-z0-9._:-]{1,128}$/.test(v)||['__proto__','prototype','constructor'].includes(v))throw Error('Invalid operation or actor ID.');return v;}
@@ -23,10 +25,11 @@ function sanitizeUpdates(updates){
   });
 }
 const operationFingerprint=operation=>JSON.stringify(operation);
-export function createSyncSession(nodes,{now=()=>Date.now(),leaseMs=30_000,ownerId='owner'}={}){
+export function createSyncSession(nodes,{now=()=>Date.now(),leaseMs=30_000,ownerId='owner',requireGeometryPayload=false}={}){
   if(!Number.isSafeInteger(leaseMs)||leaseMs<100||leaseMs>5*60*1000)throw Error('Invalid mesh lease duration.');
   let graph=new SceneGraph(nodes,{historyBytes:0}),revision=0,floor=0;
-  const owners=new Map(),opLog=new Map(),fields=new Map(),meshes=new Map(),leases=new Map(),presence=new Map();
+  const owners=new Map(),opLog=new Map(),fields=new Map(),meshes=new Map(),leases=new Map(),presence=new Map(),publishedPayloads=new Map(),pendingPayloads=new Map();
+  let payloadBytes=0;
   const ownerToken=crypto.randomUUID();owners.set(ownerToken,{id:id(ownerId),role:'owner'});
   function actor(token,role){
     const identity=owners.get(token);
@@ -42,6 +45,7 @@ export function createSyncSession(nodes,{now=()=>Date.now(),leaseMs=30_000,owner
     actor(token,'owner');if(target===ownerToken)throw Error('Cannot revoke project owner.');
     const old=owners.get(target);owners.delete(target);if(old)presence.delete(old.id);
     for(const [node,row] of leases)if(row.owner===target)leases.delete(node);
+    prunePending();
   }
   function snapshot(token){actor(token);return {revision,nodes:graph.snapshot(),geometry:[...meshes]};}
   function acquireMeshLease(token,nodeId){
@@ -50,10 +54,40 @@ export function createSyncSession(nodes,{now=()=>Date.now(),leaseMs=30_000,owner
     if(current&&current.expires>time&&current.owner!==token)throw Error('Mesh locked by another editor.');
     const key=crypto.randomUUID();leases.set(nodeId,{owner:token,key,expires:time+leaseMs});return key;
   }
+  function requireLease(token,nodeId,key){
+    actor(token,'editor');id(nodeId);
+    const current=leases.get(nodeId);
+    if(!current||current.owner!==token||current.key!==key||current.expires<=now())throw Error('Valid mesh edit lease required.');
+    return current;
+  }
+  function prunePending(){
+    for(const [node,pending] of pendingPayloads){
+      const lease=leases.get(node);
+      if(!lease||lease.key!==pending.key||lease.expires<=now()){pendingPayloads.delete(node);payloadBytes-=pending.bytes.length;}
+    }
+  }
+  async function uploadGeometry(token,nodeId,key,hash,input){
+    requireLease(token,nodeId,key);
+    if(!/^[a-f0-9]{64}$/.test(hash??'')||!(input instanceof Uint8Array)||!input.length||input.length>MAX_GEOMETRY_BYTES)throw Error('Invalid geometry payload size or hash.');
+    const bytes=input.slice();
+    if(await sha256(bytes)!==hash)throw Error('Geometry payload hash mismatch.');
+    // SHA executes asynchronously; check permission, lease and memory again before publication.
+    requireLease(token,nodeId,key);prunePending();
+    const old=pendingPayloads.get(nodeId);
+    if((!old&&pendingPayloads.size>=MAX_GEOMETRY_PENDING)||payloadBytes-(old?.bytes.length??0)+bytes.length>MAX_GEOMETRY_STORE)throw Error('Geometry payload storage budget exceeded.');
+    pendingPayloads.set(nodeId,{key,hash,bytes});payloadBytes+=bytes.length-(old?.bytes.length??0);
+    return {hash,byteLength:bytes.length};
+  }
+  function readGeometry(token,nodeId,hash){
+    actor(token);id(nodeId);
+    const row=publishedPayloads.get(nodeId);
+    if(!row||row.hash!==hash)throw Error('Geometry payload not published or superseded. Refresh.');
+    return row.bytes.slice();
+  }
   function releaseMeshLease(token,nodeId,key){
     actor(token,'editor');
     const current=leases.get(nodeId);if(current?.owner!==token||current.key!==key)throw Error('Permission denied: invalid lease.');
-    leases.delete(nodeId);
+    leases.delete(nodeId);prunePending();
   }
   function setPresence(token,value){
     const a=actor(token);
@@ -75,7 +109,8 @@ export function createSyncSession(nodes,{now=()=>Date.now(),leaseMs=30_000,owner
     if(prior){if(prior.fingerprint!==fp)throw Error('Operation ID reused with different content.');return {...prior.result};}
     if(operation.baseRevision<floor)throw Error('Revision expired; reconciliation required.');
     const predecessorRevisions=new Set(predecessors.map(op=>opLog.get(token+':'+op)?.result.revision).filter(Number.isSafeInteger));
-    const edits=[],affected=[],nextMeshes=new Map(meshes);
+    prunePending();
+    const edits=[],affected=[],nextMeshes=new Map(meshes),payloads=[];
     for(const update of updates){
       const node=graph.get(update.id);if(!node)throw Error('Unknown operation target.');
       const changes={...update.changes};
@@ -88,6 +123,10 @@ export function createSyncSession(nodes,{now=()=>Date.now(),leaseMs=30_000,owner
       if(own(changes,'geometryHash')){
         const lease=leases.get(update.id);
         if(!lease||lease.owner!==token||lease.key!==operation.lease[update.id]||lease.expires<=now())throw Error('Valid mesh edit lease required.');
+        const pending=pendingPayloads.get(update.id);
+        const old=publishedPayloads.get(update.id);
+        if(requireGeometryPayload&&pending?.hash!==changes.geometryHash&&old?.hash!==changes.geometryHash)throw Error('Verified mesh payload required before publication.');
+        if(pending?.hash===changes.geometryHash)payloads.push([update.id,pending]);
         nextMeshes.set(update.id,changes.geometryHash);delete changes.geometryHash;
       }
       if(Object.keys(changes).length)edits.push({id:update.id,changes});
@@ -95,6 +134,10 @@ export function createSyncSession(nodes,{now=()=>Date.now(),leaseMs=30_000,owner
     // Graph validates all dependencies and updates before any authoritative publication.
     const candidate=new SceneGraph(graph.snapshot(),{historyBytes:0});candidate.edit(edits);
     graph=candidate;for(const [node,hash] of nextMeshes)meshes.set(node,hash);
+    for(const [node,pending] of payloads){
+      const old=publishedPayloads.get(node);if(old)payloadBytes-=old.bytes.length;
+      publishedPayloads.set(node,pending);pendingPayloads.delete(node);
+    }
     revision++;
     for(const field of affected)fields.set(field,revision);
     const result={revision,actor:a.id,operationId:opId};
@@ -105,7 +148,7 @@ export function createSyncSession(nodes,{now=()=>Date.now(),leaseMs=30_000,owner
     }
     return {...result};
   }
-  return {ownerToken,server:{grant,revoke,snapshot,apply,acquireMeshLease,releaseMeshLease,setPresence,listPresence}};
+  return {ownerToken,server:{grant,revoke,snapshot,apply,acquireMeshLease,releaseMeshLease,setPresence,listPresence,uploadGeometry,readGeometry}};
 }
 export class SyncClient {
   #pending=[];#snapshot;
@@ -185,18 +228,18 @@ export class SyncClient {
 
 // Explicit same-origin, in-memory transport. BroadcastChannel is NOT a security
 // boundary between hostile same-origin scripts; do not expose this as a cloud service.
-const LOCAL_METHODS=['snapshot','apply','acquireMeshLease','releaseMeshLease','setPresence','listPresence'];
+const LOCAL_METHODS=['snapshot','apply','acquireMeshLease','releaseMeshLease','setPresence','listPresence','uploadGeometry','readGeometry'];
 export function hostLocalSync(server,{Broadcast=globalThis.BroadcastChannel}={}){
  if(!Broadcast)throw Error('Same-origin messaging unavailable.');
  const channel='sculta-sync-'+crypto.randomUUID(),bus=new Broadcast(channel);
  let closed=false;
- bus.onmessage=event=>{
+ bus.onmessage=async event=>{
   const data=event.data;
   if(closed||data?.kind!=='request'||typeof data.requestId!=='string'||!LOCAL_METHODS.includes(data.method)||!Array.isArray(data.args)||data.args.length>4)return;
   let response;
-  try{response={ok:true,value:server[data.method](data.token,...data.args)};}
+  try{response={ok:true,value:await server[data.method](data.token,...data.args)};}
   catch(error){response={ok:false,error:error.message};}
-  bus.postMessage({kind:'response',requestId:data.requestId,...response});
+  if(!closed)bus.postMessage({kind:'response',requestId:data.requestId,...response});
  };
  return {channel,close(){closed=true;bus.close();}};
 }

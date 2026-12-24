@@ -2,6 +2,7 @@ import {inspectR15} from './r15.mjs';
 import {isFabric,followsRig} from './wardrobe.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {clips} from './morph.mjs';
+import {fbxSceneAttribute} from './fbx-scene-attributes.mjs';
 
 const finite=a=>a.every(Number.isFinite);
 const maps=['map','normalMap','metalnessMap','roughnessMap','emissiveMap','aoMap'];
@@ -19,7 +20,16 @@ export function preflight(view,format,selected="",faceBones=false) {
     if(o.isCamera||o.isLight)camerasOrLights=true;
     if(o.visible===false&&!o.userData.componentOverlay&&(o.isMesh||o.isGroup)) warnings.push((o.name||'Hidden object')+' is excluded from export.');
   });
-  if((fbx||binary)&&camerasOrLights)warnings.push('Camera and light properties are not exported to FBX; retain GLB or source.');
+  if(fbx&&camerasOrLights)warnings.push('Camera and light properties are not exported to FBX; retain GLB or source.');
+  if(binary&&camerasOrLights)root.traverseVisible(o=>{
+    if(!(o.isCamera||o.isLight))return;
+    const label=o.name||o.type;
+    try{
+      const a=fbxSceneAttribute(o);
+      if(!a)warnings.push(label+' — This camera or light type is not exported; retain GLB or source.');
+      else for(const warning of a.warnings)warnings.push(label+' — '+warning);
+    }catch(e){errors.push(label+' — '+e.message);}
+  });
   if(sourceMetadata)warnings.push(fbx||binary?'Opaque source metadata is not retained in FBX; save GLB or Sculta project.':'Opaque source authoring metadata retained as extras, not executed or restored.');
   root.traverseVisible(m=>{
     if(!m.isMesh||(m.userData.componentOverlay&&!isFabric(m))) return;

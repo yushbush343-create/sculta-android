@@ -2,6 +2,7 @@ import {collectSkinInfluences} from './skin-influences.mjs';
 import {skinCorners} from './character-skin-uv.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {node as n,int,encode} from './fbx-wire.mjs';
+import {fbxSceneAttribute} from './fbx-scene-attributes.mjs';
 import {base64ToBytes} from './core.mjs';
 import {isFabric,skinOutfits} from './wardrobe.mjs';
 
@@ -111,11 +112,22 @@ function writeFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}){
   root.updateWorldMatrix(true,true);
   root.traverseVisible(obj=>{
     if(obj.userData.componentOverlay&&!isFabric(obj)||obj!==root&&!ids.has(obj.parent)) return;
+    const attribute=fbxSceneAttribute(obj,scale);
     const kind=obj.isSkinnedMesh&&obj.children.some(c=>c.isBone)?'Null':obj.isBone?'LimbNode':obj.isMesh?'Mesh':'Null';
-    const id=add('Model',obj.name||kind,kind,model(obj));
+    // Keep original TRS and animation on an unmodified parent. Its camera/light
+    // child encodes only FBX's different look axis; ordinary children remain
+    // in the original local coordinate system.
+    const label=obj.name||attribute?.kind||kind;
+    const id=add('Model',attribute?label.slice(0,45)+' Transform':label,kind,model(obj));
     ids.set(obj,id);
     link(id,obj===root?base:ids.get(obj.parent));
     if(obj.isBone) link(add('NodeAttribute',obj.name,kind,[field('TypeFlags','Skeleton')]),id);
+    if(attribute){
+      const orientation=new T.Object3D();orientation.quaternion.copy(attribute.rotation);
+      const device=add('Model',label,attribute.kind,model(orientation));
+      link(device,id);
+      link(add('NodeAttribute',label,attribute.kind,attribute.fields),device);
+    }
   });
 
   function material(mat){

@@ -114,27 +114,37 @@ function idbRequest(request) {
 
 async function persistMesh(name, bytes, newOnly=false) {
   const db = await openAssetStore();
-  await new Promise((resolve, reject) => {
-    const transaction = db.transaction('meshes', 'readwrite');
-    const store=transaction.objectStore('meshes');
-    if(newOnly)store.add(bytes.slice().buffer,name);
-    else store.put(bytes.slice().buffer,name);
-    transaction.oncomplete = resolve;
-    transaction.onerror = () => reject(transaction.error || new Error('Could not save imported mesh.'));
-    transaction.onabort = () => reject(transaction.error || new Error('Mesh save was interrupted.'));
+  const transaction = db.transaction('meshes', 'readwrite');
+  const store=transaction.objectStore('meshes');
+  const done=new Promise((resolve,reject)=>{
+    transaction.oncomplete=resolve;
+    transaction.onabort=()=>reject(transaction.error||Error('Mesh save was interrupted.'));
   });
+  done.catch(()=>{});
+  try {
+    if(newOnly){
+      // Recheck within the same write transaction, not just the earlier read.
+      // IndexedDB keys are case-sensitive; file names are intentionally not.
+      const keys=await idbRequest(store.getAllKeys());
+      if(keys.some(key=>String(key).toLowerCase()===name.toLowerCase()))throw Error('Local resource conflict: '+name+'. Retry importing to choose a unique name.');
+      store.add(bytes.slice().buffer,name);
+    }else store.put(bytes.slice().buffer,name);
+    await done;
+  } catch(error){try{transaction.abort();}catch{}await done.catch(()=>{});throw error;}
 }
 
 async function restoreMeshes() {
   try {
     const db = await openAssetStore();
-    const transaction = db.transaction('meshes', 'readonly');
-    const store = transaction.objectStore('meshes');
-    const [names, values] = await Promise.all([idbRequest(store.getAllKeys()), idbRequest(store.getAll())]);
+    // Keep at most one source payload in JS at a time. The WASM session still
+    // owns its restored assets; this removes the second all-assets JS copy.
+    const names=await idbRequest(db.transaction('meshes','readonly').objectStore('meshes').getAllKeys());
     let restored = 0;
-    for (let index = 0; index < names.length; index += 1) {
+    for (const name of names) {
       try {
-        session.insertAsset(String(names[index]), new Uint8Array(values[index]));
+        const value=await idbRequest(db.transaction('meshes','readonly').objectStore('meshes').get(name));
+        if(!value)continue; // another tab may remove this source during startup
+        session.insertAsset(String(name), new Uint8Array(value));
         restored += 1;
       } catch (error) {
         console.warn('Skipping a stored mesh that could not be restored:', error);

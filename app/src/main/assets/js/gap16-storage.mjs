@@ -203,11 +203,14 @@ export async function linkedAssetStatus(link,read){
 function assertSourceName(name){if(!validSourceName(name))throw Error('Invalid bundled mesh resource name.');return name;}
 export async function planSourceInstall(assets,read){
  if(!Array.isArray(assets)||assets.length>MAX_ASSETS)throw Error('Too many mesh resources.');
- const pending=[],names=new Map();
+ const pending=[],names=new Map(),folded=new Map();
  for(const {sha256:hash,labels,bytes} of assets){
   if(!validHash(hash)||await sha256(bytes)!==hash||!Array.isArray(labels)||!labels.length)throw Error('Invalid mesh resource checksum.');
   for(const name of labels){
    assertSourceName(name);
+   const key=name.toLowerCase();
+   if(folded.has(key)&&folded.get(key)!==name)throw Error('Case-variant source name conflict: '+name);
+   folded.set(key,name);
    if(names.has(name)&&names.get(name)!==hash)throw Error('Conflicting names in bundle: '+name);
    if(names.has(name))continue;names.set(name,hash);
    const existing=await read(name);
@@ -245,7 +248,10 @@ export async function openSourceStore(indexedDB=globalThis.indexedDB){
   const tx=db.transaction('meshes','readwrite'),done=completed(tx);done.catch(()=>{});
   try{
    const store=tx.objectStore('meshes');
-   // The add-only transaction refuses a competing same-name import, never overwrites.
+   // Check case-folded names inside the same transaction. Legacy exact-name
+   // references can be read; a new ambiguous name is never installed.
+   const keys=new Set((await request(store.getAllKeys())).map(key=>String(key).toLowerCase()));
+   for(const {name} of plan){if(keys.has(name.toLowerCase()))throw Error('Local resource conflict: '+name);keys.add(name.toLowerCase());}
    for(const {name,bytes} of plan)store.add(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),name);
    await done;return plan;
   }catch(error){try{tx.abort();}catch{}await done.catch(()=>{});throw Error('Source import transaction failed: '+error.message);}

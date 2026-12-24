@@ -39,9 +39,9 @@ import {stamp,nextAction,newerThan,toolOwners,evictUndo,canUndoEntry,resetUndoFl
 import {preflight,verifyBytes} from './preflight.mjs';
 import {ImportPreflight} from './gap15-import-async.mjs';
 import {rejectUnsupportedSkinSets} from './import-skin-limits.mjs';
-import {sceneMetadataFor,restoreSceneMetadata,validateSceneManagement} from './gap16-scene.mjs';
+import {sceneMetadataFor,restoreSceneMetadata,validateSceneManagement,sceneGraphFromObjects} from './gap16-scene.mjs';
 import {undoManagedSceneEdit} from './gap16-panel.mjs';
-import {swapAddonHistory,retireAddonHistory} from './gap19-host.mjs';
+import {swapAddonHistory,swapAddonAnimationHistory,retireAddonHistory} from './gap19-host.mjs';
 import {syncOriginalFaceDetails} from './original-face-motion.mjs';
 import {faces,active as facialClip,sample as sampleFace,validate as validateFace} from './morph.mjs';
 import {template,autoWeights} from './character.mjs';
@@ -3839,8 +3839,8 @@ export class ScultaViewport {
     if (!last) return false;
     const entry = last;
     if(entry.kind==='gap16-management')return undoManagedSceneEdit(this,entry,source,destination);
-    if(entry.kind==='addon'){
-      const inverse=swapAddonHistory(this,entry);source.pop();destination.push(stamp(inverse,entry));
+    if(entry.kind==='addon'||entry.kind==='addon-animation'){
+      const inverse=entry.kind==='addon-animation'?swapAddonAnimationHistory(this,entry):swapAddonHistory(this,entry);source.pop();destination.push(stamp(inverse,entry));
       this.hasEdits=Boolean(entry.hadEdits||this.editHistory.length||this.sculptUndoHistory.length);
       this.onEditChange(this.describeEditState());return true;
     }
@@ -4527,6 +4527,8 @@ export class ScultaViewport {
     for (const { object, parent } of overlays) parent.remove(object);
     const restoreOutfits=project?null:skinOutfits(this.modelRoot);
     try {
+      // Project IDs must exist even when the Scene management panel has never opened.
+      if(project)sceneGraphFromObjects(this.modelRoot,{stateFor:o=>organization.get(o),historyBytes:0});
       const result = await new Promise((resolve, reject) => {
         const exporter = project ? this.projectExporter : this.fileExporter;
         if(!project)this.modelRoot.traverseVisible(mesh=>{

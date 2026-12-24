@@ -4,20 +4,21 @@ import {visibleInScene,organization} from './outliner.mjs';
 import {createMaterialSettings,updateMaterialSettings} from './material-core.mjs';
 import {ensureSceneMetadata} from './gap16-scene.mjs';
 import {applyManagedSceneEdit} from './gap16-panel.mjs';
+import {createAnimationTrack,sampleAnimationTrack} from './animation-core.mjs';
+import {validateAddonAnimationContext} from './gap19-animation.mjs';
 
 const DEG=180/Math.PI;
 const materialKeys=Object.keys(createMaterialSettings());
 const fields=m=>Object.fromEntries(materialKeys.map(k=>[k,m[k]]));
 const operations=['position','rotation','scale','material'];
-function eligible(v){
-  const mesh=v?.selectedObject;
+function eligible(v,{animation=false,mesh=v?.selectedObject}={}){
   if(!v?.modelRoot||!mesh?.isMesh||mesh.isSkinnedMesh||mesh.isInstancedMesh||Array.isArray(mesh.material)||
     !mesh.material?.isMeshStandardMaterial||v.componentMode!=='object'||v.sculptMode||v.sculptStroke||v.paint||v.weights||v.retopo||v.animationPlaying||v.renderingFilm||
     !visibleInScene(mesh)||organization.get(mesh)?.locked||v.modelRoot.getObjectById(mesh.id)!==mesh)
     throw Error('Select an unlocked static single-material mesh in Object mode; close active tools and pause playback.');
   // Live modifier dependencies, animations and child hierarchies can propagate
   // edits elsewhere. Keep v1 atomic scope intentionally to independent meshes.
-  if(mesh.children.some(n=>!n.userData.componentOverlay)||v.animationTracks?.size||v.importedClips?.length||v.riggedMeshes?.size||
+  if(mesh.children.some(n=>!n.userData.componentOverlay)||(!animation&&v.animationTracks?.size)||v.importedClips?.length||v.riggedMeshes?.size||
     [...(v.modifierStacks?.values()??[])].some(stack=>stack.some(m=>m.live)))throw Error('Addon edits require a standalone static mesh without live modifiers or active animation.');
   return mesh;
 }
@@ -81,3 +82,53 @@ export function previewAddonGeometry(v,action){const mesh=eligible(v);const coun
 export function applyAddonGeometry(v,action){eligible(v);return {changed:true,triangles:v.applyModelTool(geometryOp(action))};}
 
 export function applyAddonMetadata(v,action){const mesh=eligible(v),id=ensureSceneMetadata(mesh).id;const c=action.op==='rename'?{name:action.name}:action.op==='visibility'?{visible:action.visible}:null;if(!c)throw Error('Unsupported metadata operation.');return {changed:applyManagedSceneEdit(v,[{id,changes:c}])};}
+
+// An animation recipe never replaces authored keys. It may add one standalone
+// object's editable native track alongside unrelated native object tracks.
+function animationId(mesh,v){
+ const id=mesh.userData.scultaAnimationId??'sculta-'+mesh.uuid;
+ let duplicate=false;v.modelRoot.traverse(o=>{if(o!==mesh&&o.userData?.scultaAnimationId===id)duplicate=true;});
+ if(duplicate)throw Error('Duplicate animation target ID.');
+ return id;
+}
+function animationTarget(v,mesh=v?.selectedObject){
+ eligible(v,{animation:true,mesh});
+ if(mesh.morphTargetInfluences?.length||v.importedMixer||v.hasWardrobe)throw Error('Animation add-ons require a standalone target without morphs, cloth or imported clips.');
+ for(let parent=mesh.parent;parent;parent=parent.parent){
+  if(organization.get(parent)?.locked||parent.isMesh||parent.isBone||v.animationTracks.has(parent.userData.scultaAnimationId))throw Error('Animation add-ons cannot use a locked, animated or mesh ancestor.');
+  if(parent===v.modelRoot)break;
+ }
+ return mesh;
+}
+export function snapshotAddonAnimation(v){
+ const mesh=animationTarget(v),trackId=animationId(mesh,v);
+ if(v.animationTracks.has(trackId))throw Error('Selected object already has an animation track. Add-ons cannot overwrite authored keys.');
+ return validateAddonAnimationContext({root:v.modelRoot.uuid,target:mesh.uuid,parent:mesh.parent.uuid,trackId,time:v.animationCurrentTime,
+  position:mesh.position.toArray(),quaternion:mesh.quaternion.toArray(),scale:mesh.scale.toArray()});
+}
+function capturePose(mesh){return {position:mesh.position.toArray(),quaternion:mesh.quaternion.toArray(),scale:mesh.scale.toArray()};}
+function setPose(mesh,pose){mesh.position.fromArray(pose.position);mesh.quaternion.fromArray(pose.quaternion);mesh.scale.fromArray(pose.scale);mesh.updateMatrixWorld(true);}
+function refreshAnimation(v){v.selectionBox?.update();v.onAnimationChange(v.describeAnimation());refresh(v);}
+function installTrack(v,mesh,id,track,pose){
+ if(track){mesh.userData.scultaAnimationId=id;v.animationTracks.set(id,structuredClone(track));setPose(mesh,sampleAnimationTrack(track,v.animationCurrentTime));}
+ else {v.animationTracks.delete(id);setPose(mesh,pose);}
+}
+export function applyAddonAnimation(v,track,before){
+ const context=snapshotAddonAnimation(v),mesh=v.selectedObject;
+ if(JSON.stringify(context)!==JSON.stringify(before)||track.objectId!==context.trackId)throw Error('Animation target or pose changed.');
+ const next=createAnimationTrack(track.objectId,track.keyframes,track.step),id=context.trackId;
+ if(next.keyframes.length<2||next.keyframes.length>32)throw Error('Animation keyframe quota exceeded.');
+ const past={kind:'addon-animation',mesh,parent:mesh.parent,id,track:null,expected:structuredClone(next),pose:capturePose(mesh),hadEdits:v.hasEdits};
+ installTrack(v,mesh,id,next,past.pose);
+ v.editHistory.push(past);v.trimEditHistory();v.hasEdits=true;refreshAnimation(v);
+ return {changed:true,target:mesh.uuid,keys:next.keyframes.length};
+}
+export function swapAddonAnimationHistory(v,entry){
+ const mesh=animationTarget(v,entry.mesh);
+ if(mesh.parent!==entry.parent||animationId(mesh,v)!==entry.id)throw Error('Animation target ID changed.');
+ const live=v.animationTracks.get(entry.id)??null;
+ if(JSON.stringify(live)!==JSON.stringify(entry.expected))throw Error('Animation track was edited independently; cannot overwrite newer keys.');
+ const inverse={kind:'addon-animation',mesh,parent:mesh.parent,id:entry.id,track:structuredClone(live),expected:structuredClone(entry.track),pose:capturePose(mesh),hadEdits:v.hasEdits};
+ installTrack(v,mesh,entry.id,entry.track,entry.pose);
+ v.selectionBox?.update();v.onAnimationChange(v.describeAnimation());return inverse;
+}

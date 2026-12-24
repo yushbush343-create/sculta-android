@@ -59,3 +59,7 @@ test('source asset matching uses exact content, rejects same-name collision and 
  assert.equal(await s.linkedAssetStatus(link,async()=>undefined),'missing');
  assert.equal(await s.linkedAssetStatus(link,async()=>bytes('wrong')),'mismatch');
 });
+test('bundle installation rejects ambiguous case-variant resource labels',async()=>{
+ const source=bytes('valid resource'),hash=await s.sha256(source);
+ await assert.rejects(()=>s.planSourceInstall([{sha256:hash,labels:['Mesh.glb','mesh.glb'],bytes:source}],async()=>undefined),/conflict|case/i);
+});

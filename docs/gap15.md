@@ -18,3 +18,7 @@ Branch: gap15-19; base merged-gap1-5 at 1d1d51619330e31e879926472e38d7889c2f0826
 
 ## Status and evidence
 **8/12 software-verified.** Desktop conversion scope for Blender and OpenUSD; native GLB/OBJ/STL preflight and representative PBR, worker validation with cancellation/rollback. Alembic, full FBX/rig coverage, full procedural reconstruction and Studio remain open. Versioned opaque metadata is retained, not interpreted; pointer/external properties explicitly omitted. See [detailed implementation and QA](gap15-evidence.md).
+
+## Continuation — native binary FBX scene attributes
+
+15-06 now supports perspective and orthographic cameras plus point, directional and spot lights in the actual native binary exporter, including animated camera transforms, nested child transforms, projection, cone and numeric color/intensity. Independent Blender Y-up/Z-up tests and mobile-size Chromium import/project reopen/export pass. Native ASCII FBX remains unchanged; photometric light fidelity, dynamic independent aim, advanced material/UV support and broad external Studio coverage remain open. See [camera/light continuation evidence](gap15-camera-light.md). **8/12 software-verified; no full-phase completion claimed.**

@@ -1,6 +1,7 @@
 import {profile,deviceSample} from './performance.mjs';
 import {MeshJobPool} from './gap18-jobs.mjs';
 import {cacheSelectedGeometry} from './gap18-selected-cache.mjs';
+import {translateSelectedPaged} from './gap18-live-paged.mjs';
 
 export function bindPerformance(view) {
   const key='sculta.mobile.performance.v1';
@@ -85,6 +86,31 @@ export function bindPerformance(view) {
       cacheReport.textContent='Exact position stream · '+report.vertices+' vertices · '+report.chunks+' chunks · '+Math.ceil(report.peakCacheBytes/1024)+' KiB peak cache · '+report.writeMs.toFixed(1)+' ms write / '+report.streamMs.toFixed(1)+' ms read. Temporary cache removed; original unchanged.';
     }catch(e){cacheReport.textContent=e.message;}
     finally{cacheController=null;cacheButton.textContent='Test selected geometry cache';}
+  };
+  const pagedForm=document.createElement('div'),pagedLabel=document.createElement('label'),pagedInput=document.createElement('input'),pagedAxis=document.createElement('select'),pagedButton=document.createElement('button'),pagedReport=document.createElement('p');
+  pagedLabel.textContent='Paged local translation';pagedInput.type='number';pagedInput.step='any';pagedInput.value='0.1';pagedInput.id='perf-paged-distance';pagedLabel.htmlFor=pagedInput.id;
+  pagedAxis.id='perf-paged-axis';pagedAxis.setAttribute('aria-label','Local translation axis');
+  for(const axis of ['X','Y','Z']){const option=document.createElement('option');option.textContent=axis;pagedAxis.append(option);}
+  pagedButton.type='button';pagedButton.id='perf-paged-edit';pagedButton.textContent='Translate mesh vertices';
+  pagedReport.id='perf-paged-report';pagedReport.setAttribute('aria-live','polite');
+  pagedForm.append(pagedLabel,pagedInput,pagedAxis,pagedButton,pagedReport);cacheReport.after(pagedForm);
+  // These inputs are actions, not persistent rendering-profile settings.
+  pagedForm.addEventListener('change',event=>event.stopPropagation());
+  let pagedController=null;
+  const cancel=()=>{pagedController?.abort();cacheController?.abort();};
+  window.addEventListener('sculta-native-pause',cancel);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)cancel();});
+  pagedButton.onclick=async()=>{
+    if(pagedController){pagedController.abort();return;}
+    const axis=['X','Y','Z'].indexOf(pagedAxis.value),delta=[0,0,0];delta[axis]=pagedInput.valueAsNumber;
+    pagedController=new AbortController();pagedButton.textContent='Cancel paged edit';pagedInput.disabled=true;pagedAxis.disabled=true;
+    pagedReport.textContent='Staging selected positions…';
+    try{
+      const r=await translateSelectedPaged(view,delta,{signal:pagedController.signal,
+       onProgress:({phase,chunks,total})=>pagedReport.textContent=phase+' · '+chunks+'/'+total+' chunks'});
+      pagedReport.textContent='Translated '+r.vertices+' vertices in '+r.chunks+' pages · '+Math.ceil(r.peakCacheBytes/1024)+' KiB cache · '+Math.ceil(r.historyBytes/1024)+' KiB undo · '+r.elapsedMs.toFixed(1)+' ms. Use Undo to restore.';
+    }catch(e){pagedReport.textContent=e.message;}
+    finally{pagedController=null;pagedButton.textContent='Translate mesh vertices';pagedInput.disabled=false;pagedAxis.disabled=false;}
   };
   view.onDiagnostics=d=>{
     field('report').textContent=[

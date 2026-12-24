@@ -7,6 +7,7 @@ import {validateImport} from './gap15-interchange.mjs';
 import {unpackProject} from './project-core.mjs';
 import {base64ToBytes} from './core.mjs';
 import {createSyncSession,hostLocalSync,connectLocalSync} from './gap16-sync.mjs';
+import {packSharedMesh,prepareSharedMesh,installSharedMesh} from './gap16-mesh.mjs';
 
 const reachable=(view,o)=>Boolean(o&&view.modelRoot?.getObjectById(o.id)===o);
 const own=(o,k)=>Object.hasOwn(o,k);
@@ -301,16 +302,17 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
  })),button('gap16-bundle-import','Import project bundle',()=>{if(!chooseImport)return notify('Native import unavailable.',true);chooseImport();})));
  const syncPanel=document.createElement('details');syncPanel.id='gap16-local-sync';
  const syncSummary=document.createElement('summary');syncSummary.textContent='Local tab collaboration';syncSummary.style.minHeight='44px';syncPanel.append(syncSummary);
- const syncHint=document.createElement('p');syncHint.textContent='Same-browser tabs only. Share invitations only with your own trusted tabs. Open the same saved project first. Explicit push/pull syncs names, tags, collections, visibility and locks; geometry and sources do not transfer.';syncPanel.append(syncHint);
+ const syncHint=document.createElement('p');syncHint.textContent='Same-browser tabs only. Share invitations only with your own trusted tabs. Open the same saved project first. Explicit push/pull syncs names, tags, collections, visibility and locks; selected static mesh positions can be published/pulled separately; material, topology and sources do not transfer.';syncPanel.append(syncHint);
  const invite=control('textarea',{id:'gap16-sync-invitation',rows:3,maxLength:1000,placeholder:'Local invitation'});invite.setAttribute('aria-label','Local collaboration invitation');invite.style.width='100%';
  const role=control('select',{id:'gap16-sync-role'});role.setAttribute('aria-label','Invitation permission');role.append(new Option('Editor','editor'),new Option('Read only','viewer'));
  const syncStatus=document.createElement('output');syncStatus.id='gap16-sync-status';syncStatus.setAttribute('role','status');syncStatus.textContent='Disconnected';
  let connection=null,hosting=null,syncRoot=null,baseSync=null,permission='viewer',pendingOp=null,lastInvitation=null;
+ const appliedMeshHashes=new Map();
  const syncWork=fn=>work(async()=>{try{await fn();}catch(error){syncStatus.textContent=error.message;throw error;}});
  function syncNodes(){validateReady(view());return sceneState(view()).graph.snapshot();}
  function checkSession(){if(!connection||syncRoot!==view()?.modelRoot)throw Error('Open the same project and connect before synchronization.');}
  function disconnect(keepInvitation=false){
-   connection?.close();hosting?.transport.close();connection=null;hosting=null;baseSync=null;syncRoot=null;permission='viewer';pendingOp=null;lastInvitation=null;
+   connection?.close();hosting?.transport.close();connection=null;hosting=null;baseSync=null;syncRoot=null;permission='viewer';pendingOp=null;lastInvitation=null;appliedMeshHashes.clear();
    if(!keepInvitation)invite.value='';
    syncStatus.textContent='Disconnected. Current local scene is preserved.';
  }
@@ -329,7 +331,7 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
    let pid=projectId();
    // A stable native project ID establishes the common scene lineage.
    if(!pid){const original=view().modelRoot;pid=unpackProject(await snapshot()).project.id;if(original!==view()?.modelRoot)throw Error('Scene changed while starting collaboration.');}
-   const {server,ownerToken}=createSyncSession(nodes),transport=hostLocalSync(server);
+   const {server,ownerToken}=createSyncSession(nodes,{requireGeometryPayload:true}),transport=hostLocalSync(server);
    hosting={server,ownerToken,transport,pid};syncRoot=view().modelRoot;permission='owner';connection=connectLocalSync(transport.channel,ownerToken);
    baseSync=server.snapshot(ownerToken);syncStatus.textContent='Hosting local project · revision 0. Save and open same project in second tab.';
  })),button('gap16-sync-disconnect','Disconnect',()=>{if(connection&&globalThis.confirm('Disconnect? Local edits remain; unsynchronized edits will not be pushed.'))disconnect(true);})));
@@ -386,6 +388,49 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
    if(JSON.stringify(syncNodes())!==JSON.stringify(local))throw Error('Scene changed while pulling. Retry.');
    pendingOp=null;applyRemote(committed,local);
  }))),syncStatus);
+ // Positions are independent of metadata pushes; track only the mesh revisions
+ // actually applied on this local copy, never implicitly advance from metadata pulls.
+ function sharedSelection(){
+   checkSession();const v=view(),mesh=v.selectedObject;
+   if(!mesh?.isMesh)throw Error('Select a static mesh in the ordinary scene list or viewport.');
+   return {v,mesh,id:ensureSceneMetadata(mesh).id,original:mesh.geometry};
+ }
+ async function sameSelection(target,bytes){
+   const current=sharedSelection();
+   if(current.mesh!==target.mesh||current.original!==target.original||await sha256(await packSharedMesh(current.v,current.mesh))!==await sha256(bytes))
+     throw Error('Local mesh changed during collaboration. Retry.');
+ }
+ syncPanel.append(bar(button('gap16-sync-publish-mesh','Publish selected mesh positions',()=>syncWork(async()=>{
+   if(permission==='viewer')throw Error('Read-only invitation: cannot publish geometry.');
+   const target=sharedSelection(),bytes=await packSharedMesh(target.v,target.mesh),hash=await sha256(bytes);
+   const remote=await connection.snapshot(),published=new Map(remote.geometry).get(target.id);
+   if(published===hash){appliedMeshHashes.set(target.id,hash);syncStatus.textContent='Selected mesh already synchronized.';return;}
+   if(published!==appliedMeshHashes.get(target.id))throw Error('Remote mesh changed. Pull its positions before publishing a new edit.');
+   if(!globalThis.confirm('Publish selected mesh positions to trusted local collaborators? Topology and materials will not change.'))return;
+   const lease=await connection.acquireMeshLease(target.id);
+   try{
+     await sameSelection(target,bytes);
+     await connection.uploadGeometry(target.id,lease,hash,bytes);
+     await sameSelection(target,bytes);
+     const result=await connection.apply({id:crypto.randomUUID(),baseRevision:remote.revision,lease:{[target.id]:lease},updates:[{id:target.id,changes:{geometryHash:hash}}]});
+     appliedMeshHashes.set(target.id,hash);syncStatus.textContent='Mesh positions published · revision '+result.revision+' · '+bytes.length+' bytes.';
+   }finally{try{await connection.releaseMeshLease(target.id,lease);}catch{}}
+ })),button('gap16-sync-pull-mesh','Pull selected mesh positions',()=>syncWork(async()=>{
+   const target=sharedSelection(),before=await packSharedMesh(target.v,target.mesh),currentHash=await sha256(before);
+   const remote=await connection.snapshot(),hash=new Map(remote.geometry).get(target.id);
+   if(!hash)throw Error('No published positions for selected mesh.');
+   if(hash===currentHash){appliedMeshHashes.set(target.id,hash);syncStatus.textContent='Selected mesh already synchronized.';return;}
+   const bytes=await connection.readGeometry(target.id,hash);
+   const replacement=await prepareSharedMesh(target.v,target.mesh,bytes,hash);
+   let installed=false;
+   try{
+     if(!globalThis.confirm('Replace selected local mesh positions with published positions? Local edits may be replaced; Undo is available.'))return;
+     await sameSelection(target,before);
+     installSharedMesh(target.v,target.mesh,replacement,target.original);
+     installed=true;appliedMeshHashes.set(target.id,hash);checkpoint();
+     syncStatus.textContent='Mesh positions pulled · revision '+remote.revision+' · Undo available.';
+   }finally{if(!installed)replacement.dispose();}
+ }))));
  panel.append(syncPanel);
  function refresh(){
    if(!panel.open)return;

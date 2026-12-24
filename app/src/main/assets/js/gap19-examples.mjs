@@ -23,6 +23,10 @@ const examples=[
   op('normals','Repair face winding',[{op:'mesh-normals'}],{'mesh.edit':'Repair consistent face winding on the selected mesh'}),
   op('rename','Name environment detail',[{op:'rename',name:'Environment detail'}],{'scene.metadata':'Rename selected static mesh'}),
   op('hide','Hide selected detail',[{op:'visibility',visible:false}],{'scene.metadata':'Hide selected static mesh'}),
+  op('objectbounce','Object lift and settle',[{op:'animation-track',keys:[
+    {time:0,offset:[0,0,0],rotation:[0,0,0,1],scale:[1,1,1],ease:[.25,.1,.25,1]},
+    {time:.75,offset:[0,.4,0],rotation:[0,0,.13052619222005157,.9914448613738104],scale:[1,1,1]},
+    {time:1.5,offset:[0,0,0],rotation:[0,0,0,1],scale:[1,1,1]}]}],{'animation.edit':'Add a new editable transform track to the selected unanimated object'}),
   {...base('terrain','Layered dunes'),permissions:{'nodes.geometry':'Insert a typed terrain height group into Landscape preview'},nodes:[{id:'dunes',label:'Layered dunes',graph:{type:'terrain-group',title:'Layered dunes',input:'height',members:[{id:'ripple',op:'noise',value:8},{id:'soft',op:'scale',input:'ripple',value:.35},{id:'join',op:'add',input:'height',other:'soft'}],output:'join'}}]}
 ];
 export function addonExamples(){return structuredClone(examples);}

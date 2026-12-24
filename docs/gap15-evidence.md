@@ -181,3 +181,5 @@ Native loss report verified via `node --test tests/preflight.test.mjs`.
 15-10 satisfies supported inert metadata/reference retention and loss reports;
 full external procedure fidelity, arbitrary graphs/linked resources and
 custom script execution intentionally not supported.
+
+Later continuation: native binary FBX now emits real camera and punctual-light attributes, independently reopened in Blender from both fixtures and actual Chromium editor export. Wave 6 observations above describe the earlier source, not current behavior. See [camera/light continuation](gap15-camera-light.md). ASCII FBX, unsupported light types, advanced material/UV and external coverage limitations remain.

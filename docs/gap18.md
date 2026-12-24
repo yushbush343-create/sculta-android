@@ -17,4 +17,4 @@ Candidates: https://github.com/gfx-rs/wgpu, https://github.com/KhronosGroup/Vulk
 Branch: gap15-19; base merged-gap1-5 at 1d1d51619330e31e879926472e38d7889c2f0826. Original owner roadmap retained. Status: implementation and verification in progress. No physical or external app claim without evidence.
 
 ## Verification
-See [Gap 18 implementation evidence](gap18-evidence.md) for exact commands, actual browser verification, metrics and explicit limitations. **4/12 software-verified**; remaining phases require broader software integration or physical-device verification. No Android device run claimed.
+See [Gap 18 implementation evidence](gap18-evidence.md) for exact commands, actual browser verification, metrics and explicit limitations. **4/12 software-verified**; 18-03 now includes actual transactional storage-backed paged vertex translation with native undo/redo and exact GLB verification, but full out-of-core topology/render editing is still open. Remaining phases require broader software integration or physical-device verification. No Android device run claimed.
