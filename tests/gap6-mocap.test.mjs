@@ -12,7 +12,7 @@ import { loadMotion, detectFormat, validateGltf } from '../app/src/main/assets/j
 import { compareMotion, worldOf, poseSampler, timeGrid, quatAngleDeg, tracksFromPoses } from '../app/src/main/assets/js/motion-core.mjs';
 import { findDropouts, repairDropouts } from '../app/src/main/assets/js/motion-dropout.mjs';
 import { retargetMotion, mapSkeletons, semanticRoles } from '../app/src/main/assets/js/motion-retarget.mjs';
-import { removeRange, fillGaps, filterMotion, reduceKeys } from '../app/src/main/assets/js/motion-repair.mjs';
+import { removeRange, fillGaps, filterMotion, reduceKeys, resampleMotion } from '../app/src/main/assets/js/motion-repair.mjs';
 import { editTrajectory, retravel, controlPoints } from '../app/src/main/assets/js/motion-path.mjs';
 import { extractRootMotion, applyTrajectory, closeLoop, loopGap, trajectoryOf } from '../app/src/main/assets/js/motion-root.mjs';
 import { lockFeet } from '../app/src/main/assets/js/motion-feet.mjs';
@@ -616,4 +616,121 @@ test('G6.13 long captures are resampled to fit the editor key limit', async () =
   const motion = await loadMotion('long.bvh', bytes(walkBVH(12001, 1 / 60)), { scale: 0.01 });
   assert.ok(motion.tracks[0].keyframes.length <= 10000 && motion.fps < 60);
   assert.ok(motion.warnings.some(w => /Resampled/.test(w)));
+});
+
+// Round 5 criteria, fixed before the detector was changed. Units are metres, angles degrees.
+const turnKeys = (tracks, id) => tracks.find(t => t.objectId === id).keyframes;
+const THIGH = 'mixamorigLeftUpLeg';
+const jitter = () => { let seed = 7; return amp => ((seed = seed * 48271 % 2147483647) / 2147483647 * 2 - 1) * amp; };
+const wobble = (q, random, deg) => new T.Quaternion().setFromEuler(new T.Euler(
+  ...[0, 1, 2].map(() => random(deg) * Math.PI / 180))).multiply(new T.Quaternion().fromArray(q)).toArray();
+const noisyWalk = (reference, deg) => {
+  const random = jitter();
+  return { ...reference, tracks: reference.tracks.map(t => ({ ...t, keyframes: t.keyframes.map(k =>
+    ({ ...k, transform: { ...k.transform, quaternion: wobble(k.transform.quaternion, random, deg) } })) })) };
+};
+const freeze = (motion, id, start, length, random, deg = 0) => {
+  const tracks = structuredClone(motion.tracks), keys = turnKeys(tracks, id);
+  for (let i = start; i < start + length && i < keys.length; i++) {
+    keys[i].transform = structuredClone(keys[start - 1].transform);
+    if (deg) keys[i].transform.quaternion = wobble(keys[i].transform.quaternion, random, deg);
+  }
+  return { ...motion, tracks };
+};
+
+test('G6.14 a freeze of 1–8 keys anywhere costs at most 0.02 units after repair', async () => {
+  const reference = await walk(), times = timeGrid(reference.duration, reference.fps);
+  const bad = [];
+  for (let length = 1; length <= 8; length++) for (let start = 3; start <= 48; start++) {
+    const broken = freeze(reference, THIGH, start, length);
+    const error = compareMotion(reference, repairDropouts(broken, findDropouts(broken)), { times }).maxPosition;
+    if (error > 0.02) bad.push([start, length, Number(error.toFixed(3))]);
+  }
+  assert.deepEqual(bad, []);
+});
+
+test('G6.14 noisy frozen values are found and repaired within 2°', async () => {
+  const reference = await walk(), times = timeGrid(reference.duration, reference.fps), random = jitter();
+  const broken = freeze(noisyWalk(reference, 0.1), THIGH, 20, 8, random, 0.1);
+  const found = findDropouts(broken);
+  assert.deepEqual(found.map(g => [g.boneId, Math.round(g.start * 30), Math.round(g.end * 30), g.repair]), [[THIGH, 20, 27, true]]);
+  assert.ok(compareMotion(reference, repairDropouts(broken, found), { times }).maxAngleDeg <= 2);
+});
+
+test('G6.14 dropouts that cannot be interpolated are reported, not silently missed or invented', async () => {
+  const reference = await walk(), last = turnKeys(reference.tracks, THIGH).length - 1;
+  const cases = [];
+  // identity for the last six keys; frozen to the end; frozen for 0.8 s; identity from the first key
+  const lost = structuredClone(reference);
+  for (let i = last - 5; i <= last; i++) turnKeys(lost.tracks, 'mixamorigRightArm')[i].transform.quaternion = [0, 0, 0, 1];
+  cases.push([lost, last - 5, last]);
+  cases.push([freeze(reference, THIGH, last - 8, 9), last - 8, last]);
+  cases.push([freeze(reference, THIGH, 20, 24), 20, 43]);
+  const late = structuredClone(reference);
+  for (let i = 0; i <= 4; i++) turnKeys(late.tracks, 'mixamorigRightArm')[i].transform.quaternion = [0, 0, 0, 1];
+  cases.push([late, 0, 4]);
+  for (const [broken, from, to] of cases) {
+    const found = findDropouts(broken);
+    assert.deepEqual(found.map(g => [Math.round(g.start * 30), Math.round(g.end * 30), g.repair]), [[from, to, false]]);
+    assert.deepEqual(repairDropouts(broken, found).tracks, broken.tracks);
+  }
+  const long = freeze(reference, THIGH, 20, 24);
+  assert.equal(findDropouts(long, { maxSeconds: 1 })[0].repair, true);
+});
+
+test('G6.14 clean, noisy, slow and fast walks raise no dropout', async () => {
+  for (const frames of [31, 61, 121]) for (const dt of [1 / 120, 1 / 60, 1 / 30, 1 / 20]) {
+    const motion = await loadMotion('w.bvh', bytes(walkBVH(frames, dt)), { scale: 0.01 });
+    for (const deg of [0, 0.1, 0.5]) assert.deepEqual(findDropouts(noisyWalk(motion, deg)), [], `${frames} ${dt} ${deg}`);
+  }
+});
+
+test('G6.14 smoothing lowers noise error and resampling reports its own error', async () => {
+  const reference = await walk(), times = timeGrid(reference.duration, reference.fps), noisy = noisyWalk(reference, 1);
+  const before = compareMotion(reference, noisy, { times }).rmsPosition;
+  const after = compareMotion(reference, filterMotion(noisy, { smooth: 1 }), { times }).rmsPosition;
+  assert.ok(after <= 0.75 * before, `${after} ${before}`);
+  const half = resampleMotion(reference, 15);
+  assert.equal(half.motion.tracks[0].keyframes.length, 31);
+  assert.ok(half.maxPosition > 0 && half.maxPosition <= 0.01 && half.maxAngleDeg <= 1, JSON.stringify(half.maxPosition));
+  const up = resampleMotion(half.motion, 30);
+  assert.ok(compareMotion(reference, up.motion, { times }).maxPosition <= 0.01);
+  assert.throws(() => resampleMotion(reference, 0), /fps/);
+  const out = buildPerformance(reference, targetRig(), { fps: 15 });
+  assert.equal(out.tracks[0].keyframes.length, 31);
+  assert.ok(out.report.some(line => /Resampled to 15 fps.*source units/.test(line)), out.report.join());
+});
+
+test('G6.13 damaged copies of every format fail with a reason or load finite values', async () => {
+  const { bytes: glbBytes } = await exported(await walk());
+  const fbx = new Uint8Array(readFileSync(new URL('./fixtures/gap6-walk.fbx', import.meta.url)));
+  const random = jitter();
+  for (const [name, good] of [['a.bvh', bytes(walkBVH(5))], ['a.glb', glbBytes], ['a.fbx', fbx]]) {
+    for (let i = 0; i < 60; i++) {
+      let data = good.slice();
+      if (i % 2) data = data.slice(0, Math.floor(good.length * i / 61));
+      else for (let n = 0; n < 4; n++) data[Math.floor((random(0.5) + 0.5) * (data.length - 1))] ^= 0xff;
+      try {
+        const motion = await loadMotion(name, data);
+        for (const t of motion.tracks) for (const k of t.keyframes)
+          assert.ok(Object.values(k.transform).flat().every(Number.isFinite), name + ' ' + i);
+      } catch (error) {
+        assert.ok(error instanceof Error && error.message && error.name !== 'AssertionError', `${name} ${i}: ${error}`);
+      }
+    }
+  }
+});
+
+test('G6.13 frame rates, oversized FBX arrays and unsupported formats are handled by name', async () => {
+  for (const fps of [24, 60, 120]) {
+    const motion = await loadMotion('w.bvh', bytes(walkBVH(fps + 1, 1 / fps)), { scale: 0.01 });
+    assert.ok(Math.abs(motion.duration - 1) < 1e-5 && Math.abs(motion.fps - Math.min(60, fps)) < 1e-3, `${fps} ${motion.fps}`);
+  }
+  const bomb = new Uint8Array(readFileSync(new URL('./fixtures/gap6-walk.fbx', import.meta.url))), view = new DataView(bomb.buffer);
+  const at = Buffer.from(bomb).indexOf('KeyValueFloat') + 'KeyValueFloat'.length;
+  assert.equal(String.fromCharCode(bomb[at]), 'f');
+  view.setUint32(at + 1, 0x0fffffff, true);
+  await assert.rejects(loadMotion('a.fbx', bomb), /FBX: .*too large/);
+  for (const name of ['a.dae', 'a.asf', 'a.amc', 'a.trc'])
+    await assert.rejects(loadMotion(name, bytes('x')), /BVH, FBX, GLB or glTF/);
 });

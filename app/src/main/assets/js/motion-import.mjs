@@ -23,7 +23,7 @@ export function detectFormat(name, bytes) {
 
 function rejectFormat(format, bytes) {
   if (format === 'c3d') throw new Error('C3D holds marker positions, not a skeleton, and is not supported. Solve it to BVH first.');
-  if (format === 'unknown') throw new Error('Unsupported motion file. Use BVH, GLB or glTF.');
+  if (format === 'unknown') throw new Error('Unsupported motion file. Use BVH, FBX, GLB or glTF.');
 }
 
 // Structural checks before GLTFLoader sees the file, so a damaged file fails with a reason.
@@ -150,6 +150,39 @@ function rotateMotion(motion, q) {
       { ...t, keyframes: t.keyframes.map(k => ({ ...k, transform: turn(k.transform) })) }) };
 }
 
+// Compressed FBX arrays are inflated by the loader at whatever size they declare. Add the sizes up first.
+const MAX_ARRAY_BYTES = 128 * 1024 * 1024, ITEM = { f: 4, i: 4, d: 8, l: 8, b: 1 };
+const FIXED = { Y: 2, C: 1, I: 4, F: 4, D: 8, L: 8 };
+function checkFbxArrays(bytes, version) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), wide = version >= 7500, head = wide ? 25 : 13;
+  const word = at => wide ? Number(view.getBigUint64(at, true)) : view.getUint32(at, true);
+  let total = 0;
+  const walk = (at, end, depth) => {
+    need(depth <= 32, 'FBX: the node tree is too deep.');
+    while (at + head <= end) {
+      const next = word(at), count = word(at + (wide ? 8 : 4));
+      if (!next) return; // null record closes a list
+      need(next > at && next <= bytes.length, 'FBX: the file is damaged or truncated.');
+      let p = at + head + bytes[at + head - 1];
+      for (let k = 0; k < count; k++) {
+        need(p < next, 'FBX: the file is damaged or truncated.');
+        const type = String.fromCharCode(bytes[p++]);
+        if (type in ITEM) {
+          total += view.getUint32(p, true) * ITEM[type];
+          need(total <= MAX_ARRAY_BYTES, 'FBX: the arrays unpack too large for this device (over 128 MiB).');
+          p += 12 + view.getUint32(p + 8, true);
+        } else if (type === 'S' || type === 'R') p += 4 + view.getUint32(p, true);
+        else { need(type in FIXED, 'FBX: the file is damaged or uses an unknown value type.'); p += FIXED[type]; }
+      }
+      need(p <= next, 'FBX: the file is damaged or truncated.');
+      walk(p, next, depth + 1);
+      at = next;
+    }
+  };
+  try { walk(27, bytes.length, 0); }
+  catch (error) { throw error instanceof RangeError ? new Error('FBX: the file is damaged or truncated.') : error; }
+}
+
 // FBXLoader ignores the file's axis settings. Read them from the binary GlobalSettings and give the
 // rotation into Y up, Z front. Absent settings mean the file already is.
 function fbxRotation(bytes) {
@@ -177,6 +210,7 @@ async function loadFbx(bytes, { clip, fps, scale }) {
   need(starts(bytes, 'Kaydara FBX Binary'), 'FBX: only binary FBX is supported. This file is ASCII (text) or not FBX. Export it as binary FBX.');
   const version = bytes.length >= 27 ? new DataView(bytes.buffer, bytes.byteOffset).getUint32(23, true) : 0;
   need(version >= 7000 && version <= 7700, `FBX version ${version} is not supported. Export FBX 7100–7700.`);
+  checkFbxArrays(bytes, version);
   const { FBXLoader } = await import('../vendor/three/examples/jsm/loaders/FBXLoader.js');
   // Motion only: never fetch a texture or other file that the FBX names.
   const manager = new T.LoadingManager().setURLModifier(url => /^(blob:|data:)/i.test(url) ? url : 'data:,');

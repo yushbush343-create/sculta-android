@@ -3,7 +3,7 @@ import * as T from '../vendor/three/build/three.module.js';
 import { sampleAnimationTrack, createAnimationTrack } from './animation-core.mjs';
 import { cleanMotion } from './motion-cleanup.mjs';
 import { quatDot, quatNormalize } from './rig-contract.mjs';
-import { timeGrid, quatAngleDeg, compareMotion } from './motion-core.mjs';
+import { timeGrid, quatAngleDeg, compareMotion, poseSampler, tracksFromPoses } from './motion-core.mjs';
 
 // Mark a bad stretch of capture as missing. The first and last keys always stay.
 export function removeRange(motion, start, end, bones) {
@@ -98,6 +98,50 @@ export function fillGaps(motion, { maxGap = 0.5 } = {}) {
     return added.length ? createAnimationTrack(track.objectId, [...keys, ...added]) : track;
   });
   return { motion: { ...motion, tracks }, filled, unfilled };
+}
+
+// Downsampling: move the new keys so the lines between them best match every source sample (least squares,
+// ends fixed). Picking points off the curve would put all of the error on one side of it.
+function fitLinear(motion, times, poses, source, sample) {
+  const n = times.length, step = motion.duration / (n - 1), samples = source.map(sample);
+  const at = source.map(t => { const i = Math.min(n - 2, Math.floor(t / step + 1e-9)); return [i, t / step - i]; });
+  for (const { id } of motion.rig.bones) for (const field of ['position', 'quaternion', 'scale']) {
+    const values = samples.map(p => p.get(id)[field]);
+    if (field === 'quaternion') for (let k = 1; k < values.length; k++)
+      if (quatDot(values[k], values[k - 1]) < 0) values[k] = values[k].map(v => -v);
+    const columns = values[0].map((_, c) => {
+      const diag = new Array(n).fill(0), upper = new Array(n).fill(0), rhs = new Array(n).fill(0);
+      at.forEach(([i, u], k) => {
+        diag[i] += (1 - u) ** 2; diag[i + 1] += u * u; upper[i] += u * (1 - u);
+        rhs[i] += (1 - u) * values[k][c]; rhs[i + 1] += u * values[k][c];
+      });
+      const x = new Array(n), first = values[0][c], last = values.at(-1)[c];
+      x[0] = first; x[n - 1] = last;
+      if (n > 2) { // Thomas algorithm on the interior keys
+        rhs[1] -= upper[0] * first; rhs[n - 2] -= upper[n - 2] * last;
+        for (let i = 2; i < n - 1; i++) {
+          const m = upper[i - 1] / diag[i - 1];
+          diag[i] -= m * upper[i - 1]; rhs[i] -= m * rhs[i - 1];
+        }
+        for (let i = n - 2; i > 0; i--) x[i] = (rhs[i] - (i < n - 2 ? upper[i] * x[i + 1] : 0)) / diag[i];
+      }
+      return x;
+    });
+    poses.forEach((pose, i) => {
+      const value = columns.map(column => column[i]);
+      pose.get(id)[field] = field === 'quaternion' ? quatNormalize(value) : value;
+    });
+  }
+}
+
+// Re-key every bone at another frame rate. The error is measured at the source's own frame times.
+export function resampleMotion(motion, fps) {
+  if (!Number.isFinite(fps) || fps < 1 || fps > 240) throw new Error('Resample to between 1 and 240 fps.');
+  const times = timeGrid(motion.duration, fps), sample = poseSampler(motion), poses = times.map(sample);
+  if (fps < motion.fps) fitLinear(motion, times, poses, timeGrid(motion.duration, motion.fps), sample);
+  const out = { ...motion, fps: (times.length - 1) / motion.duration, tracks: tracksFromPoses(motion.rig, times, poses) };
+  const error = compareMotion(motion, out, { times: timeGrid(motion.duration, motion.fps) });
+  return { motion: out, maxPosition: error.maxPosition, maxAngleDeg: error.maxAngleDeg };
 }
 
 // Spike removal and smoothing reuse the clip cleanup from the graph editor.
