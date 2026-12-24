@@ -186,7 +186,7 @@ export function installProceduralPanel({view,save,panel=document.querySelector('
       // The clip settles for up to three seconds after its last step.
       const seconds=Math.min(63,(settings.length??settings.segments.reduce((n,s)=>n+(+s.duration||0),0))+3);
       const blockers=settings.avoid?sceneBlockers(v,mesh,state,seconds):{};
-      const made=proceduralMotion(state.rig,settings,{height,soles,...blockers}),r=made.report;
+      const made=proceduralMotion(state.rig,settings,{height,soles,...blockers,followers:state.followers?.map(l=>l.def)}),r=made.report;
       const note=apply(v,state,made.tracks);keep(v,{last:settings});
       status.textContent=`Baked ${made.duration.toFixed(2)} s on ${r.legs.length} legs, ${r.steps} steps${r.short>.01*r.legHeight?', some targets out of reach':''}${r.stepUp>.6*r.legHeight?`; warning: a foot moves ${r.stepUp.toFixed(2)} m up or down in one step`:''}${r.closest<0?'; warning: another character or moving part could not be avoided':''}. Press Play in the timeline.`+(r.path.length?` Steps taken: ${r.path.slice(0,12).join(' → ')}${r.path.length>12?' …':''}.`:'')+note;
     },
