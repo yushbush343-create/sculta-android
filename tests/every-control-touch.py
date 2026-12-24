@@ -15,9 +15,11 @@ RAW = re.compile(r"undefined|is not a function|Cannot (read|set)|NaN|\[object|is
 SKIP = {'run-button', 'reset-button', 'import-button', 'workspace', 'fold-tools', 'focus-view', 'commands', 'undo-button', 'redo-button', 'project-name', 'code-editor', 'level-confirm', 'render-film', 'render-still', 'fx-render',
         'base-create', 'r15-create', 'monster-create', 'original-create', 'vessel-create', 'land-create', 'patch-create'}
 listing = """()=>{const o=[];for(const d of document.querySelectorAll('main details, section details')) d.open=true;
-  let n=0;for(const e of document.querySelectorAll('button,select,textarea,input:not([type=hidden]):not([type=file])')){
+  // Nameless controls are named after their place and text, not a running number, so one name means one control on every fresh page and in every listing. Repeats past twelve share a name: copying a preset must not make the sweep endless.
+  const seen=new Set([...document.querySelectorAll('[data-sweep]')].map(e=>e.dataset.sweep)),nameless=e=>{const base='n '+(e.closest('[id]')?.id??'')+' '+(e.getAttribute('aria-label')||e.closest('label')?.textContent||e.textContent).trim().replace(/^copy | copy\\b/gi,'').slice(0,40).replace(/["\\\\\\s]+/g,' ');let k=base,i=1;while(seen.has(k)&&i<12) k=base+' '+(++i);seen.add(k);return k;};
+  for(const e of document.querySelectorAll('button,select,textarea,input:not([type=hidden]):not([type=file])')){
     if(e.closest('dialog')&&!e.closest('dialog').open) continue;
-    e.dataset.sweep??=e.id||[...e.attributes].filter(a=>a.name.startsWith('data-')&&a.value).map(a=>a.name+'='+a.value).join(' ')||'n'+(n++)+' '+e.textContent.trim().slice(0,24);
+    e.dataset.sweep??=e.id||[...e.attributes].filter(a=>a.name.startsWith('data-')&&a.value&&!/[0-9a-f]{8}-[0-9a-f]{4}-/.test(a.value)).map(a=>a.name+'='+a.value).join(' ')||nameless(e);
     if(!e.disabled&&!e.closest('fieldset:disabled')&&e.checkVisibility({visibilityProperty:true})) o.push([e.dataset.sweep,e.tagName,e.type]);}
   return o;}"""
 every = "()=>[...document.querySelectorAll('button,select,textarea,input:not([type=hidden]):not([type=file])')].map(e=>e.id||[...e.attributes].filter(a=>a.name.startsWith('data-')&&a.value&&a.name!=='data-sweep').map(a=>a.name+'='+a.value).join(' ')).filter(Boolean)"
@@ -36,7 +38,7 @@ with sync_playwright() as p:
             page.goto(f'http://127.0.0.1:{server.server_port}/index.html'); page.wait_for_selector('.scene-item'); page.wait_for_selector('#run-button:enabled')
             page.evaluate("()=>{window.NativeBridge=new Proxy({},{get:(o,k)=>k==='then'?undefined:()=>k==='getMcpSettings'?'{}':undefined});}"); page.select_option('#workspace', 'all'); prepare(page)
             return page, page.evaluate(listing)
-        page, todo = fresh(); done, clean = set(), True
+        page, todo = fresh(); done, renewed, clean = set(), set(), True
         while todo:
             name, tag, kind = todo.pop(0)
             if name in done or name in SKIP: continue
@@ -44,7 +46,7 @@ with sync_playwright() as p:
             try:
                 usable = lambda: e.count() and e.is_visible() and e.is_enabled()
                 # Switched off by a tool used before it: go back to the state this visit is about.
-                if not clean and not usable(): page, _ = fresh(); clean = True; e = page.locator(f'[data-sweep="{name}"]').first
+                if not clean and not usable() and name not in renewed: renewed.add(name); page, _ = fresh(); clean = True; e = page.locator(f'[data-sweep="{name}"]').first
                 if not usable(): done.discard(name); continue
                 errors.clear(); page.evaluate("()=>{document.querySelector('#toast').textContent='';}"); begin = time.time()
                 if tag == 'SELECT':

@@ -94,6 +94,7 @@ export function mountAssetLibrary(root,options){
  const count=h('output',{'aria-label':'Asset page'});
  const prev=btn('Previous',()=>{offset=Math.max(0,offset-PAGE);refresh();});
  const next=btn('Next',()=>{offset+=PAGE;refresh();});
+ prev.disabled=next.disabled=true; // nothing to page through until the first query answers
  const detail=h('section',{className:'al-detail','aria-label':'Selected asset details'});
  const quota=h('section',{className:'al-quota','aria-label':'Library storage usage'});
  const panel=h('section',{className:'al-editor','aria-label':'Asset library manager'});
