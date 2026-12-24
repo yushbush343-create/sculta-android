@@ -74,3 +74,23 @@ if(process.env.RETARGET_FBX_FIXTURE){
  const keys=baked.value.tracks.flatMap(track=>['position','quaternion','scale'].map(property=>new (property==='quaternion'?T.QuaternionKeyframeTrack:T.VectorKeyframeTrack)(bones.get(track.objectId).uuid+'.'+property,track.keyframes.map(k=>k.time),track.keyframes.flatMap(k=>k.transform[property]))));
  writeFileSync(process.env.RETARGET_FBX_FIXTURE,binaryFbx(m,[new T.AnimationClip('BasisRetarget',1,keys)]));
 }
+
+test('retarget preserves exact off-grid stepped timing and bounded cubic authored keys',async()=>{
+ const {src,dst,map,basisCorrection}=fixture(),{sampleAnimationTrack}=await import('../app/src/main/assets/js/animation-core.mjs');
+ const stepped=[{objectId:'hips',step:true,keyframes:[{time:0,transform:tr()},{time:.437,transform:tr([0,0,1])},{time:1,transform:tr([0,0,1])}]}];
+ const result=retargetClip(src,dst,stepped,map,{basisCorrection,sampleRate:10});assert.equal(result.ok,true);
+ const track=result.value.tracks.find(t=>t.objectId==='hips');assert.equal(track.step,true);
+ assert.ok(track.keyframes.some(k=>k.time===.437));close(sampleAnimationTrack(track,.4369).position,[0,0,0]);close(sampleAnimationTrack(track,.437).position,[0,2,0]);
+ const cubic=[{objectId:'hips',keyframes:[{time:0,ease:[.15,.9,.6,1],transform:tr()},{time:.437,transform:tr([0,0,1])},{time:1,transform:tr([0,0,0])}]}];
+ const curve=retargetClip(src,dst,cubic,map,{basisCorrection,sampleRate:30});assert.equal(curve.ok,true);
+ const baked=curve.value.tracks.find(t=>t.objectId==='hips');assert.ok(baked.keyframes.some(k=>k.time===.437));
+ const metrics=compareLiveVsBaked(src,dst,cubic,curve.value.tracks,map,{basisCorrection,sampleCount:61});assert.equal(metrics.ok,true);assert.ok(metrics.value.maxPosError<.015,JSON.stringify(metrics.value));
+});
+
+test('retarget mixed stepped ancestor plus smooth descendant does not smear the jump over a frame',async()=>{
+ const {src,dst,map,basisCorrection}=fixture(),{sampleAnimationTrack}=await import('../app/src/main/assets/js/animation-core.mjs');
+ const tracks=[{objectId:'hips',step:true,keyframes:[{time:0,transform:tr()},{time:.437,transform:tr([0,0,1])}]},{objectId:'head',keyframes:[{time:0,transform:tr([0,0,1])},{time:1,transform:tr([0,0,1],quatFromAxisAngle([0,0,1],.5))}]}];
+ const baked=retargetClip(src,dst,tracks,map,{basisCorrection,sampleRate:10});assert.equal(baked.ok,true);
+ const root=baked.value.tracks.find(t=>t.objectId==='hips');assert.equal(root.step,undefined);
+ close(sampleAnimationTrack(root,.4369).position,[0,0,0]);close(sampleAnimationTrack(root,.437).position,[0,2,0]);
+});

@@ -29,7 +29,7 @@ export async function inspectExternalProject(input,{bundle=false}={}){
    seen.add(id);
    const primitive=doc.meshes?.[node.mesh]?.primitives;
    if(primitive?.length===1&&primitive[0].indices!==undefined&&(primitive[0].mode??4)===4&&!primitive[0].targets?.length&&
-      node.skin===undefined&&!node.children?.length&&!['scultaModifiers','scultaMask','scultaFace','scultaCage','scultaLayers','scultaLevels','scultaRegions','scultaWardrobe','scultaAnimationId'].some(k=>Object.hasOwn(node.extras??{},k)))
+      node.skin===undefined&&!node.children?.length&&!['scultaModifiers','scultaMask','scultaFace','scultaCage','scultaLayers','scultaLevels','scultaRegions','scultaWardrobe'].some(k=>Object.hasOwn(node.extras??{},k)))
     candidates.push({id,index,label:String(node.name||id).slice(0,120)});
  }
  if(!candidates.length)throw Error('No compatible static indexed external meshes with stable IDs. Save source project using current Sculta first.');

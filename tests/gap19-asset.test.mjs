@@ -27,3 +27,13 @@ test('user metadata bounds refuse blank names, control characters and hidden or 
  const r=createAddonRegistry(),m=manifest();await install(r,m);const state={scene:scene(),details:details(),revision:1};
  for(const invalid of [{...details(),name:''},{...details(),name:'x'.repeat(65)},{...details(),category:'a\x00b'},{...details(),credit:'x'.repeat(161)},{...details(),path:'/secret'}])assert.throws(()=>r.preview(m.id,'save',{...state,details:invalid}),/asset|field|name|invalid/i);
 });
+
+
+test('registry revocation aborts a trusted host in-flight transaction without relying on panel cancellation',async()=>{
+ const r=createAddonRegistry(),m=manifest();await install(r,m);
+ const context={scene:scene(),details:details(),revision:1};
+ let signalSeen;
+ const host={assetSnapshot:()=>context,assetSave:(action,before,guard,signal)=>{signalSeen=signal;return new Promise((resolve,reject)=>signal?.addEventListener('abort',()=>reject(Error('Transaction cancelled')),{once:true}));}};
+ const p=r.preview(m.id,'save',context,host),pending=r.commit(p,host);assert.ok(signalSeen instanceof AbortSignal);assert.equal(signalSeen.aborted,false);
+ r.revoke(m.id,'asset.save');assert.equal(signalSeen.aborted,true);await assert.rejects(pending,/cancel/i);
+});

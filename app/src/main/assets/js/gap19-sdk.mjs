@@ -128,7 +128,7 @@ function makePlan(m,op,scene,host){
   return {action:null,before,after,changes:['position','rotation','scale','material'].filter(k=>!same(before[k],after[k]))};
 }
 export function createAddonRegistry({save=()=>{}}={}){
-  let entries=new Map(),epoch=0,prepared=new WeakMap(),plans=new WeakMap();
+  let entries=new Map(),epoch=0,prepared=new WeakMap(),plans=new WeakMap();const pendingAssets=new Set();
   function entry(id){const e=entries.get(id);if(!e)fail('Addon is not installed.');return e;}
   function validateDependencies(next){
     const visiting=new Set(),done=new Set();
@@ -142,7 +142,7 @@ export function createAddonRegistry({save=()=>{}}={}){
   function replace(next,persist=true){
     if(next.size>MAX_INSTALLED)fail('Installed addon quota exceeded.');validateDependencies(next);const bytes=serialized(next);clean(JSON.parse(bytes),STORE_LIMIT);
     if(new TextEncoder().encode(bytes).byteLength>STORE_LIMIT)fail('Addon registry storage quota exceeded.');
-    if(persist)save(bytes);entries=next;epoch++;
+    if(persist)save(bytes);entries=next;epoch++;for(const controller of pendingAssets)controller.abort();
   }
   function mutate(id,callback){const old=entry(id),next=new Map(entries);next.set(id,callback(old));replace(next);}
   function allowed(e,permission){if(!e.enabled)fail('Addon is disabled.');if(!e.grants.includes(permission))fail('Addon permission denied: '+permission);}
@@ -171,7 +171,18 @@ export function createAddonRegistry({save=()=>{}}={}){
       if(plan.asset){
         if(typeof host?.assetSnapshot!=='function'||typeof host?.assetSave!=='function')fail('Asset library unavailable.');
         const guard=()=>{recheck();if(!same(checkAssetContext(host.assetSnapshot()),plan.before))fail('Asset context changed since preview.');recheck();};
-        guard();return host.assetSave(clone(plan.action),clone(plan.before),guard,signal);
+        guard();
+        // Direct SDK revocation or registry replacement must abort an in-flight
+        // trusted transaction too, not only plans awaiting a UI button.
+        const controller=new AbortController(),abort=()=>controller.abort();
+        const finish=()=>{pendingAssets.delete(controller);signal?.removeEventListener('abort',abort);};
+        pendingAssets.add(controller);signal?.addEventListener('abort',abort,{once:true});
+        if(signal?.aborted)abort();
+        let result;
+        try{result=host.assetSave(clone(plan.action),clone(plan.before),guard,controller.signal);}
+        catch(error){finish();throw error;}
+        if(result&&typeof result.then==='function')return Promise.resolve(result).finally(finish);
+        finish();return result;
       }
       if(plan.meshGroup){if(typeof host?.insertionSnapshot!=='function'||!same(checkInsertionContext(host.insertionSnapshot()),plan.before)||typeof host?.insertionApply!=='function')fail('Scene or selection changed since mesh preview.');recheck();return host.insertionApply(clone(plan.meshGroup.graph),clone(plan.before));}
       if(plan.animation){if(typeof host?.animationSnapshot!=='function'||!same(validateAddonAnimationContext(host.animationSnapshot()),plan.before)||typeof host?.animationApply!=='function')fail('Animation context changed since preview.');recheck();return host.animationApply(clone(plan.animation),clone(plan.before));}

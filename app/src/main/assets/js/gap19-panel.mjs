@@ -7,6 +7,12 @@ import {assetLibraryDetails,saveSelectedAsset} from './library.mjs';
 import {insertAddonTerrainNode} from './landscape.mjs';
 
 const KEY='sculta.addons.v1';
+// A cryptographic review may await Web Crypto across native app suspension.
+// Invalidate outstanding work before displaying a consent dialog later.
+export function createAddonReviewGate(){
+ let active=0;
+ return Object.freeze({begin:()=>++active,invalidate:()=>{active++;},current:ticket=>ticket===active});
+}
 const E=(tag,text,id)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(id)e.id=id;return e;};
 const btn=(id,text)=>{const b=E('button',text,id);b.type='button';return b;};
 const row=(...children)=>{const d=E('div');d.className='gap19-row';d.append(...children);return d;};
@@ -51,12 +57,12 @@ export function mountGap19Panel({container,view,notify=()=>{},canEdit=()=>true,r
   macro.append(E('p','Record successful Object mode transform/material edits from the editor, or use the step inputs below without editing. Review before replay.'),row(start,record,finish,discard),label('Operation',op),xyz,label('Color',color),label('Name',macroName),macroCount);
   panel.append(summary,message,row(label('Bundled examples',example),prepareExample,importButton),file,label('Package text',pasted),reviewPaste,review,E('h3','Installed extensions'),label('Addon',installed),addonInfo,row(toggle,remove,rollback,regrant),revokeButtons,label('Operator',contributions),assetHint,row(previewButton,run,cancel),preview,label('Node',nodes),copyNode,macro,status);
   container.append(panel);
-  const registry=createAddonRegistry({save:raw=>storage.setItem(KEY,raw)}),recorder=createMacroRecorder();
+  const registry=createAddonRegistry({save:raw=>storage.setItem(KEY,raw)}),recorder=createMacroRecorder(),reviewGate=createAddonReviewGate();
   let prepared=null,plan=null,reviewMode='install',working=false,loaded=false,applying=null;
   const setStatus=(s,error=false)=>{status.textContent=s;if(error)notify(s,true);};
   const error=e=>setStatus(e.message||String(e),true);
   const resetPlan=()=>{if(plan)registry.cancel(plan);plan=null;preview.hidden=true;preview.textContent='';run.disabled=true;cancel.disabled=!applying;};
-  function closeReview(){review.hidden=true;prepared=null;reviewPerms.replaceChildren();}
+  function closeReview(){reviewGate.invalidate();review.hidden=true;prepared=null;reviewPerms.replaceChildren();}
   function current(){return registry.list().find(a=>a.id===installed.value);}
   function updateAssetHint(){assetHint.hidden=!current()?.operators.find(o=>o.id===contributions.value)?.permissions.includes('asset.save');}
   function contributionsFor(a){empty(contributions,'No operators');if(a?.operators.length)contributions.replaceChildren(...a.operators.map(o=>option(o.label,o.id)));empty(nodes,'No nodes');if(a?.nodes.length)nodes.replaceChildren(...a.nodes.map(n=>option((n.domain==='geometry'?'Terrain · ':n.domain==='mesh'?'Mesh · ':'Material · ')+n.label,n.id)));const domain=a?.nodes.find(n=>n.id===nodes.value)?.domain;copyNode.textContent=domain==='geometry'?'Insert into Landscape graph':domain==='mesh'?'Review mesh operator':'Copy to Shader library';}
@@ -70,8 +76,8 @@ export function mountGap19Panel({container,view,notify=()=>{},canEdit=()=>true,r
   const ready=(async()=>{try{const raw=storage.getItem(KEY);if(raw)await registry.restore(raw);loaded=true;refresh();setStatus('SDK v1 · '+registry.list().length+' installed.');}catch(e){setStatus('Saved addon library could not be verified. Nothing was loaded or overwritten. '+e.message,true);}})();
   function ensureReady(){if(!loaded)throw Error('Addon library has not loaded safely.');}
   async function prepareImport(input,mode='install'){
-    await ready;ensureReady();if(working||applying)throw Error('Wait for the current addon review or action.');working=true;
-    try{resetPlan();closeReview();const token=await registry.prepare(input);prepared=token;reviewMode=mode;
+    const requested=reviewGate.begin();await ready;ensureReady();if(!reviewGate.current(requested))throw Error('Addon review cancelled.');if(working||applying)throw Error('Wait for the current addon review or action.');working=true;
+    try{resetPlan();closeReview();const ticket=reviewGate.begin(),token=await registry.prepare(input);if(!reviewGate.current(ticket))throw Error('Addon review cancelled.');prepared=token;reviewMode=mode;
       reviewTitle.textContent=`${mode==='rollback'?'Restore':mode==='grant'?'Regrant':registry.list().some(a=>a.id===token.manifest.id)?'Update':'Install'} ${token.manifest.name} ${token.manifest.version}`;
       reviewDigest.textContent='Content SHA-256: '+token.sha256+' (integrity only; publisher not authenticated)';reviewPerms.replaceChildren();
       for(const [p,why] of Object.entries(token.manifest.permissions)){const box=E('input');box.type='checkbox';box.value=p;box.dataset.permission=p;const l=label(p+' · '+why,box);reviewPerms.append(l);}
@@ -80,9 +86,9 @@ export function mountGap19Panel({container,view,notify=()=>{},canEdit=()=>true,r
       approve.textContent=mode==='rollback'?'Restore approved version':mode==='grant'?'Save approved permissions':'Install approved addon';review.hidden=false;panel.open=true;setStatus('Review each permission, then approve.');return token;
     }finally{working=false;}
   }
-  prepareExample.onclick=async()=>{try{await prepareImport(await sealAddon(examples.find(x=>x.id===example.value)));}catch(e){error(e);}};
+  prepareExample.onclick=async()=>{try{const ticket=reviewGate.begin(),pkg=await sealAddon(examples.find(x=>x.id===example.value));if(!reviewGate.current(ticket))throw Error('Addon review cancelled.');await prepareImport(pkg);}catch(e){error(e);}};
   importButton.onclick=()=>{try{ensureReady();if(globalThis.NativeBridge?.chooseImport)NativeBridge.chooseImport();else file.click();}catch(e){error(e);}};
-  file.onchange=async()=>{const f=file.files[0];file.value='';if(f)try{if(f.size>addonCapabilities().packageBytes)throw Error('Addon exceeds 256 KiB.');await prepareImport(await f.text());}catch(e){error(e);}};
+  file.onchange=async()=>{const f=file.files[0];file.value='';if(f)try{if(f.size>addonCapabilities().packageBytes)throw Error('Addon exceeds 256 KiB.');const ticket=reviewGate.begin(),raw=await f.text();if(!reviewGate.current(ticket))throw Error('Addon review cancelled.');await prepareImport(raw);}catch(e){error(e);}};
   reviewPaste.onclick=async()=>{try{await prepareImport(pasted.value);}catch(e){error(e);}};
   approve.onclick=()=>{try{ensureReady();if(!prepared)throw Error('Review a package first.');const selection={confirmDigest:prepared.sha256,grant:Array.from(reviewPerms.querySelectorAll('input:checked'),p=>p.value)};const id=prepared.manifest.id;
     if(reviewMode==='rollback')registry.rollback(id,selection);else if(reviewMode==='grant')registry.grant(id,selection);else registry.install(prepared,selection);
@@ -115,7 +121,7 @@ export function mountGap19Panel({container,view,notify=()=>{},canEdit=()=>true,r
   const renderMacro=()=>{start.disabled=recorder.active;record.disabled=finish.disabled=discard.disabled=!recorder.active;macroCount.textContent=recorder.active?`${recorder.length}/64 recorded`:'Not recording';recordingIndicator.hidden=!recorder.active;};
   op.onchange=()=>{xyz.hidden=op.value==='material';color.parentElement.hidden=op.value!=='material';for(const i of coords)i.value=op.value==='scale'?'1':'0';};
   start.onclick=()=>{recorder.start();renderMacro();};record.onclick=()=>{try{recorder.record(op.value==='material'?{op:'material',changes:{color:color.value}}:{op:op.value,values:coords.map(i=>i.valueAsNumber)});renderMacro();}catch(e){error(e);}};
-  finish.onclick=async()=>{try{const name=macroName.value.trim(),id='macro.'+crypto.randomUUID();const m=recorder.stop(id,name);renderMacro();await prepareImport(await sealAddon(m));}catch(e){error(e);}};
+  finish.onclick=async()=>{try{const name=macroName.value.trim(),id='macro.'+crypto.randomUUID();const m=recorder.stop(id,name);renderMacro();const ticket=reviewGate.begin(),pkg=await sealAddon(m);if(!reviewGate.current(ticket))throw Error('Addon review cancelled.');await prepareImport(pkg);}catch(e){error(e);}};
   discard.onclick=()=>{recorder.cancel();renderMacro();};renderMacro();op.onchange();
   function suspend(){applying?.abort();resetPlan();closeReview();if(recorder.active){recorder.cancel();renderMacro();setStatus('Recording cancelled on app interruption.');}}
   document.addEventListener('visibilitychange',()=>{if(document.hidden)suspend();});window.addEventListener('sculta-native-pause',suspend);

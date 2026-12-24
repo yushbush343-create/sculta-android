@@ -430,18 +430,37 @@ export function retargetClip(sourceRig, targetRig, sourceTracks, map, options = 
   const targetCount=options.includeUnmapped?targetRig.bones.length:map.mappings.length;
   if(frameCount>MAX_RETIME_FRAMES||frameCount*targetCount>MAX_RETIME_KEYS)return failure('RETARGET_BUDGET','Retarget bake exceeds the 10000-frame or 120000-key budget; shorten the clip or lower the sample rate.');
   const samplePose=preparedTrackSampler(sourceRig,validTracks);
-  const times = [];
-  for (let f = 0; f < frameCount; f++) {
-    const t = duration === 0 ? 0 : Math.min(duration, f / sampleRate);
-    if (!times.length || t > times[times.length - 1] + 1e-9) times.push(t);
+  const active=validTracks.filter(t=>t.keyframes.length>1);
+  const allStepped=active.length>0&&active.every(t=>t.step);
+  // Preserve authored keys, including off-grid hold transitions. Mixed hold and
+  // curved/linear tracks are baked together because FK can mix interpolation
+  // through the hierarchy; encode the representable instant immediately before
+  // every hold jump to avoid a one-frame pre-transition smear.
+  const timeSet=new Set([0,duration]);
+  for(let f=0;f<frameCount;f++)timeSet.add(Math.min(duration,f/sampleRate));
+  for(const track of active)for(const [i,key] of track.keyframes.entries()){
+    timeSet.add(key.time);
+    if(!track.step&&key.ease&&track.keyframes[i+1]){
+      const span=track.keyframes[i+1].time-key.time;
+      const subdivisions=Math.ceil(span*sampleRate*4);
+      if(subdivisions>MAX_RETIME_FRAMES)return failure('RETARGET_BUDGET','Retarget cubic interval exceeds the bake budget.');
+      for(let j=1;j<subdivisions;j++)timeSet.add(key.time+span*j/subdivisions);
+    }
+    if(!allStepped&&track.step&&i>0){
+      const at=Math.fround(key.time),bits=new DataView(new ArrayBuffer(4));
+      bits.setFloat32(0,at,true);bits.setUint32(0,bits.getUint32(0,true)-1,true);
+      const before=bits.getFloat32(0,true);
+      if(before>track.keyframes[i-1].time&&before<key.time)timeSet.add(before);
+    }
+    if(timeSet.size>MAX_RETIME_FRAMES||timeSet.size*targetCount>MAX_RETIME_KEYS)return failure('RETARGET_BUDGET','Retarget authored keys exceed the bake budget.');
   }
-  if (duration > 0 && times[times.length - 1] < duration - 1e-6) times.push(duration);
+  const times=[...timeSet].sort((a,b)=>a-b);
 
   const mappedTargets = new Set(map.mappings.map((m) => m.targetId));
   const trackMap = new Map();
   for (const id of targetRig.bones.map((b) => b.id)) {
     if (mappedTargets.has(id) || options.includeUnmapped) {
-      trackMap.set(id, { objectId: id, keyframes: [] });
+      trackMap.set(id, { objectId: id, keyframes: [], ...(allStepped?{step:true}:{}) });
     }
   }
 

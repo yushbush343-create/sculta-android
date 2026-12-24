@@ -64,3 +64,13 @@ triangles, 4 blend shapes, 1 clip of 0.16666667 s and evaluated the five
 animation samples at 24 fps. All four weights matched expected one-hot
 values, maximum weight deviation 1.1921e-7. This is an independent runtime
 animation check, not an Android or Roblox Studio check.
+
+**Integrated serial rerun `9e6bfed`: PASS, exit 0.** Full
+`tests/gap15-alembic-check.sh` ran against the integrated editor after moving
+large toolchain binaries off shared tmpfs and serializing Chromium. Fixture
+generation, fixed-topology bake, independent original GLB geometry, changing
+topology/no-trust/range/overwrite refusal, actual mobile-sized Sculta project
+save/reopen/export and Blender verification of reopened output all passed.
+The earlier parallel host renderer crash remains documented above; no tests
+removed or assertions weakened. The five-frame maximum error remains
+1.6858739404357614e-7 m with 32 triangles.

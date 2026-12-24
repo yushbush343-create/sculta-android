@@ -86,3 +86,12 @@ test('motion recipes refuse changing coordinate frames or an animated ancestor a
  group.userData.scultaAnimationId='parent-motion';view.animationTracks.set('parent-motion',{objectId:'parent-motion',keyframes:[]});
  assert.throws(()=>hostModule.snapshotAddonAnimation(view),/parent|ancestor|hierarchy/i);
 });
+
+test('final native timeline detects independently edited track before undo, while unrelated tracks remain untouched',async()=>{
+ const {view,mesh,other}=editorFixture(),r=createAddonRegistry();await install(r);
+ const unrelated={objectId:'another',keyframes:[{time:0,transform:{position:[0,0,0],quaternion:[0,0,0,1],scale:[1,1,1]}}]};
+ other.userData.scultaAnimationId='another';view.animationTracks.set('another',unrelated);
+ const host={animationSnapshot:()=>hostModule.snapshotAddonAnimation(view),animationApply:(track,before)=>hostModule.applyAddonAnimation(view,track,before)};
+ const p=r.preview('example.bounce','run',host.animationSnapshot(),host);r.commit(p,host);
+ const entry=view.editHistory.at(-1);hostModule.swapAddonAnimationHistory(view,entry);assert.equal(view.animationTracks.get('another'),unrelated);assert.equal(view.animationTracks.size,1);
+});

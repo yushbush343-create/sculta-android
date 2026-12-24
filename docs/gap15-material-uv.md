@@ -12,7 +12,7 @@ CHROMIUM_EXECUTABLE_PATH=/path/to/chromium python tests/fbx-material-uv-touch.py
 blender -b --factory-startup --disable-autoexec -t 2 --python-exit-code 1 -P tests/fbx-material-uv-blender.py -- /tmp/fbx-material-qa/editor-material-uv.fbx
 ```
 
-Actual mobile editor QA script added; browser launch crashed before app loaded on shared host under concurrent pressure (two attempts). Browser verification pending serial resource availability. No claim of editor workflow completion beyond native writer/preflight and independent Blender. PBR texture mapping beyond existing base color, normal and emissive still omitted; additional UV data not equivalent to non-primary UV texture mapping; FBX external applications vary; arbitrary materials/advanced shader extensions and morph normals still open. 15-06 remains unchecked, no phase-count increment.
+Actual mobile editor QA script initially encountered renderer crashes before app loaded under concurrent host pressure. Later serial QA succeeded: 390×844 Chromium touch, actual GLB import, Build, export GLB with four TEXCOORD channels, project save/reopen, re-export GLB, native binary FBX export. Independent official Blender reopened actual editor-emitted FBX with all four exact UV layers, max UV error 0 and scalar PBR max 2.38e-8. Zero page errors. PBR texture mapping beyond existing base color, normal and emissive still omitted; additional UV data not equivalent to non-primary UV texture mapping; FBX external applications vary; arbitrary materials/advanced shader extensions and morph normals still open. 15-06 remains unchecked, no phase-count increment.
 
 ## Wave 3 — embedded linear roughness/metallic maps
 
@@ -26,4 +26,4 @@ CHROMIUM_EXECUTABLE_PATH=/path/to/chromium python tests/fbx-pbr-textures-browser
 blender -b --factory-startup --disable-autoexec -t 2 --python-exit-code 1 -P tests/fbx-pbr-textures-blender.py -- /tmp/packed.fbx
 ```
 
-No native Studio or phone validation; full-editor touch test for multi-UV pending serial QA. 15-06 remains open for alpha clip/double-side, animated material, broader material/UV mapping and full-format compatibility. No new complete phase claimed.
+No native Studio or phone validation; full-editor touch test for multi-UV and scalar PBR now passed in serial lane. 15-06 remains open for alpha clip/double-side, animated material, broader material/UV mapping and full-format compatibility. No new complete phase claimed.
