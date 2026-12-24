@@ -201,7 +201,22 @@ export function createSystem(e,{integrate=null}={}) {
         // authoritative state after a failed/partial asynchronous device read.
         const r=integrate({positions:pos.slice(),velocities:vel.slice(),alive:alive.slice(),gravity:cfg.gravity.slice(),dt,damp});
         if(r?.positions instanceof Float32Array&&r?.velocities instanceof Float32Array&&
-           r.positions.length===pos.length&&r.velocities.length===vel.length&&r.positions.every(Number.isFinite)&&r.velocities.every(Number.isFinite))result=r;
+           r.positions.length===pos.length&&r.velocities.length===vel.length&&r.positions.every(Number.isFinite)&&r.velocities.every(Number.isFinite)){
+          // Validate all dormant slots and physically possible coordinate
+          // displacement before committing. This catches corrupted GPU reads
+          // and leaves the existing deterministic fallback untouched.
+          let valid=true;
+          for(let k=0;k<pos.length&&valid;k++){
+            if(!alive[Math.floor(k/3)]){
+              valid=Object.is(pos[k],r.positions[k])&&Object.is(vel[k],r.velocities[k]);continue;
+            }
+            const expectedV=(vel[k]+cfg.gravity[k%3]*dt)*damp;
+            const maxMotion=(Math.abs(vel[k])+Math.abs(cfg.gravity[k%3])*dt)*damp*dt;
+            const epsilon=1e-6*Math.max(1,Math.abs(pos[k]),Math.abs(expectedV));
+            if(Math.abs(r.velocities[k]-expectedV)>epsilon||Math.abs(r.positions[k]-pos[k])>maxMotion+epsilon)valid=false;
+          }
+          if(valid)result=r;
+        }
       }catch{}
       if(result){pos.set(result.positions);vel.set(result.velocities);}
       else for(let i=0;i<n;i++)if(alive[i])for(let k=0;k<3;k++){

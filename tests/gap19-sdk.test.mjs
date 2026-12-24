@@ -43,7 +43,7 @@ test('dependency exact pin, disable and uninstall safeguards; updates and rollba
   const r=createAddonRegistry();await install(r);await install(r,fixture({id:'example.dependent',dependencies:{'example.shift':'1.0.0'}}));
   assert.throws(()=>r.setEnabled('example.shift',false),/depend/i);assert.throws(()=>r.uninstall('example.shift'),/depend/i);
   const update=fixture({version:'1.1.0'});const p=await r.prepare(await sealAddon(update));assert.throws(()=>r.install(p,{confirmDigest:p.sha256,grant:['scene.transform']}),/depend/i);
-  r.uninstall('example.dependent');r.install(p,{confirmDigest:p.sha256,grant:['scene.transform']});assert.equal(r.list()[0].version,'1.1.0');
+  r.uninstall('example.dependent');assert.throws(()=>r.install(p,{confirmDigest:p.sha256,grant:['scene.transform']}),/review/i);const refreshed=await r.prepare(await sealAddon(update));r.install(refreshed,{confirmDigest:refreshed.sha256,grant:['scene.transform']});assert.equal(r.list()[0].version,'1.1.0');
   const prior=r.rollbackCandidate('example.shift');assert.throws(()=>r.rollback('example.shift',{confirmDigest:prior.sha256,grant:[]}),/grant/i);
   r.rollback('example.shift',{confirmDigest:prior.sha256,grant:['scene.transform']});assert.equal(r.list()[0].version,'1.0.0');
 });
@@ -116,4 +116,41 @@ test('scene metadata operations require permission, current preview and native s
  const p=r.preview(m.id,'name',state);assert.deepEqual(p.sceneEdit,{name:'Detail panel'});assert.equal(state.name,'Original');r.commit(p,host);assert.equal(state.name,'Detail panel');
  const hide=r.preview(m.id,'hide',state);r.commit(hide,host);assert.equal(state.visible,false);
  await assert.rejects(sealAddon(fixture({operators:[{id:'hide',label:'Hide',steps:[{op:'visibility',visible:false}]}]})),/permission/i);
+});
+
+
+test('prepared install review is invalid after any registry epoch change, preventing stale reviewed updates',async()=>{
+ const r=createAddonRegistry(),a=fixture();
+ const stale=await r.prepare(await sealAddon(a));
+ await install(r,fixture({id:'example.other'}));
+ assert.throws(()=>r.install(stale,{confirmDigest:stale.sha256,grant:Object.keys(a.permissions)}),/stale|review/i);
+ assert.equal(r.list().length,1);
+});
+test('permission and dependencies survive storage mutation only under true validated registry',async()=>{
+ const r=createAddonRegistry(),a=fixture({id:'example.one'}),b=fixture({id:'example.two',dependencies:{'example.one':'1.0.0'}});
+ await install(r,a);await install(r,b);
+ const p=r.preview(b.id,'shift',scene());
+ r.revoke(a.id,'scene.transform');
+ assert.throws(()=>r.commit(p,{snapshot:scene,apply:()=>assert.fail('stale dependency commit')}),/stale/i);
+});
+
+
+test('byte budgets apply to single package, total registry and installed count without changing prior records',async()=>{
+ const caps=addonCapabilities(),r=createAddonRegistry();
+ for(let i=0;i<caps.maxInstalled;i++)await install(r,fixture({id:'example.limit'+i}));
+ const state=r.exportRegistry();
+ await assert.rejects(install(r,fixture({id:'example.overbudget'})),/quota/i);assert.equal(r.exportRegistry(),state);
+});
+test('forged or failed persistent registry updates do not abort valid reviewed work',async()=>{
+ let fail=false;const r=createAddonRegistry({save:()=>{if(fail)throw Error('storage unavailable');}});await install(r);
+ const p=r.preview('example.shift','shift',scene());fail=true;
+ assert.throws(()=>r.revoke('example.shift','scene.transform'),/storage/i);
+ assert.equal(r.commit(p,{snapshot:scene,apply:()=>true}),true);
+});
+
+
+test('oversized geometry or effect recipes are rejected before preview and leave installed registry intact',async()=>{
+ const r=createAddonRegistry();await install(r);const state=r.exportRegistry();
+ const m=fixture({id:'example.geometry',permissions:{'nodes.geometry':'Generate'},operators:[],nodes:[{id:'geo',label:'Geometry',graph:{type:'mesh-group',title:'Too many',material:{},members:Array.from({length:13},(_,i)=>({id:'n'+i,op:'box',size:[1,1,1]})),output:'n0'}}]});
+ await assert.rejects(install(r,m));assert.equal(r.exportRegistry(),state);
 });

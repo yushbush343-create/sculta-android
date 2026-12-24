@@ -117,3 +117,39 @@ undo/transfer tests passed. Explicit GLB on arbitrary normalized torus
 showed 1.30e-6m geometric difference; auto deliberately retains OBJ
 where normalization would round. Comprehensive native memory/API
 profiling and hardware behavior remain outside this evidence.
+
+## Wave 4: context loss, corrupted output, actual worker message path
+
+`CHROMIUM=/tmp/chromium python3 tests/gap18-gpu-context-loss.py` ran an
+actual WebGL offscreen particle context, performed three GPU integration
+steps, explicitly lost the context using WEBGL_lose_context, and then
+performed five CPU fallback steps. All 113 particles retained their identity,
+lifetime and trail lengths; max observed coordinate error 1.49e-8, no page
+errors. Dispose was called twice safely. A newly reproduced malformed
+integrator returning finite but impossible positions/velocities is now
+rejected before commit; private inputs and dormant-slot equality protect
+CPU fallback. New RED/GREEN and existing particle regressions passed 13/13.
+
+Actual Standard remesh worker message test uses pinned real WASM (file fetch
+adapter only) and structured transfer, validates direct reference output
+for both binary and OBJ route, exact unchanged snapshot return and render
+normals/indices transfer. All 13 focused remesh/worker tests passed.
+Initial full-editor remesh browser test selected the wrong workspace
+(Modeling hides sculpt button), corrected to Sculpt; subsequent browser
+launch stalled >89 seconds under shared-host load and was canceled to
+release lane. The worker test gives actual runtime transfer evidence but
+does not claim the complete editor touch dialog rerun passed.
+
+### Actual editor Standard remesh verification
+
+`CHROMIUM=/tmp/chromium python tests/gap18-remesh-boundary-browser.py` passed
+on 390×844 Chromium touch input and pinned WASM. A closed indexed GLB board
+with exactly dyadic local coordinates used binary input (displayed 1 KiB),
+previewed 450 vertices / 896 triangles and 0.00% volume change. Applied native
+history, exported real GLB through MCP, and restored identical exported bytes
+on undo and redo. Changing the extent to 3 selected the precision-preserving
+legacy OBJ input (displayed 37 KiB); same output counts and volume delta.
+Cancelling left the source intact. No page errors. This comparison is transport
+eligibility and real workflow evidence, not a claim of relative mobile speed;
+the two fixture dimensions differ. The earlier engine-generated box correctly
+selected OBJ because its dense authored geometry was not exactly normalized.

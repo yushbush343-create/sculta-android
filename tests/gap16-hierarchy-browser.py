@@ -27,7 +27,7 @@ with sync_playwright() as p:
   return {source:await build(true),target:await build(false)};
  }""")
  page.evaluate("(data)=>window.onNativeImport('host.scultaproject','',data)",fixture['target'])
- page.select_option('#workspace','all');page.get_by_role('button',name='Props',exact=True).first.tap()
+ page.select_option('#workspace','all');page.locator('.scene-item').filter(has_text='Props').first.tap()
  if not page.locator('#gap16-panel').evaluate('(e)=>e.open'):page.locator('#gap16-panel > summary').tap()
  page.locator('#gap16-external-project > summary').tap()
  page.evaluate("(data)=>window.onNativeExternalProjectImport('source.scultaproject',data)",fixture['source'])

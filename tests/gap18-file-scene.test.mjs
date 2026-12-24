@@ -41,3 +41,21 @@ test('spatial archive groups nearby meshes, exposes verified bounds and updates 
  const p=await archive.load(m.id,0);assert.ok(Math.abs(p.root.children[0].position.x-p.root.children[1].position.x)<=10);
  p.root.children[0].position.x=1000;const edited=await archive.commitPage(m.id,0,p.root,m.version);assert.ok(edited.pages[0].bounds[3]>1000);
 });
+test('nested static hierarchy preserves local transforms, group visibility, shared typed textures and exact material channels',async()=>{
+ const root=new T.Group(),group=new T.Group();group.name='House';group.position.set(10,2,3);group.rotation.y=.3;root.add(group);
+ const rooms=new T.Group();rooms.name='Rooms';rooms.scale.set(2,1,.75);group.add(rooms);
+ const pixels=Uint8Array.of(255,0,0,255,0,255,0,255,0,0,255,255,120,30,8,255),tex=new T.DataTexture(pixels,2,2,T.RGBAFormat,T.UnsignedByteType);tex.colorSpace=T.SRGBColorSpace;tex.repeat.set(2,3);tex.wrapS=T.RepeatWrapping;tex.needsUpdate=true;
+ const geo=new T.BoxGeometry(),mat=new T.MeshStandardMaterial({map:tex,roughness:.6});for(let i=0;i<3;i++){const mesh=new T.Mesh(geo,mat);mesh.name='Part'+i;mesh.position.x=i;rooms.add(mesh);}rooms.children[2].visible=false;
+ const backend=new MemorySceneArchiveBackend(),archive=new FileSceneArchive(T,backend,{pageMeshes:4,maxPageBytes:32768});const m=await archive.create(root,'House',{spatial:true});assert.equal(m.pages.length,1);assert.equal(m.pages[0].meshes,3);
+ const p=await archive.load(m.id,0),out=p.root.children[0];assert.equal(out.name,'House');assert.deepEqual(out.position.toArray(),group.position.toArray());assert.deepEqual(out.quaternion.toArray(),group.quaternion.toArray());
+ const restored=out.children[0];assert.deepEqual(restored.scale.toArray(),rooms.scale.toArray());assert.equal(restored.children.length,3);assert.equal(restored.children[2].visible,false);assert.equal(restored.children[0].geometry,restored.children[1].geometry);assert.equal(restored.children[0].material.map,restored.children[1].material.map);
+ const map=restored.children[0].material.map;assert.deepEqual(map.image.data,pixels);assert.deepEqual(map.repeat.toArray(),[2,3]);assert.equal(map.colorSpace,T.SRGBColorSpace);assert.equal(map.wrapS,T.RepeatWrapping);
+});
+test('archive deduplicates image source bytes while preserving independent sampler objects; rejects nonopaque texture payloads',async()=>{
+ const root=make(2),pixels=new Uint8Array(4*4*4).fill(255),a=new T.DataTexture(pixels,4,4),b=a.clone();b.repeat.set(3,2);
+ root.children[0].material.map=a;root.children[1].material.map=b;
+ const backend=new MemorySceneArchiveBackend(),archive=new FileSceneArchive(T,backend,{pageMeshes:2,maxPageBytes:32768});const m=await archive.create(root,'Aliased image');const page=await archive.load(m.id,0),x=page.root.children[0].material.map,y=page.root.children[1].material.map;
+ assert.notEqual(x,y);assert.equal(x.image.data,y.image.data);assert.deepEqual(y.repeat.toArray(),[3,2]);
+ pixels[3]=1;await assert.rejects(archive.create(root,'Alpha'),/texture alpha/i);
+ assert.equal(backend.manifests.size,1);
+});

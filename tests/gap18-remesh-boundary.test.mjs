@@ -44,3 +44,35 @@ test('automatic transport only selects binary for exact normalized input and pre
  const ranges=[0,1,2].map(j=>Math.max(...b.positions.filter((v,i)=>i%3===j))-Math.min(...b.positions.filter((v,i)=>i%3===j)));
  assert.ok(ranges[2]>ranges[0]&&ranges[0]>ranges[1]);
 });
+test('actual standard remesh worker uses pinned WASM binary/legacy admission and transfers edited geometry',async()=>{
+ const originalSelf=globalThis.self,originalFetch=globalThis.fetch,packets=[];
+ globalThis.fetch=async url=>{
+   if(url instanceof URL&&url.pathname.endsWith('/engine/sculta.wasm'))return new Response(await readFile(url));
+   return originalFetch(url);
+ };
+ globalThis.self={navigator:{hardwareConcurrency:1},postMessage(data,transfer){
+  if(data.error)throw Error(data.error);
+  assert.ok(transfer.includes(data.positions.buffer));
+  assert.ok(transfer.includes(data.indices.buffer));
+  packets.push(structuredClone(data,{transfer}));
+ }};
+ try{
+  await import('../app/src/main/assets/js/remesh-worker.mjs');
+  for(const [geometry,mode] of [[new T.BoxGeometry(2,1,4),'glb'],[new T.BoxGeometry(2,1,3),'obj']]){
+   const p=mesh(geometry),before=p.positions.slice(),indices=p.indices.slice();
+   // Transfer-owned caller snapshot, analogous to actual WebView worker input.
+   const input=structuredClone({parts:[{positions:before,indices}],resolution:16,budget:20000,preserve:false,method:'standard'},
+     {transfer:[before.buffer,indices.buffer]});
+   await self.onmessage({data:input});
+   const result=packets.at(-1);assert.equal(result.boundary.transport,mode);
+   const reference=runRemesh(engine,[p],16,20000,false,{transport:mode});
+   assert.deepEqual(result.positions,reference.positions);assert.deepEqual(Array.from(result.indices),Array.from(reference.indices));
+   assert.ok(result.normals.length===result.positions.length);
+   assert.deepEqual(result.previewInputs[0].positions,p.positions);assert.deepEqual(result.previewInputs[0].indices,p.indices);
+   assert.equal(input.parts[0].positions.byteLength,0);assert.equal(input.parts[0].indices.byteLength,0);
+  }
+ }finally{
+   globalThis.fetch=originalFetch;
+   if(originalSelf===undefined)delete globalThis.self;else globalThis.self=originalSelf;
+ }
+});

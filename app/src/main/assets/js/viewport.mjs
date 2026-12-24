@@ -2021,6 +2021,12 @@ export class ScultaViewport {
       width:this.canvas.width,height:this.canvas.height,shadows:this.renderer.shadowMap.enabled});
   }
 
+  renderInteractiveScene() {
+    if(this.fileScenePage&&this.archiveContext&&!this.renderingFilm&&!this.sculptMode&&!this.paint&&!this.weights&&!this.retopo)
+      return this.archiveContext.render(this.scene,()=>this.studio.render());
+    return this.studio.render();
+  }
+
   animate = () => {
     if (this.disposed) return;
     this.frameId = requestAnimationFrame(this.animate);
@@ -2054,13 +2060,13 @@ export class ScultaViewport {
       } else if (navigating && levelsFor.get(this.selectedObject)?.active) {
         this.previewTextures?.resetEviction();renderCoarse(this.selectedObject, () => this.studio.render());
       } else if(this.performanceProfile?.adaptive&&!this.sculptMode&&this.componentMode==='object'&&!this.paint&&!this.weights&&!this.retopo&&!this.savingWardrobe) {
-        const render=()=>this.previewInstances.render(this.modelRoot,this.selectedObject,()=>this.studio.render());
+        const render=()=>this.previewInstances.render(this.modelRoot,this.selectedObject,()=>this.renderInteractiveScene());
         const draw=()=>this.usePreviewTextures?this.previewTextures.render(this.modelRoot,this.selectedObject,render,{evictSource:true}):render();
         if(!this.usePreviewTextures)this.previewTextures?.resetEviction();
         const drawLods=()=>this.usePreviewLods?this.previewLods.render(this.modelRoot,this.selectedObject,draw):draw();
         if(this.usePreviewPages)this.previewPages.render(this.modelRoot,this.camera,this.selectedObject,{triangles:this.performanceProfile.triangles},drawLods);
         else drawLods();
-      } else {this.previewTextures?.resetEviction();this.studio.render();}
+      } else {this.previewTextures?.resetEviction();this.renderInteractiveScene();}
     }finally{clearUploads?.();}
   };
 
@@ -2106,8 +2112,11 @@ export class ScultaViewport {
     const gltf = await new Promise((resolve, reject) => {
       this.loader.parse(data, '', resolve, reject);
     });
+    const importedLifetime=new TextureLifetime();
+    importedLifetime.registerImported(gltf.scene,gltf.parser?.associations);
     if (this.disposed || request !== this.pendingLoad) {
-      disposeObject(gltf.scene);
+      disposeObject(gltf.scene,null,importedLifetime);
+      importedLifetime.dispose();
       throw Error('Scene load cancelled.');
     }
 
@@ -2126,11 +2135,13 @@ export class ScultaViewport {
     } catch (error) {
       candidate.importedMixer?.stopAllAction();
       for (const state of candidate.riggedMeshes.values()) disposeObject(state.helper);
-      disposeObject(gltf.scene);
+      disposeObject(gltf.scene,null,importedLifetime);
+      importedLifetime.dispose();
       throw error;
     }
     this.clearModel();
     Object.assign(this, candidate);
+    this.textureLifetime=importedLifetime;
     this.scene.add(this.modelRoot);
     this.textureLifetime.observe(this.modelRoot);
     for (const state of this.riggedMeshes.values()) this.scene.add(state.helper);
@@ -2353,7 +2364,7 @@ export class ScultaViewport {
   installFileScenePage(root,page,{preserveCamera=false}={}) {
     // Page payload has already been validated and staged. No geometry proxies
     // enter modelRoot; only genuine resident page meshes can be edited.
-    if(!root?.isGroup||!root.children.length||root.children.some(o=>!o.isMesh))throw Error('Invalid static scene page.');
+    if(!root?.isGroup||!root.children.length||root.children.some(o=>!o.isMesh&&!o.isGroup))throw Error('Invalid static scene page.');
     this.clearModel();this.modelRoot=root;this.fileScenePage=page;
     this.scene.add(root);this.textureLifetime.observe(root);this.prepareEditableMeshes();
     this.componentMode='object';this.sceneItems=collectSceneItems(root);this.canvas.hidden=false;
@@ -2362,6 +2373,7 @@ export class ScultaViewport {
   }
 
   clearModel() {
+    this.archiveContext?.clear();
     this.fileScenePage=null;
     this.importValidator?.cancel();
     this.previewLods?.clear();this.previewInstances?.clear();this.previewTextures?.clear();this.previewPages?.clear();
@@ -4850,7 +4862,7 @@ export class ScultaViewport {
     window.removeEventListener('sculta-native-pause',this.textureNativePause);
     window.removeEventListener('sculta-native-resume',this.textureNativeResume);
     document.removeEventListener('visibilitychange',this.textureVisibility);
-    this.previewLods?.dispose();this.previewInstances?.dispose();this.previewTextures?.dispose();this.previewPages?.dispose();
+    this.archiveContext?.dispose();this.previewLods?.dispose();this.previewInstances?.dispose();this.previewTextures?.dispose();this.previewPages?.dispose();
     this.renderer.dispose();
   }
 }

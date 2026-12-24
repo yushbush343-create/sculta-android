@@ -174,8 +174,8 @@ export function createAddonRegistry({save=()=>{}}={}){
   function allowed(e,permission){if(!e.enabled)fail('Addon is disabled.');if(!e.grants.includes(permission))fail('Addon permission denied: '+permission);}
   function summary(e){const p=e.current,m=p.manifest;return {id:m.id,name:m.name,version:m.version,sha256:p.sha256,enabled:e.enabled,grants:[...e.grants],permissions:clone(m.permissions),dependencies:clone(m.dependencies),operators:m.operators.map(({id,label,steps})=>({id,label,permissions:[...new Set(steps.map(s=>OP_PERMISSION[s.op]))],...(['mesh-group-insert','vfx-group-apply','sfx-group-apply'].includes(steps[0].op)?{meshNodeId:steps[0].node}:{})})),nodes:m.nodes.map(({id,label,graph})=>({id,label,domain:graph.type==='terrain-group'?'geometry':graph.type==='mesh-group'?'mesh':graph.type==='vfx-group'?'vfx':graph.type==='sfx-group'?'sfx':'material'})),canRollback:!!e.previous};}
   return Object.freeze({
-    async prepare(input){const p=await verifyPackage(input);const token=clone(p);prepared.set(token,p);return token;},
-    install(token,choice){const p=prepared.get(token);if(!p||!same(clean(token),p))fail('Review a valid prepared package first.');const grants=checkGrant(p,choice),id=p.manifest.id,prior=entries.get(id);
+    async prepare(input){const started=epoch,p=await verifyPackage(input);if(started!==epoch)fail('Registry changed during package review.');const token=clone(p);prepared.set(token,{package:p,epoch:started});return token;},
+    install(token,choice){const record=prepared.get(token),p=record?.package;if(!p||record.epoch!==epoch||!same(clean(token),p))fail('Review a valid prepared package first.');const grants=checkGrant(p,choice),id=p.manifest.id,prior=entries.get(id);
       if(prior&&compareVersions(p.manifest.version,prior.current.manifest.version)<=0)fail('Upgrade must use a newer version. Use rollback to restore prior version.');
       const next=new Map(entries);next.set(id,{current:p,previous:prior?.current??null,grants,enabled:true});replace(next);prepared.delete(token);return summary(entry(id));},
     list(){return [...entries.values()].map(summary);},

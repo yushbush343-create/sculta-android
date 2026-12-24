@@ -30,3 +30,8 @@ test('stale context or revoked grant never reaches browser handoff; mixed action
  const q=r.preview(m.id,'open',current);current={...current,revision:1};assert.throws(()=>r.commit(q,host),/context|project/i);assert.equal(count,0);
  await assert.rejects(sealAddon({...m,permissions:{...m.permissions,'scene.transform':'move'},operators:[{id:'run',label:'Mixed',steps:[m.operators[0].steps[0],{op:'move',values:[1,0,0]}]}]}),/single|mix/i);
 });
+
+
+test('newline terminator is never accepted by JavaScript anchor policy',()=>{
+ assert.throws(()=>policy.reviewExternalLink('https://docs.example.org/a\n'));
+});

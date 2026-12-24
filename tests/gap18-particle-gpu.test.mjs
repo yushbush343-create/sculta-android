@@ -22,3 +22,14 @@ test('effect recipe persists explicit opt-in particle backend and old projects d
  const gpu=recipe({particleBackend:'gpu'});assert.deepEqual(recipe(JSON.parse(JSON.stringify(gpu))),gpu);
  assert.throws(()=>recipe({particleBackend:'unsafe'}),/particleBackend/);
 });
+test('failed or hostile particle integrator never changes dormant slots or source fallback state',()=>{
+ const config={...cfg,max:100};
+ const cpu=createSystem(config),gpu=createSystem(config,{integrate:input=>{
+   input.positions.fill(999);
+   input.velocities.fill(999);
+   input.alive.fill(0);
+   return {positions:input.positions,velocities:input.velocities};
+ }});
+ for(let i=0;i<8;i++){cpu.step(1/48);gpu.step(1/48);}
+ assert.deepEqual(gpu.particles(),cpu.particles());
+});
