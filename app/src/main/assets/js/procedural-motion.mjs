@@ -5,6 +5,7 @@ import {Quaternion,Vector3} from '../vendor/three/build/three.module.js';
 import {solveChainIK,clampConeDirection} from './ik-solvers.mjs';
 import {evaluateConstraints} from './constraints.mjs';
 import {createAnimationTrack} from './animation-core.mjs';
+import {follow} from './followers.mjs';
 import {compileBehaviour} from './procedural-behaviour.mjs';
 import {steering,closest} from './procedural-path.mjs';
 
@@ -17,7 +18,8 @@ const num=(v,d,min,max,name)=>{v??=d;if(!Number.isFinite(v)||v<min||v>max) throw
 
 // ---- skeleton ---------------------------------------------------------------------------------------------------
 
-function skeleton(rig){
+// lifts: the followers (followers.mjs) that stand between a bone and its parent and turn with it, carrying it along.
+function skeleton(rig,lifts=new Map()){
   const byId=new Map(rig.bones.map(b=>[b.id,b])),kids=new Map(rig.bones.map(b=>[b.id,[]])),order=[],local=new Map();
   for(const b of rig.bones){
     if(b.restTransform.scale.some(s=>Math.abs(s-1)>1e-6)) throw Error('Procedural motion needs bones at scale 1.');
@@ -26,13 +28,14 @@ function skeleton(rig){
   const visit=id=>{order.push(id);kids.get(id).forEach(visit);};rig.bones.filter(b=>!b.parentId).forEach(b=>visit(b.id));
   const reset=()=>{for(const id of order){const r=byId.get(id).restTransform;local.set(id,{p:V(...r.position),q:new Quaternion(...r.quaternion)});}};
   // World place and turn of a bone in the pose as it is now.
-  const world=id=>{const chain=[];for(let b=byId.get(id);b;b=byId.get(b.parentId)) chain.push(b.id);const p=V(),q=new Quaternion();for(let i=chain.length-1;i>=0;i--){const l=local.get(chain[i]);p.add(l.p.clone().applyQuaternion(q));q.multiply(l.q);}return {p,q};};
-  const up=id=>byId.get(id).parentId?world(byId.get(id).parentId).q:new Quaternion();
+  const carried=id=>lifts.has(id)?follow(lifts.get(id),local.get(id).q):null;
+  const world=id=>{const chain=[];for(let b=byId.get(id);b;b=byId.get(b.parentId)) chain.push(b.id);const p=V(),q=new Quaternion();for(let i=chain.length-1;i>=0;i--){const l=local.get(chain[i]),lift=carried(chain[i]);if(lift) q.multiply(lift);p.add(l.p.clone().applyQuaternion(q));q.multiply(l.q);}return {p,q};};
+  const up=id=>{const q=byId.get(id).parentId?world(byId.get(id).parentId).q:new Quaternion(),lift=carried(id);return lift?q.multiply(lift):q;};
   const turnWorld=(id,delta)=>{const u=up(id),w=u.clone().multiply(local.get(id).q);local.get(id).q.copy(u.invert().multiply(delta.clone().multiply(w))).normalize();};
   const setWorld=(id,q)=>local.get(id).q.copy(up(id).invert().multiply(q)).normalize();
   reset();
   const rest=new Map(order.map(id=>[id,world(id)]));
-  return {byId,kids,order,local,rest,reset,world,turnWorld,setWorld,parent:id=>byId.get(id)?.parentId};
+  return {byId,kids,order,local,lifts,rest,reset,world,turnWorld,setWorld,parent:id=>byId.get(id)?.parentId};
 }
 
 // Bends a chain so its last joint reaches a place, with the Gap 5 solvers. `pole` is the side the middle joint bends to.
@@ -193,9 +196,10 @@ const mixPhase=(a,b,t)=>a+(b-a-Math.round(b-a))*t; // the short way round the cy
 // spec: {gait, segments:[{duration,speed,turn,gesture}], seed, variation, accel, legs:[{bones,phase}], terrain, look:{target,weight},
 // aim:[{bone,target,weight}], reach:[{bone,target,weight}], balance, tail, flap:{degrees,hz}, constraints}
 // {height}: the ground (x,z)=>y under terrain {kind:'scene'}; {obstacles}: boxes [x0,z0,x1,z1] or outlines [[x,z],…], and
-// {movers}: [{radius,step,path:[[x,z],…]}], both kept clear of when spec.avoid (procedural-path.mjs). Segments may branch and react to events (procedural-behaviour.mjs).
-export function proceduralMotion(source,spec={},{height,obstacles=[],movers=[],soles={}}={}){
-  const rig=skeleton(source),fps=num(spec.fps,30,15,60,'Frame rate'),variation=num(spec.variation,0,0,1,'Variation'),rnd=random(Math.trunc(num(spec.seed,1,0,2**31,'Seed')));
+// {movers}: [{radius,step,path:[[x,z],…]}], both kept clear of when spec.avoid (procedural-path.mjs); {followers}: the
+// rig's follower definitions. Segments may branch and react to events (procedural-behaviour.mjs).
+export function proceduralMotion(source,spec={},{height,obstacles=[],movers=[],followers=[],soles={}}={}){
+  const rig=skeleton(source,new Map(followers.filter(d=>d.kind==='lift').map(d=>[d.of,d]))),fps=num(spec.fps,30,15,60,'Frame rate'),variation=num(spec.variation,0,0,1,'Variation'),rnd=random(Math.trunc(num(spec.seed,1,0,2**31,'Seed')));
   if(!Array.isArray(spec.segments)||!spec.segments.length||spec.segments.length>32) throw Error('Give 1 to 32 segments.');
   const compiled=compileBehaviour(spec),segments=compiled.map(s=>({gesture:s.gesture,duration:num(s.duration,undefined,.1,60,'Segment duration'),speed:num(s.speed,0,0,12,'Speed'),turn:num(s.turn,0,-180,180,'Turn')}));
   const total=segments.reduce((n,s)=>n+s.duration,0);if(total>60) throw Error('Keep a procedural clip to 60 seconds.');
@@ -361,6 +365,33 @@ export function proceduralMotion(source,spec={},{height,obstacles=[],movers=[],s
     }else throw Error('Gestures are wave, nod, shake and flinch.');
   }
 
+  const copy=()=>new Map([...rig.local].map(([id,l])=>[id,{p:l.p.clone(),q:l.q.clone()}]));
+  // Targets and constraints are places in the scene, so they are solved where the body ends up.
+  // A carried bone moves as it turns, so a target behind one is closed in on by solving again from where it got to.
+  function solve(ids,weight,once){
+    if(!ids.some(id=>rig.lifts.has(id))) return once(weight);
+    const before=ids.map(id=>rig.local.get(id).q.clone());
+    for(let i=0;i<8;i++) once(1);
+    ids.forEach((id,i)=>rig.local.get(id).q.copy(before[i].slerp(rig.local.get(id).q,weight)));
+  }
+  function held(b){
+    if(look&&head.length){
+      // Shared by neck and head, never further than 70 degrees from straight ahead. The last joint closes what is left.
+      for(const [i,id] of head.entries()){
+        const w=rig.world(id),ahead=FWD.clone().applyQuaternion(b.q),now=FWD.clone().applyQuaternion(w.q.multiply(rig.rest.get(id).q.clone().invert()));
+        const want=V(...clampConeDirection(look.target.clone().sub(w.p).normalize().toArray(),ahead.toArray(),1.22));
+        rig.turnWorld(id,new Quaternion().slerp(arc(now,want),look.weight/(head.length-i)));
+      }
+    }
+    for(const a of aim){const p=rig.parent(a.bone);solve([p],a.weight,w=>{const at=rig.world(p).p;rig.turnWorld(p,new Quaternion().slerp(arc(rig.world(a.bone).p.sub(at),a.target.clone().sub(at)),w));});}
+    for(const c of reach){const [a,mid]=c.chain,pole=rig.world(mid).p.add(V(side(a)*L,-L,-L).applyQuaternion(b.q));solve(c.chain,c.weight,w=>reachChain(rig,c.chain,c.target,pole,w));}
+    if(spec.constraints?.length){
+      const solved=evaluateConstraints(source,new Map([...rig.local].map(([id,l])=>[id,{position:l.p.toArray(),quaternion:l.q.toArray(),scale:[1,1,1]}])),spec.constraints);
+      if(!solved.ok) throw Error(solved.issues[0].message);
+      for(const [id,tr] of solved.value.poseMap){rig.local.get(id).p.fromArray(tr.position);rig.local.get(id).q.fromArray(tr.quaternion);}
+    }
+  }
+
   const upper=frames.map(({t,b,phi,running,gallop,speed,duty,air})=>{
     rig.reset();
     const r=rig.local.get(root),stepping=clamp(speed/Math.sqrt(G*L)*2),breath=Math.sin(TAU*t/3.6+phase0);
@@ -384,32 +415,19 @@ export function proceduralMotion(source,spec={},{height,obstacles=[],movers=[],s
     for(const id of tails){const wave=c=>Math.sin(TAU*c-.9*depth(id,tails));bend(id,UP,tailSway*Math.PI/180*(.4+.6*stepping)*mix(wave(.4*t),wave(phi),stepping)-clamp(b.w,-1,1)*.12,b);}
     for(const id of wings) bend(id,FWD,side(id)*flap*Math.PI/180*Math.sin(TAU*hz*t-.8*depth(id,wings)),b);
     gesture(t,b);
-    if(look&&head.length){
-      // Shared by neck and head, never further than 70 degrees from straight ahead. The last joint closes what is left.
-      for(const [i,id] of head.entries()){
-        const w=rig.world(id),ahead=FWD.clone().applyQuaternion(b.q),now=FWD.clone().applyQuaternion(w.q.multiply(rig.rest.get(id).q.clone().invert()));
-        const want=V(...clampConeDirection(look.target.clone().sub(w.p).normalize().toArray(),ahead.toArray(),1.22));
-        rig.turnWorld(id,new Quaternion().slerp(arc(now,want),look.weight/(head.length-i)));
-      }
-    }
-    for(const a of aim){const p=rig.parent(a.bone),at=rig.world(p).p;rig.turnWorld(p,new Quaternion().slerp(arc(rig.world(a.bone).p.sub(at),a.target.clone().sub(at)),a.weight));}
-    for(const c of reach){const [a,mid]=c.chain,pole=rig.world(mid).p.add(V(side(a)*L,-L,-L).applyQuaternion(b.q));reachChain(rig,c.chain,c.target,pole,c.weight);}
-    if(spec.constraints?.length){
-      const solved=evaluateConstraints(source,new Map([...rig.local].map(([id,l])=>[id,{position:l.p.toArray(),quaternion:l.q.toArray(),scale:[1,1,1]}])),spec.constraints);
-      if(!solved.ok) throw Error(solved.issues[0].message);
-      for(const [id,tr] of solved.value.poseMap){rig.local.get(id).p.fromArray(tr.position);rig.local.get(id).q.fromArray(tr.quaternion);}
-    }
+    const base=copy();
+    held(b);
     let lean=[0,0];
     if(balance){ // the body's mass over the standing feet; mass is taken to lie along the bones
       const com=V();let mass=0;for(const id of rig.order){const p=rig.parent(id);if(!p) continue;const a=rig.world(p).p,c=rig.world(id).p,m=a.distanceTo(c);com.addScaledVector(a.add(c),m/2);mass+=m;}
       com.divideScalar(mass||1);const at=b.place(centre.clone());
       lean=[clamp((at.x-com.x)*balance,-.2*L,.2*L),clamp((at.z-com.z)*balance,-.2*L,.2*L)];
     }
-    return {pose:new Map([...rig.local].map(([id,l])=>[id,{p:l.p.clone(),q:l.q.clone()}])),lean};
+    return {pose:base,lean};
   });
   const leanX=mean(upper.map(u=>u.lean[0]),4),leanZ=mean(upper.map(u=>u.lean[1]),4);
   const rise=mean(frames.map(f=>f.feet.reduce((n,x)=>n+land(x.at.x,x.at.z),0)/legs.length),6);
-  const pose=k=>{for(const [id,l] of upper[k].pose){rig.local.get(id).p.copy(l.p);rig.local.get(id).q.copy(l.q);}const r=rig.local.get(root).p;r.x+=leanX[k];r.z+=leanZ[k];r.y+=rise[k];};
+  const pose=(k,down=0)=>{for(const [id,l] of upper[k].pose){rig.local.get(id).p.copy(l.p);rig.local.get(id).q.copy(l.q);}const r=rig.local.get(root).p;r.x+=leanX[k];r.z+=leanZ[k];r.y+=rise[k]-down;held(frames[k].b);};
 
   // ---- a trailing heel rises as far as it must for the hips to stay high
   const want=frames.map((f,k)=>{pose(k);return legs.map((leg,i)=>{
@@ -470,7 +488,7 @@ export function proceduralMotion(source,spec={},{height,obstacles=[],movers=[],s
   });
   const drop=box(need,1),keys=new Map(rig.order.map(id=>[id,[]]));let short=0;
   frames.forEach(({t,b,feet},k)=>{
-    pose(k);rig.local.get(root).p.y-=drop[k];
+    pose(k,drop[k]);
     legs.forEach((leg,i)=>{
       // The knee's side turns with the leg's own line, so it cannot flip when the leg swings towards that side.
       const f=feet[i],hip=rig.world(leg.bones[0]).p,turn=arc(leg.line.clone().applyQuaternion(b.q),f.at.clone().sub(hip));
