@@ -548,16 +548,19 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
      devStatus.textContent='Localhost project hosted. Explicitly upload a bundle to share a snapshot.';
    }))),bar(devRole,button('gap16-dev-invite','Create invitation',()=>devWork(async()=>{
      assertDev();if(devPermission!=='owner')throw Error('Only the host can invite.');
-     if(devToken)await devConnection.revoke(devToken);
-     devToken=await devConnection.grant('dev-'+crypto.randomUUID(),devRole.value);
-     invitation.value=JSON.stringify({version:1,sessionId:devConnection.sessionId,token:devToken,projectId:devIdentity,role:devRole.value});
+     const requestedRole=devRole.value;invitation.value='';invitation.readOnly=true;devStatus.textContent='Creating invitation…';
+     try{
+       if(devToken){await devConnection.revoke(devToken);devToken=null;}
+       devToken=await devConnection.grant('dev-'+crypto.randomUUID(),requestedRole);
+       invitation.value=JSON.stringify({version:1,sessionId:devConnection.sessionId,token:devToken,projectId:devIdentity,role:requestedRole});
+     }finally{invitation.readOnly=false;}
      devStatus.textContent='Invitation ready for another trusted local development client.';
    })),button('gap16-dev-revoke','Revoke invitation',()=>devWork(async()=>{
      assertDev();if(devPermission!=='owner'||!devToken)throw Error('No active invitation.');
      await devConnection.revoke(devToken);devToken=null;invitation.value='';devStatus.textContent='Invitation revoked.';
    }))),invitation,bar(button('gap16-dev-join','Connect',()=>devWork(async()=>{
      if(devConnection)throw Error('Disconnect current development session first.');
-     const parsed=JSON.parse(invitation.value);
+     let parsed;try{parsed=JSON.parse(invitation.value);}catch{throw Error('Invalid localhost invitation. Paste the complete invitation from the host.');}
      if(parsed?.version!==1||!['viewer','editor'].includes(parsed.role)||typeof parsed.sessionId!=='string'||typeof parsed.token!=='string')
        throw Error('Invalid localhost invitation.');
      const candidate=connectDevSync(location.origin,parsed),remote=await candidate.snapshot();

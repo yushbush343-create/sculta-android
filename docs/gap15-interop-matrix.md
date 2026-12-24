@@ -83,3 +83,6 @@ lights=0, Empty objects "OriginalCamera" and "OriginalLight" present, as
 reported by native preflight. This is an additional independent manual fixture,
 not a new committed automated test. Results do not justify marking complete
 full FBX coverage.
+
+## QA83 continuation supersedes QA81 capability limitations
+The older table above remains a record of QA81. Current native binary writer now supports perspective/orthographic cameras plus point/directional/spot lights and animated camera transforms, four UV channels, scalar PBR approximation and packed metallic/roughness maps with verified linear channel extraction. Independent Blender tests and actual editor workflow establish the supported subset. Retarget moved from a disconnected route to reviewed native same-scene editable rig transfer; cross-axis root correction and off-grid hold/cubic sampling are tested. See [camera/light](gap15-camera-light.md), [UV/material](gap15-material-uv.md), [retarget](gap15-retarget.md), [fixed-topology Alembic bake](gap15-alembic-evidence.md). Native streaming, generalized format semantics, arbitrary imported rig mapping, shape normal fidelity, and real Studio import remain open; do not read the historical QA81 table as the current capability level or the new features as full format parity.

@@ -749,7 +749,7 @@ export class ScultaViewport {
     this.controls.enabled = !next;
     this.sculptCursor.visible = false;
     this.clearSculptContacts();
-    this.pickContacts.clear();
+    this.pickContacts?.clear();
     return this.sculptMode;
   }
 
@@ -2603,7 +2603,7 @@ export class ScultaViewport {
     }
     if (this.sculptMode && mode !== 'object') this.setSculptMode(false);
     if(mode!=='object')this.detachSharedGeometry(this.selectedObject);
-    this.pickContacts.clear();
+    this.pickContacts?.clear();
     this.componentMode = mode;
     this.clearComponentSelection();
     this.refreshSelectionBox();

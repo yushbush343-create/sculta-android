@@ -1,5 +1,5 @@
 """Two actual isolated browser contexts: authenticated localhost bundle transfer and restore."""
-import json, os, shutil, subprocess
+import json, os, shutil, subprocess, time
 from pathlib import Path
 from playwright.sync_api import sync_playwright,expect
 repo=Path(__file__).resolve().parents[1]
@@ -19,10 +19,19 @@ try:
    page.locator('#gap16-dev-sync > summary').tap()
   a.bring_to_front();a.locator('#gap16-rows input[type=checkbox]').first.tap();a.fill('#gap16-value','remote bundle tag');a.tap('#gap16-tags')
   a.fill('#gap16-dev-admin',token);a.tap('#gap16-dev-host');expect(a.locator('#gap16-dev-status')).to_contain_text('Localhost project hosted')
+  # Force delayed grant response (network/CPU scheduling can produce the same delay).
+  # Verify actual completion, not a guessed sleep after clicking.
+  def delay_grant(route):
+   if route.request.post_data_json.get('method')=='grant':
+    response=route.fetch();time.sleep(.15);route.fulfill(response=response)
+   else:route.continue_()
+  a.route('**/gap16-sync',delay_grant)
   a.select_option('#gap16-dev-role','viewer');a.tap('#gap16-dev-invite')
-  invitation=a.input_value('#gap16-dev-invitation')
+  expect(a.locator('#gap16-dev-status')).to_contain_text('Invitation ready')
+  invitation=a.input_value('#gap16-dev-invitation');assert json.loads(invitation)['role']=='viewer'
   a.tap('#gap16-dev-upload');expect(a.locator('#gap16-dev-status')).to_contain_text('1 published')
-  b.bring_to_front();b.fill('#gap16-dev-invitation',invitation);b.tap('#gap16-dev-join');expect(b.locator('#gap16-dev-status')).to_contain_text('1 published')
+  b.bring_to_front();b.fill('#gap16-dev-invitation','{');b.tap('#gap16-dev-join');expect(b.locator('#gap16-dev-status')).to_contain_text('Invalid localhost invitation')
+  b.fill('#gap16-dev-invitation',invitation);b.tap('#gap16-dev-join');expect(b.locator('#gap16-dev-status')).to_contain_text('1 published')
   b.tap('#gap16-dev-restore');expect(b.locator('#gap16-dev-status')).to_contain_text('Verified localhost project restored')
   b.select_option('#workspace','all')
   if not b.locator('#gap16-panel').evaluate('(e)=>e.open'):b.locator('#gap16-panel > summary').tap()
