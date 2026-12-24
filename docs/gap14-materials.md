@@ -202,3 +202,22 @@ CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/gap14-surface-mask-touch.py
 CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/gap14-photo-mask-touch.py
 node --test tests/gap14-surface-mask.test.mjs tests/gap14-photo-mask.test.mjs
 ```
+
+## Seventh swarm: artistic reference relief
+
+Explicit bounded 0–1 source luminance relief slider (default 0 unchanged)
+produces coherent height, tangent normals, AO and roughness changes
+without changing base color or metallic classification. Not a physical
+measurement or learned estimate. Reference RGBA interpolation now
+premultiplies alpha: hidden RGB in zero-alpha pixels cannot bleed into
+visible PBR. Two sources differing only hidden RGB produce exactly equal
+six-map output. Strong luminance/alpha gradient fixture has normal
+length error <.015 and normal z>=.5. Actual curved alpha-hole fixture
+preserves color/metal when toggling relief, seam mean .132976/max .390628,
+max normal length error .004362, 261,172-byte GLB and 350,091-byte project
+reopened. Neural material provider remains unavailable; G14.19 stays open.
+
+```sh
+node --test tests/gap14-reference-relief.test.mjs
+CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/gap14-reference-relief-touch.py
+```

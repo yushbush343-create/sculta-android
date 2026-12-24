@@ -42,7 +42,7 @@
         "python tests/ai-worker-test.py",
         "node --test tests/ai-jobs.test.mjs"
       ],
-      "limitation": "Worker storage must be private to its unprivileged user; no guarantee against concurrent privileged local filesystem modification."
+      "limitation": "Worker storage must be private to its unprivileged user; no guarantee against concurrent privileged local filesystem modification. Data root/files/jobs must be owned by service user and have no group/other access."
     },
     {
       "id": "IO-03",
@@ -64,7 +64,7 @@
         "python tests/ai-proxy-test.py",
         "node --test tests/ai-jobs.test.mjs"
       ],
-      "limitation": "Local TLS verified with trusted ephemeral CA; physical Android certificate compatibility and actual deployed remote endpoint not verified."
+      "limitation": "Local TLS verified with trusted ephemeral CA; physical Android certificate compatibility and actual deployed remote endpoint not verified. Worker now rejects non-loopback direct bearer-token listeners."
     },
     {
       "id": "NET-02",
@@ -115,7 +115,7 @@
         "python tests/gap14-deployment-smoke.py",
         "python ai-worker/deployment_audit.py"
       ],
-      "limitation": "Ephemeral authenticated loopback control plane passed; namespace preflight false and learned providers fail closed. No real production deployment, learned inference or paid service."
+      "limitation": "Ephemeral authenticated loopback control plane passed; namespace preflight false and learned providers fail closed. No real production deployment, learned inference or paid service. Learned registry must be complete; missing registrations fail smoke audit rather than vacuous success."
     }
   ]
 }

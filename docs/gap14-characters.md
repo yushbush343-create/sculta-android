@@ -162,3 +162,33 @@ No model weights downloaded, exact dependencies/checkpoint format and
 redistribution/training-data requirements remain to be audited; no actual
 adapter inference or integration claimed. The neutral format is independent
 of any model. G14.25 learned generation remains open.
+
+## Seventh swarm: portable external motion and stationary sequences
+
+Offline converter `python scripts/gap14-convert-motion-npz.py SAMPLE.npz skeleton.json output.json`
+accepts authorized numeric NPZ local_rot_mats [T,J,3,3], root_positions
+[T,3], explicit ordered versioned skeleton, FPS, right-handed Y-up/+Z meter
+basis. Bounded archive/expanded size, exact ZIP entries, preflight NPY
+header shape/dtype/product byte count, allow_pickle=False, strict proper
+rotations/finite input and source SHA evidence. Forged billion-frame tiny
+archive, duplicate entries, object/pickle data, reflections, unsupported
+basis and extra data refuse. This is offline external reference conversion,
+not registered learned inference. User imports output JSON via AI Studio
+reference path at scale1.
+
+Actual synthetic 31x14 rotation NPZ converted 49KiB normalized editable
+data, 14/17 mapping, 47 keys, GLB sampled 3.66e-7m/0°, project exact, GLB
+and binary FBX independently imported into Blender (18 bones, Timeline
+and walk, 170 curves each). Explicit stationary text sequence "wave left
+then breathe slowly then wave right" produces one 9.142857s native timeline,
+17 tracks, rest joins and correct left/right pose; only 2–6 wave/idle/
+breathe clauses supported, unsupported motion refused. GLB sampled
+worst all-rig positional error .000540m, angular .10355°, within explicit
+1mm/.2° sampled-resampling test budget; project records exact tracks.
+No actual Kimodo or other pretrained model output generated: G14.25 open.
+
+```sh
+python tests/gap14-motion-npz.py
+python tests/gap14-motion-provider.py
+node --test tests/gap14-character-motion.test.mjs
+```

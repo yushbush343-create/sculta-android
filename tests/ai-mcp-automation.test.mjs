@@ -330,3 +330,43 @@ test('reviewed procedural graph mutation preserves editor-native history commit'
  await run('ai_procedural_node_apply',{...a,token:p.token});assert.equal(graph.nodes[0].params.width,3);
  await assert.rejects(run('ai_procedural_node_apply',{...a,token:p.token}),e=>e.code==='AI_STALE');
 });
+test('reviewed face extrude/inset and edge bevel route native topology kernels',async()=>{
+ const {host,v,b}=fixture();v.componentMode='face';v.componentSelections={vertex:new Set(),edge:new Set(),face:new Set([0])};v.applyFaceOperation=(op,d)=>{assert.equal(op,'extrude');assert.equal(d,.1);return {selectedFaces:1};};
+ const run=(n,a,g=()=>{})=>tools.find(t=>t.name===n).run(host,a,g),a={id:b.uuid,operation:'extrude',distance:.1};
+ const p=await run('ai_face_edit_plan',a);assert.ok(p.afterTriangles>p.beforeTriangles);
+ await assert.rejects(run('ai_face_edit_apply',{...a,token:p.token},()=>{throw Error('revoked')}),/revoked/);
+ await run('ai_face_edit_apply',{...a,token:p.token});
+ v.componentSelections.face.add(1);await assert.rejects(run('ai_face_edit_apply',{...a,token:p.token}),e=>e.code==='AI_STALE');
+});
+test('native modifier stack preview and apply use bounded evaluator without mutation',async()=>{
+ const {host,v,b}=fixture();v.modifierSequence=0;v.baseMeshesByObject=new Map();v.selectedModifierStack=()=>v.modifierStacks.get(b.uuid)??[];
+ v.addModifier=type=>{const modifier={id:'modifier-1',type,enabled:true,count:2,axis:'x',offset:2};v.modifierStacks.set(b.uuid,[modifier]);return modifier;};
+ const run=(n,a,g=()=>{})=>tools.find(t=>t.name===n).run(host,a,g),a={id:b.uuid,action:'add',type:'array'};
+ const p=await run('ai_modifier_plan',a);assert.equal(p.afterTriangles,24);assert.equal(v.selectedModifierStack().length,0);
+ await run('ai_modifier_apply',{...a,token:p.token});assert.equal(v.selectedModifierStack().length,1);
+ await assert.rejects(run('ai_modifier_apply',{...a,token:p.token}),e=>e.code==='AI_STALE');
+});
+test('reviewed two bone IK previews on isolated chain and native history restores pose',async()=>{
+ const {host,v,b}=fixture();v.animationCurrentTime=0;v.updateRigPose=()=>{};v.onAnimationChange=()=>{};v.describeAnimation=()=>{};b.isSkinnedMesh=true;
+ const bones=[0,1,2].map(i=>{const bone=new THREE.Bone();bone.userData.scultaBoneId='b'+i;return bone;});b.add(bones[0]);bones[0].add(bones[1]);bones[1].add(bones[2]);bones[1].position.y=1;bones[2].position.y=1;
+ const state={rig:{bones:bones.map((_,i)=>({id:'b'+i,restTransform:{quaternion:[0,0,0,1]}}))},bones:new Map(bones.map((x,i)=>['b'+i,x])),tracks:new Map(),activeBoneId:'b0'};
+ v.riggedMeshes.set(b,state);
+ const run=(n,a,g=()=>{})=>tools.find(t=>t.name===n).run(host,a,g),a={id:b.uuid,end:'b2',segments:2,x:1,y:1,z:0,poleX:0,poleY:0,poleZ:1};
+ const p=await run('ai_ik_plan',a);assert.ok(p.error<1e-5);assert.deepEqual(bones[0].quaternion.toArray(),[0,0,0,1]);
+ await run('ai_ik_apply',{...a,token:p.token});assert.notDeepEqual(bones[0].quaternion.toArray(),[0,0,0,1]);
+ const {swapReviewedRigHistory}=await import('../app/src/main/assets/js/ai-mcp-automation.mjs');const inverse=swapReviewedRigHistory(v,v.editHistory.at(-1));assert.deepEqual(bones[0].quaternion.toArray(),[0,0,0,1]);swapReviewedRigHistory(v,inverse);
+});
+test('native export preflight reports target-specific mesh validation without exposing animation buffers',async()=>{
+ const {host,v,b}=fixture();v.importedClips=[];v.animationTracks=new Map();v.exportAnimationClips=()=>[];
+ const run=(n,a,g=()=>{})=>tools.find(t=>t.name===n).run(host,a,g);
+ const report=await run('ai_export_preflight',{format:'glb'});assert.ok(Array.isArray(report.errors));assert.ok(report.rows[0].includes('24 triangles'));assert.ok(!('animations' in report));
+ assert.throws(()=>run('ai_export_preflight',{format:'evil'}),e=>e.code==='AI_INVALID');
+});
+test('reviewed physical collider body shape reaches actual solver and native physics history',async()=>{
+ const {host,v}=fixture(),{createGap7PhysicsHost}=await import('../app/src/main/assets/js/gap7-physics-host.mjs');
+ const physics=createGap7PhysicsHost(()=>v);host.context={aiPhysicsHost:()=>physics};
+ const a={id:'crate_1',shape:'sphere',radius:.5},run=(n,x,g=()=>{})=>tools.find(t=>t.name===n).run(host,x,g);
+ const p=await run('ai_physics_body_plan',a);assert.equal(p.after.shape,'sphere');assert.equal(p.after.radius,.5);assert.equal(physics.getScene().bodies[1].shape,'box');
+ await run('ai_physics_body_apply',{...a,token:p.token});assert.equal(physics.getScene().bodies[1].shape,'sphere');
+ await assert.rejects(run('ai_physics_body_apply',{...a,token:p.token}),e=>e.code==='AI_STALE');assert.equal(physics.undo().ok,true);assert.equal(physics.getScene().bodies[1].shape,'box');
+});

@@ -4,14 +4,14 @@ The worker runs separately from the Android editor and accepts version 1 job req
 
 ## Start and connect
 
-Choose a private data directory outside the repository and supply a randomly generated token through the environment (at least 32 characters).
+Choose a private data directory outside the repository and supply a randomly generated token through the environment (at least 32 characters). The worker refuses root/files/jobs directories not owned by the service user or with group/other permission bits. Create the root privately (for example, `install -d -m 700 /path/to/private/sculta-worker-data`); review existing permissions manually before moving any job data.
 
 ```sh
 export SCULTA_AI_TOKEN="$(python -c 'import secrets;print(secrets.token_urlsafe(32))')"
 python ai-worker/server.py --root /path/to/private/sculta-worker-data
 ```
 
-The service defaults to 127.0.0.1:8765. For a phone on another host, route it through a trusted HTTPS reverse proxy that preserves worker paths, authorization, content-range and range headers. Do not expose raw plaintext worker HTTP over a LAN or the internet. The browser test/development server can proxy same-origin `/ai-worker/v1/...`; strip the `/ai-worker` prefix before forwarding, preserve headers, and never forward to arbitrary destinations.
+The plaintext service accepts only the literal loopback bind 127.0.0.1 (default port 8765). For a phone on another host, route it through a trusted HTTPS reverse proxy that preserves worker paths, authorization, content-range and range headers. Do not expose raw plaintext worker HTTP over a LAN or the internet. The browser test/development server can proxy same-origin `/ai-worker/v1/...`; strip the `/ai-worker` prefix before forwarding, preserve headers, and never forward to arbitrary destinations.
 
 In Sculta, open **AI studio → Worker & automation**, enter the configured trusted endpoint and token, and connect. The browser accepts only `/ai-worker`. Native Android accepts HTTPS origins or HTTP 127.0.0.1 for local debugging. The URL may be remembered locally; the token is held in memory only and must be entered again after restart. Explicit processing consent applies to the exact configured connection/current project. The job itself requires consent as well.
 
@@ -19,7 +19,7 @@ In Sculta, open **AI studio → Worker & automation**, enter the configured trus
 
 - JSON requests, manifests, structured errors and SHA-256-addressed uploads. Uploads and downloads use bounded 1 MiB transfer chunks; verify downloaded bytes against the signed-in worker's manifest SHA-256.
 - All requests require bearer authorization, including health. One worker token is the authority for **one owner**, not a multitenant authentication system. Within that owner, project identifiers namespace listings, job status, job controls, upload hashes and download assets. A token holder can choose its own project identifier: deploy a separate instance/root/token per independent user.
-- Idempotency keys are scoped to project; the same request returns the original job, conflicting payloads return HTTP 409. Each worker uses one active provider at a time and persists requests/progress/manifests through atomic replacement.
+- Idempotency keys are scoped to project; the same request returns the original job, conflicting payloads return HTTP 409. Each worker uses one active provider at a time and persists requests/progress/manifests through atomic replacement. Invalid/truncated durable records are ignored without deleting operator evidence; authenticated health includes the ignored-record count. Input hashes are rechecked at submission, resume and execution, and published output hashes are checked before download.
 - Restart marks incomplete jobs interrupted. Resume restarts the same request and seed from durable input, **not a neural inference checkpoint**. Cancellation is cooperative for trusted local providers; built-in learned inference is terminated by the isolated process broker. Closing the editor/polling does not cancel remote jobs. Reconnect and refresh jobs in the same project.
 - File limit 64 MiB, output total 128 MiB/job, storage budget 1 GiB, max 256 retained jobs. Per project: 256 MiB storage, 128 input files (including partial uploads), 32 jobs. 128 project namespaces and 12 simultaneous HTTP handlers; raw upload and download ranges at most 1 MiB. Duplicate pending resume requests coalesce. Worker process is trusted local code; CPU/reference and custom trusted providers run with the worker's permissions, while the three built-in learned providers use the required isolated subprocess. Run it under a dedicated unprivileged account, with OS/container memory, CPU/GPU and disk quotas, and trusted installed providers only. Back up the private root; no automatic deletion or public cloud service is supplied.
 - No tokens or requests are written to HTTP logs. Input and output files and request metadata are stored in the private worker directory; control its permissions and retention.
@@ -66,7 +66,7 @@ Reproducible local regression: `python tests/ai-proxy-test.py` starts a real eph
 
 The three built-in learned adapters (Shap-E, TripoSR, SDXL) now require a successful bubblewrap namespace preflight in the normal worker API. There is no in-process fallback for them. Install bubblewrap through the workstation's trusted OS package manager, run as a dedicated unprivileged account, and permit its user/network/PID namespaces. Keep the reviewed Python environment, code and model snapshots separate from private service data. Only the reviewed worker directory, system runtime, declared model directories and exact job inputs are read-only mounted; only per-job control and output directories are writable (plus private temporary storage). NVIDIA character devices are passed explicitly for CUDA. No host home, worker data root, bearer token, proxy environment or cloud credentials are passed. Environment offline flags complement, not replace, network namespace isolation. No model downloads are performed by this setup.
 
-The namespace self-test compares host/child user, PID, mount and network namespace identifiers and checks that only loopback and no IPv4 routes exist, without sending network traffic. When the host denies namespace creation, the worker reports learned providers unavailable, rather than falling back to native execution. The broker terminates an isolated subprocess on cancellation or after 900 seconds. The private temporary filesystem is limited to 512 MiB; the broker checks live regular-file output against 128 MiB and 72 files and refuses overlapping model/runtime and private job directories. These polling checks do not replace a hard filesystem quota. Child limits are CPU 900 seconds, address space 32 GiB, individual file 64 MiB, open files 512 and no core dump; a real deployment must additionally enforce cgroup process/aggregate memory and CPU limits, filesystem quota, dedicated GPU and VRAM policy. A CUDA driver/device is a residual native attack surface; do not execute arbitrary unreviewed dependencies or share the service with hostile tenants. Deterministic trusted local providers retain the original broker execution boundary.
+The namespace self-test compares host/child user, PID, mount and network namespace identifiers and checks for the loopback-only interface, no IPv4 routes and no non-loopback IPv6 routes, without sending network traffic. When the host denies namespace creation, the worker reports learned providers unavailable, rather than falling back to native execution. The broker terminates an isolated subprocess on cancellation or after 900 seconds. The private temporary filesystem is limited to 512 MiB; the broker checks live regular-file output against 128 MiB and 72 files and refuses overlapping model/runtime and private job directories. These polling checks do not replace a hard filesystem quota. Child limits are CPU 900 seconds, address space 32 GiB, individual file 64 MiB, open files 512 and no core dump; a real deployment must additionally enforce cgroup process/aggregate memory and CPU limits, filesystem quota, dedicated GPU and VRAM policy. A CUDA driver/device is a residual native attack surface; do not execute arbitrary unreviewed dependencies or share the service with hostile tenants. Deterministic trusted local providers retain the original broker execution boundary.
 
 Reproduce: `python tests/gap14-sandbox.py`. On the current CI/cloud host bubblewrap refuses NETLINK_ROUTE with Operation not permitted: fail-closed behavior is verified, successful namespace containment and GPU inference are **not** verified here. On a capable workstation run the same test until the actual namespace probe succeeds before installing licensed weights.
 
@@ -84,3 +84,17 @@ PYCODE
 ```
 
 Inspect the exact local worker health rather than printing or forwarding the token. A denied namespace preflight should disable Shap-E, TripoSR and SDXL while leaving installed trusted CPU providers (reference motion, calibrated visual hull, calibrated stereo) usable. Missing model dependencies independently disable their respective adapter. Never bypass the namespace failure in production; do not treat a successful preflight as an inference benchmark.
+
+
+### Offline deployment readiness commands
+
+Run in the repository checkout with the dedicated interpreter:
+
+```sh
+python ai-worker/provider_audit.py
+python tests/gap14-sandbox.py
+python ai-worker/deployment_audit.py
+python tests/ai-proxy-test.py
+```
+
+The first reports pinned dependency versions and model installation blockers without loading model weights. Add `--verify-configured-weights` only to hash locally materialized, operator-approved snapshots. The deployment audit starts an ephemeral loopback HTTP service and checks authenticated/unauthenticated health, project isolation and the complete learned-adapter registry. Its output is explicitly not a production deployment or inference certificate. On a compatible workstation, sandbox namespace evidence must be positive and every selected provider dependency/source/license blocker resolved before a real authorized learned job. Keep GPU/driver compatibility, OS aggregate resource quotas, certificate/backup setup and actual physical-device tests separate. Do not disable isolation to make a cloud notebook pass; the application intentionally has no fallback.

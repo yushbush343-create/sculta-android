@@ -23,6 +23,13 @@ const MAX_KEYS=100000,MAX_BONES=128;
 export function motionIntent(prompt){
  need(typeof prompt==='string'&&prompt.length<=300,'Give a motion prompt (at most 300 characters).');
  const p=prompt.trim().toLowerCase().replace(/\s+/g,' ');
+ if(p.includes(' then ')){
+  const parts=p.split(' then ');
+  need(parts.length>=2&&parts.length<=6,'Use two to six explicit stationary actions.');
+  const sequence=parts.map(motionIntent);
+  need(sequence.every(x=>['wave','idle'].includes(x.preset)),'Stationary sequence supports wave or idle/breathe only; walking sequences require a verified travelling planner.');
+  return {preset:'sequence',speed:1,root:'keep',sequence};
+ }
  const match=p.match(/^(walk|wave|idle|breathe|breathing idle)((?: (?:slowly|quickly|in place|left|right)){0,3})$/);
  need(match,'Supported local prompts: walk, wave, idle, breathe; slowly or quickly; walk in place; wave left or right. Arbitrary neural text-to-motion needs a verified learned provider.');
  const preset=['idle','breathe','breathing idle'].includes(match[1])?'idle':match[1];
@@ -44,6 +51,24 @@ export function validateMotionPayload(data){
  return {rig,tracks,duration:data.duration,fps:data.fps,warnings:[]};
 }
 function generated(rig,intent){
+ if(intent.preset==='sequence'){
+  const clips=intent.sequence.map(action=>generated(rig,action));
+  const ids=rig.bones.map(b=>b.id);
+  const duration=clips.reduce((n,c)=>n+c.duration,0);
+  const tracks=[...ids].map(id=>{
+   const rest=rig.bones[rig.boneIndexById.get(id)].restTransform,keys=[];let offset=0;
+   for(const c of clips){
+    const track=c.tracks.find(t=>t.objectId===id);
+    const source=track?.keyframes??[{time:0,transform:rest},{time:c.duration,transform:rest}];
+    // All stationary local actions begin/end in rest; join once, never
+    // create duplicate time keys or leave a previous action held.
+    for(const key of source)if(!keys.length||key.time+offset>keys.at(-1).time+1e-8)keys.push({...key,time:key.time+offset});
+    offset+=c.duration;
+   }
+   return createAnimationTrack(id,keys);
+  });
+  return {rig,tracks,duration,fps:30,warnings:['Local deterministic stationary sequence: '+intent.sequence.map(x=>x.preset+(x.side?' '+x.side:'')).join(' then ')+'. Editable bone keys with rest joins, not neural inference.']};
+ }
  const roles=new Map([...semanticRoles(rig)].map(([id,role])=>[role,id])),get=role=>rig.bones[rig.boneIndexById.get(roles.get(role))];
  // Sculta's fitted humanoids have unrotated bind axes and canonical joint names.
  // Reuse the existing planted heel/toe IK gait instead of inventing another

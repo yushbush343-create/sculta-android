@@ -361,7 +361,7 @@
       },
       "codeLicense": "GPL-3.0",
       "modelWeights": null,
-      "status": "Actual local BVH and proper row-major rotation matrix normalized reference import/retarget, editable browser keys, GLB/FBX export and independent Blender verification. No neural inference."
+      "status": "Actual local BVH and proper row-major rotation matrix normalized reference import/retarget, editable browser keys, GLB/FBX export and independent Blender verification. No neural inference. Optional separate offline NPZ numeric converter; user-supplied ordered skeleton and frame metadata, no learned checkpoint validation/inference."
     },
     {
       "id": "triposr",
@@ -466,15 +466,15 @@
       "source": {
         "repository": "https://github.com/yushbush343-create/sculta-android",
         "path": "ai-worker/providers/reconstruction_stereo.py",
-        "revision": "Gap14 in-tree implementation, provider revision 9"
+        "revision": "Gap14 in-tree implementation, provider revision 10"
       },
       "codeLicense": "GPL-3.0",
       "modelWeights": null,
-      "status": "Revision 9 actual editor and worker tested; bounded image patch matching, calibrated PnP and joint focal/principal point+pose calibration from measured noncoplanar targets.",
+      "status": "Actual editor/worker calibrated image and measured depth PNG reconstruction; observed free-space integration verified analytic and eight-view synthetic metric-depth closed sphere.",
       "limitations": [
-        "Requires measured metric target pairs or anchors, rectified stereo baseline, bounded local patch matching; estimates fx/fy/cx/cy and rigid pose for zero-skew zero-distortion pinhole target. No general unanchored SfM or lens distortion model.",
-        "Max four groups, explicit bounds, observed TSDF 8\u201348 per axis. Unknown grid nodes not extrapolated.",
-        "Ambiguous/occluded matches reject; open dense surfaces, no hidden-surface or watertight guarantee."
+        "Known calibrated stereo or measured metric 16-bit depth, explicit scale/world bounds and camera extrinsics; no general unanchored photo SfM or distortion.",
+        "Up to eight calibrated volume groups/depth views, bounded 8\u201348 resolution per axis. Integrates free space only ahead of valid measured depth; unknown nodes and occluded views not extrapolated.",
+        "Measured closed sphere is a supported fixture, not arbitrary RGB or hidden-surface watertight recovery."
       ]
     }
   ]

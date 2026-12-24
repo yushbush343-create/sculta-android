@@ -27,6 +27,12 @@ displaced=np.zeros_like(t.right);displaced[3:]=t.right[:-3]
 Image.fromarray(displaced).save(Path(sys.argv[1],'shifted.png'))
 source=np.pad(np.random.default_rng(10).integers(20,245,(64,96,3),dtype=np.uint8),((0,0),(0,20),(0,0)),mode="wrap")
 for k,o in [('g0',0),('g1',6),('g2',6),('g3',12)]:Image.fromarray(source[:,o:o+96]).save(Path(sys.argv[1],k+'.png'))
+import json
+depthmod=importlib.import_module('gap14-tsdf-closed');depthViews=[]
+for i,(depth,valid,_,_,k,r,tr) in enumerate(depthmod.camera_samples(8,diagonal=True)):
+ key='d'+str(i);Image.fromarray(np.where(valid,np.rint(depth/.0001),0).astype(np.uint16)).save(Path(sys.argv[1],key+'.png'))
+ depthViews.append({'depthFile':key,'depthScale':.0001,**dict(zip(('fx','fy','cx','cy'),k)),'cameraToWorld':{'rotation':r.ravel().tolist(),'translation':tr.tolist()}})
+Path(sys.argv[1],'depthViews.json').write_text(json.dumps(depthViews))
 t.tearDown()
 `,tmp],{stdio:'inherit'});
 await new Promise((resolve,reject)=>fixtureGenerator.on('exit',code=>code?reject(Error('Fixture generation failed')):resolve()));
@@ -177,6 +183,28 @@ try{
  const calibReport=await c.locator('[role=status]').textContent();assert.match(calibReport,/19\/20 inliers, RMS 0.00000 px/);assert.match(calibReport,/fy 120.00, cx 48.00, cy 32.00/);
  await page.screenshot({path:join(out,'stereo-intrinsics-panel.png'),timeout:90000});assert.deepEqual(errors,[]);
  console.log('INTRINSICS FORM PASS',calibReport);
+ // Actual eight-view metric depth attachments from calibrated synthetic sphere.
+ const depthViews=JSON.parse(await readFile(join(tmp,'depthViews.json'),'utf8'));const depths={};
+ for(const v of depthViews)depths[v.depthFile]=[...await readFile(join(tmp,v.depthFile+'.png'))];
+ const sphereJob=await page.evaluate(async({depthViews,depths})=>{
+   const host=window.__gap14,files={};
+   for(const [key,bytes] of Object.entries(depths))files[key]=await host.jobs.upload(Uint8Array.from(bytes),{consent:true});
+   const {tools}=await import('/js/ai-reconstruct.mjs');
+   const volume={min:[-.65,-.65,-.65],max:[.65,.65,.65],resolution:32,truncation:.08,integration:'observed-free-space'};
+   const queued=await tools.find(t=>t.name==='ai_stereo_submit').run(host,{depthViews:JSON.stringify(depthViews),volume:JSON.stringify(volume),files:JSON.stringify(files),idempotencyKey:'measured-sphere-browser',consent:true},()=>{});
+   return host.jobs.wait(queued.id);
+ },{depthViews,depths});
+ assert.equal(sphereJob.state,'succeeded');assert.equal(sphereJob.manifest.metrics.boundaryEdges,0);assert.equal(sphereJob.manifest.metrics.nonManifoldEdges,0);assert.equal(sphereJob.manifest.metrics.inconsistentWindingEdges,0);
+ await c.getByLabel('Previous job').fill(sphereJob.id);await c.getByRole('button',{name:'Load existing result'}).tap({timeout:60000});
+ await page.waitForFunction(()=>[...document.querySelectorAll('#gap14-root [role=status]')].some(e=>e.textContent.includes('Closed consistent surface edges.')),{},{timeout:120000});
+ const oldSelected=await page.evaluate(()=>window.__gap14.view().selectedObject?.uuid);
+ await c.getByRole('button',{name:'Insert editable mesh'}).tap({timeout:60000});
+ await page.waitForFunction(({oldSelected,vertices})=>{const m=window.__gap14.view().selectedObject;return m?.uuid!==oldSelected&&m?.name?.startsWith('Calibrated observed TSDF surface')&&m.userData?.scultaProvenance?.settings?.method==='measured-depth-tsdf'&&m.geometry?.attributes?.position?.count===vertices;},{oldSelected,vertices:sphereJob.manifest.metrics.vertices},{timeout:30000});
+ const sphereMesh=await page.evaluate(()=>{const m=window.__gap14.view().selectedObject,p=m.geometry.attributes.position.array;const r=[];for(let i=0;i<p.length;i+=3)r.push(Math.abs(Math.hypot(...p.slice(i,i+3))-.5));r.sort((a,b)=>a-b);return {vertices:p.length/3,triangles:m.geometry.index.count/3,radialMedian:r[Math.floor(r.length/2)]};});
+ assert.equal(sphereMesh.vertices,sphereJob.manifest.metrics.vertices);assert.ok(sphereMesh.radialMedian<.005);
+ await page.screenshot({path:join(out,'measured-sphere.png'),timeout:90000});assert.deepEqual(errors,[]);
+ console.log('MEASURED SPHERE PASS',JSON.stringify({sphereMesh,metrics:sphereJob.manifest.metrics}));
+
 
 
 

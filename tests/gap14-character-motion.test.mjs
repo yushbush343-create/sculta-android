@@ -210,3 +210,18 @@ test('local grammar rejects conflicting modifiers and keeps in-place intent expl
  assert.ok(out.tracks.some(t=>t.objectId==='shoulder.R'));assert.ok(!out.tracks.some(t=>t.objectId==='shoulder.L'));
  assert.ok(out.duration<2);
 });
+
+test('explicit stationary local action sequence creates editable contiguous timeline with rest joins',async()=>{
+ const {poseSampler}=await import('../app/src/main/assets/js/motion-core.mjs');
+ const intent=motionIntent('wave left then breathe slowly then wave left');
+ assert.equal(intent.sequence.length,3);
+ const wave=await prepareMotion(rig,{prompt:'wave left'}),idle=await prepareMotion(rig,{prompt:'breathe slowly'});
+ const seq=await prepareMotion(rig,{prompt:'wave left then breathe slowly then wave left'});
+ assert.ok(Math.abs(seq.duration-(wave.duration*2+idle.duration))<1e-8);
+ const at=poseSampler(seq),rest=rig.bones.find(b=>b.id==='shoulder.L').restTransform;
+ assert.ok(Math.abs(at(wave.duration).get('shoulder.L').quaternion[2]-rest.quaternion[2])<1e-7);
+ assert.ok(Math.abs(at(wave.duration+idle.duration+1).get('shoulder.L').quaternion[2])>.2);
+ assert.ok(seq.tracks.every(t=>t.keyframes.every((k,i)=>!i||k.time>t.keyframes[i-1].time)));
+ assert.throws(()=>motionIntent('walk then wave'),/stationary|walk/i);
+ assert.throws(()=>motionIntent('wave then then wave'),/supported/i);
+});

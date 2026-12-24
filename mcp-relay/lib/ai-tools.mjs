@@ -165,7 +165,7 @@ export const AI_TOOL_DEFINITIONS=[
  },
  {
   "name": "sculta_ai_stereo_submit",
-  "description": "Start calibrated rectified stereo surface reconstruction. Stereo JSON specifies left/right file IDs, fx/fy/cx/cy pixels, baseline in world units, minDisparity and maxDisparity. Or use groups JSON: [{stereo,cameraToWorld:{rotation:[9 row-major values],translation:[x,y,z]}}] with voxelSize, or volume JSON {min:[x,y,z],max:[x,y,z],resolution:8–48,truncation:world units} for observed TSDF. Explicit upload consent required.",
+  "description": "Start calibrated rectified stereo surface reconstruction. Stereo JSON specifies left/right file IDs, fx/fy/cx/cy pixels, baseline in world units, minDisparity and maxDisparity. Or use groups JSON: [{stereo,cameraToWorld:{rotation:[9 row-major values],translation:[x,y,z]}}] with voxelSize, or volume JSON {min:[x,y,z],max:[x,y,z],resolution:8–48,truncation:world units} for observed TSDF. Alternatively depthViews JSON [{depthFile,depthScale,fx,fy,cx,cy,cameraToWorld,colorFile?}] with volume accepts 1–8 calibrated 16-bit metric depth PNGs; zero means unknown. Explicit upload consent required.",
   "read": false,
   "inputSchema": {
    "type": "object",
@@ -174,6 +174,9 @@ export const AI_TOOL_DEFINITIONS=[
      "type": "string"
     },
     "groups": {
+     "type": "string"
+    },
+    "depthViews": {
      "type": "string"
     },
     "volume": {
@@ -1086,6 +1089,534 @@ export const AI_TOOL_DEFINITIONS=[
    },
    "required": [
     "id"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_physics_body_plan",
+  "description": "Preview actual native rigid solver body collision shape, dimensions, mass, friction, restitution and collision filter. Independent paused box/sphere body only.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "shape": {
+     "type": "string",
+     "enum": [
+      "box",
+      "sphere"
+     ]
+    },
+    "radius": {
+     "type": "number",
+     "minimum": 0.001,
+     "maximum": 1000
+    },
+    "sizeX": {
+     "type": "number",
+     "minimum": 0.001,
+     "maximum": 2000
+    },
+    "sizeY": {
+     "type": "number",
+     "minimum": 0.001,
+     "maximum": 2000
+    },
+    "sizeZ": {
+     "type": "number",
+     "minimum": 0.001,
+     "maximum": 2000
+    },
+    "mass": {
+     "type": "number",
+     "minimum": 0.000001,
+     "maximum": 1000000
+    },
+    "friction": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 10
+    },
+    "restitution": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "group": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "mask": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    }
+   },
+   "required": [
+    "id"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_physics_body_apply",
+  "description": "Apply reviewed exact native box/sphere body collision properties to document and solver, with physics scene undo. No unsupported collider or constraint claims.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "shape": {
+     "type": "string",
+     "enum": [
+      "box",
+      "sphere"
+     ]
+    },
+    "radius": {
+     "type": "number",
+     "minimum": 0.001,
+     "maximum": 1000
+    },
+    "sizeX": {
+     "type": "number",
+     "minimum": 0.001,
+     "maximum": 2000
+    },
+    "sizeY": {
+     "type": "number",
+     "minimum": 0.001,
+     "maximum": 2000
+    },
+    "sizeZ": {
+     "type": "number",
+     "minimum": 0.001,
+     "maximum": 2000
+    },
+    "mass": {
+     "type": "number",
+     "minimum": 0.000001,
+     "maximum": 1000000
+    },
+    "friction": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 10
+    },
+    "restitution": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "group": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "mask": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4294967295
+    },
+    "token": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    }
+   },
+   "required": [
+    "id",
+    "token"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_export_preflight",
+  "description": "Inspect actual native GLB, ASCII/binary FBX or Roblox scene preflight checks, geometry/material/animation warnings, without exporting or claiming Studio import.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "format": {
+     "type": "string",
+     "enum": [
+      "glb",
+      "fbx",
+      "binaryfbx",
+      "roblox"
+     ]
+    },
+    "clip": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "offset": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 1000000
+    },
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 100
+    }
+   },
+   "required": [
+    "format"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_ik_plan",
+  "description": "Preview actual native two-to-six segment IK on isolated bone chain using root-parent local target, optional two-bone pole or multijoint cone.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "end": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "segments": {
+     "type": "integer",
+     "minimum": 2,
+     "maximum": 6
+    },
+    "x": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "y": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "z": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "poleX": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "poleY": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "poleZ": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "cone": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 180
+    }
+   },
+   "required": [
+    "id",
+    "end",
+    "segments",
+    "x",
+    "y",
+    "z"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_ik_apply",
+  "description": "Apply reviewed exact native IK pose and joint-limit residual, with native atomic rig history and unchanged active bone.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "end": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "segments": {
+     "type": "integer",
+     "minimum": 2,
+     "maximum": 6
+    },
+    "x": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "y": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "z": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "poleX": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "poleY": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "poleZ": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "cone": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 180
+    },
+    "token": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    }
+   },
+   "required": [
+    "id",
+    "end",
+    "segments",
+    "x",
+    "y",
+    "z",
+    "token"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_modifier_plan",
+  "description": "Preview native static modifier stack add/change/reorder/remove/bake on explicit selected mesh, including evaluated triangle count.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "action": {
+     "type": "string",
+     "enum": [
+      "add",
+      "change",
+      "move",
+      "remove",
+      "bake"
+     ]
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "subdivision",
+      "solidify",
+      "array",
+      "decimate",
+      "smooth",
+      "bevel",
+      "mirror"
+     ]
+    },
+    "modifier": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "changes": {
+     "type": "string",
+     "maxLength": 2048,
+     "minLength": 1
+    },
+    "offset": {
+     "type": "integer",
+     "enum": [
+      -1,
+      1
+     ]
+    }
+   },
+   "required": [
+    "id",
+    "action"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_modifier_apply",
+  "description": "Apply exact reviewed native static modifier change with existing modifier history. Live target links excluded.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "action": {
+     "type": "string",
+     "enum": [
+      "add",
+      "change",
+      "move",
+      "remove",
+      "bake"
+     ]
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "subdivision",
+      "solidify",
+      "array",
+      "decimate",
+      "smooth",
+      "bevel",
+      "mirror"
+     ]
+    },
+    "modifier": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "changes": {
+     "type": "string",
+     "maxLength": 2048,
+     "minLength": 1
+    },
+    "offset": {
+     "type": "integer",
+     "enum": [
+      -1,
+      1
+     ]
+    },
+    "token": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    }
+   },
+   "required": [
+    "id",
+    "action",
+    "token"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_face_edit_plan",
+  "description": "Preview native face extrude/inset or edge bevel on explicit selected components with bounded topology result.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "operation": {
+     "type": "string",
+     "enum": [
+      "extrude",
+      "inset",
+      "bevel"
+     ]
+    },
+    "distance": {
+     "type": "number",
+     "minimum": -100,
+     "maximum": 100
+    }
+   },
+   "required": [
+    "id",
+    "operation",
+    "distance"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_face_edit_apply",
+  "description": "Apply exact reviewed face extrusion/inset or edge bevel using native component undo history.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "operation": {
+     "type": "string",
+     "enum": [
+      "extrude",
+      "inset",
+      "bevel"
+     ]
+    },
+    "distance": {
+     "type": "number",
+     "minimum": -100,
+     "maximum": 100
+    },
+    "token": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    }
+   },
+   "required": [
+    "id",
+    "operation",
+    "distance",
+    "token"
    ],
    "additionalProperties": false
   }

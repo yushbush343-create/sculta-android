@@ -41,6 +41,11 @@ def text_field(x,limit):
     return isinstance(x,str) and 0<len(x)<=limit and all(ord(c)>=32 for c in x)
 def safe_folder(path):
     return not path.is_symlink() and (not path.exists() or path.is_dir())
+def private_directory(path):
+    try:
+        return safe_folder(path) and path.is_dir() and path.stat().st_uid==os.geteuid() and path.stat().st_mode&0o077==0
+    except OSError:return False
+
 def bounded_json(x,depth=0):
     if depth>32:return False
     if isinstance(x,dict):return all(isinstance(k,str) and k not in ('__proto__','constructor','prototype') and bounded_json(v,depth+1) for k,v in x.items())
@@ -103,9 +108,11 @@ class Worker:
     def __init__(self,root,token,providers=None):
         require(isinstance(token,str) and len(token)>=32,400,'Set a worker token of at least 32 characters.')
         self.root=pathlib.Path(root).resolve();self.root.mkdir(mode=0o700,parents=True,exist_ok=True)
+        require(private_directory(self.root),400,'Worker data root must be private and owned by the service user (0700).')
         self.files=self.root/'files';self.jobs=self.root/'jobs'
         for folder in (self.files,self.jobs):
             require(safe_folder(folder),400,'Worker storage directory is unsafe.');folder.mkdir(mode=0o700,exist_ok=True)
+            require(private_directory(folder),400,'Worker storage must be private and owned by the service user (0700).')
         self.token=token;self.lock=threading.RLock();self.stopping=False;self.states={};self.running=None;self.cancelled=set()
         self.providers={};self.unavailable_modules=[];self.sandbox=Sandbox(self.root)
         entries,self.unavailable_modules=discover() if providers is None else (providers,[])
@@ -446,6 +453,9 @@ class LimitedHttpServer(ThreadingHTTPServer):
         finally:self.slots.release()
 
 def make_server(worker,host='127.0.0.1',port=8765):
+    # The underlying HTTP worker accepts bearer tokens; require the literal
+    # loopback address and expose only the separately configured TLS proxy.
+    require(host=='127.0.0.1',400,'Plaintext AI worker must bind to 127.0.0.1; use the TLS proxy for remote clients.')
     server=LimitedHttpServer((host,port),Handler);server.worker=worker;return server
 
 if __name__=='__main__':

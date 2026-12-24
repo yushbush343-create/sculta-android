@@ -239,3 +239,34 @@ CHROMIUM=/tmp/chromium node tests/gap14-reconstruction-browser.mjs
 CHROMIUM=/tmp/chromium node tests/gap14-verified-voxel-browser.mjs
 CHROMIUM=/tmp/chromium node tests/gap14-verified-voxel-torus-browser.mjs
 ```
+
+## Seventh swarm: measured-depth closed surface (G14.10)
+
+Provider revision 10 integrates valid observed free space ahead of measured
+depth and confidence-weighted narrow-band signed distance near the surface;
+conservative bilinear sampling across known valid depths, fully observed
+tetra cells only, no caps behind occlusion or unknown nodes. Optional
+measured-depth input accepts eight calibrated 16-bit depth PNG observations
+with explicit metric scale, camera pose/intrinsics and optional aligned
+color. Zero means unknown; 8-bit, all-zero, repeated attachments and zero
+scale reject. Explicit local HTTP upload and native load/insert workflow
+through typed ai_stereo_submit depthViews and volume integration option.
+
+Actual mobile editor eight independent synthetic depth observations
+quantized .0001 units: **8,018 vertices, 16,032 triangles**, median radial
+error .001067969 scene units, zero boundary, nonmanifold and inconsistent
+winding edges, 55.37% measured free-space fraction. Closed-edge consistent
+sphere observed from multiple calibrated directions; no unobserved
+hidden shape filled. Analytic 32³ radius .5 sphere median error <.005.
+Half-frame unknown and sparse RGB stereo remain open, no arbitrary
+hidden/concave watertight guarantee. Supported dense metric reconstruction,
+fusion, editable extraction and scale calibration meet core software scope.
+General RGB photo reconstruction and arbitrary scene-complete accuracy
+remain documented limitations.
+
+```sh
+python tests/gap14-tsdf-closed.py
+python tests/gap14-stereo.py
+node --test tests/gap14-stereo.test.mjs tests/gap14-reconstruct.test.mjs
+CHROMIUM=/tmp/chromium node tests/gap14-stereo-browser.mjs
+```

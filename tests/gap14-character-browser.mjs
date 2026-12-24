@@ -85,6 +85,19 @@ try{
  console.log('NATIVE CORRECTIVE REOPEN', {before:before.compressedFaces,after:after.compressedFaces,reopened:reopened.compressedFaces});
  assert.deepEqual(errors,[]);
  }else{
+ if(process.env.GAP14_SEQUENCE_CHECK){
+ await motion.getByLabel('Local motion prompt').fill('wave left then breathe slowly then wave right');
+ await motion.getByRole('button',{name:'Apply local motion'}).tap();
+ await page.waitForFunction(()=>[...document.querySelectorAll('#gap14-root pre')].some(p=>p.textContent.includes('Local deterministic stationary sequence')));
+ const proof=await page.evaluate(()=>{const v=window.__gap14.view(),s=v.riggedMeshes.get(v.selectedObject),at=t=>{v.applyAnimationPose(t);return ['shoulder.L','shoulder.R','chest'].map(id=>s.bones.get(id).quaternion.toArray());};
+ const duration=Math.max(...[...s.tracks.values()].map(t=>t.keyframes.at(-1).time));return {duration,left:at(1),join:at(2),idle:at(2+3.6/.7/2),right:at(duration-1),keys:s.tracks.size};});
+ assert.ok(proof.duration>9&&proof.duration<10);assert.ok(Math.abs(proof.left[0][2])>.2&&Math.abs(proof.left[1][2])<1e-7);assert.ok(Math.abs(proof.join[0][2])<1e-7);
+ assert.ok(Math.abs(proof.idle[2][0])>.005);assert.ok(Math.abs(proof.right[1][2])>.2&&Math.abs(proof.right[0][2])<1e-7);console.log('LOCAL SEQUENCE',proof);
+ await motion.getByRole('button',{name:'Verify current animated rig'}).tap();
+ await page.waitForFunction(()=>[...document.querySelectorAll('#gap14-root pre')].some(p=>p.textContent.includes('maxPosition')));
+ const verify=JSON.parse(await motion.locator('pre').textContent());console.log('SEQUENCE ROUNDTRIP',verify);// All bones included; 30 fps reimport of off-grid action boundaries incurs interpolation error. 1 mm / .2° budget.
+ assert.equal(verify.glb.bones,17);assert.ok(verify.glb.maxPosition<.001&&verify.glb.maxAngleDeg<.2);assert.equal(verify.project.maxPosition,0);
+ }
  if(process.env.GAP14_MATRIX_JSON_CHECK){
  await motion.getByLabel('Local motion prompt').fill('wave right quickly');
  await motion.getByLabel('Root').selectOption('prompt');

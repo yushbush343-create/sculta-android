@@ -117,6 +117,7 @@ export function mount(root,host){
  const size=element('select');for(const n of [128,256,512])size.append(new Option(n+' × '+n,n));size.value='256';size.setAttribute('aria-label','Map resolution');
  const seed=element('input');seed.type='number';seed.value=7;seed.min=0;seed.max=2147483647;seed.setAttribute('aria-label','Material seed');
  const reference=element('input');reference.type='file';reference.accept='image/png,image/jpeg,image/webp';reference.setAttribute('aria-label','Optional material reference image');
+ const relief=element('input');relief.type='range';relief.min=0;relief.max=1;relief.step=.1;relief.value=0;relief.setAttribute('aria-label','Artistic reference relief strength');const reliefLabel=element('label',' Artistic reference luminance relief (not measured depth)');reliefLabel.append(relief);
  const mask=element('input');mask.type='file';mask.accept='image/png,image/jpeg,image/webp';mask.setAttribute('aria-label','Optional UV regeneration mask');
  const safeTile=element('input');safeTile.type='checkbox';safeTile.checked=true;safeTile.setAttribute('aria-label','Preserve tile boundaries');const tileLabel=element('label',' Preserve tile boundaries during regional regeneration');tileLabel.prepend(safeTile);
  const seamButton=element('button','Measure paired UV seams');seamButton.type='button';seamButton.disabled=true;const seamReport=element('pre');
@@ -161,7 +162,7 @@ export function mount(root,host){
     const chosen=slotValue(),selected=textureTarget(host,undefined,chosen),original=selected.mesh.material;
     const ref=reference.files[0]?await decodeTextureImage(reference.files[0]):undefined;
     const surfaceRegion=regional&&prepared?.method?.startsWith('surface-');
-    const request={prompt:prompt.value,size:+size.value,seed:+seed.value};
+    const request={prompt:prompt.value,size:+size.value,seed:+seed.value,referenceRelief:+relief.value};
     let next=surfaceRegion?generateSurfaceTexture(selected.mesh.geometry,request,{reference:ref}):generateTextureSet(request,{reference:ref});
     if(regional){
       if(!prepared||target!==selected.mesh||preparedSlot!==slotValue()||prepared.size!==next.size)fail('Preview a material at matching resolution first.');
@@ -186,7 +187,7 @@ export function mount(root,host){
    const chosen=slotValue(),{mesh}=textureTarget(host,undefined,chosen);if(Array.isArray(mesh.material))fail('Surface-space bake requires a single UV atlas.');
    const stamp=geometryStamp(mesh.geometry),original=mesh.material,ref=reference.files[0]?await decodeTextureImage(reference.files[0]):undefined;
    textureTarget(host,mesh,chosen);if(chosen!==slotValue()||mesh.material!==original||!stampMatches(mesh.geometry,stamp))fail('Mesh or UV geometry changed; preview again.');
-   const next=generateSurfaceTexture(mesh.geometry,{prompt:prompt.value,size:+size.value,seed:+seed.value},{reference:ref});
+   const next=generateSurfaceTexture(mesh.geometry,{prompt:prompt.value,size:+size.value,seed:+seed.value,referenceRelief:+relief.value},{reference:ref});
    preparedSlot=chosen;prepared=next;target=mesh;before=original;installed=null;photoGeometry=stamp;show(next);surfaceReport.textContent=JSON.stringify(next.surfaceMetrics);
   }catch(e){failUI(e);}finally{working=false;surface.disabled=generate.disabled=false;apply.disabled=!prepared;}
  };
@@ -287,5 +288,5 @@ export function mount(root,host){
   }catch(e){failUI(e);}finally{compare.disabled=!prepared?.etcPreview;}
  };
  height.onclick=async()=>{try{await host.exportFile('ai-height.png','image/png',await pngBytes(mapCanvas(prepared.maps.height,prepared.size)));}catch(e){failUI(e);}};
- root.append(desc,prompt,size,seed,element('p','Explicit material slot (for multi-material meshes)'),slot,element('p','Reference (optional)'),reference,element('p','Region mask (optional)'),mask,tileLabel,generate,surface,surfaceReport,bake,photos,remote,cancel,region,seamButton,seamReport,apply,etcLabel,save,compare,compareReport,height,element('p','Saved standalone PBR materials'),libraryRefresh,librarySelect,libraryPrev,libraryNext,libraryLoad,status,preview);
+ root.append(desc,prompt,size,seed,element('p','Explicit material slot (for multi-material meshes)'),slot,element('p','Reference (optional)'),reference,reliefLabel,element('p','Region mask (optional)'),mask,tileLabel,generate,surface,surfaceReport,bake,photos,remote,cancel,region,seamButton,seamReport,apply,etcLabel,save,compare,compareReport,height,element('p','Saved standalone PBR materials'),libraryRefresh,librarySelect,libraryPrev,libraryNext,libraryLoad,status,preview);
 }

@@ -1,7 +1,8 @@
 // Gap 14: explicit-target and bounded editor operations. All model-generated
 // inputs are untrusted data; do not dispatch arbitrary functions or scripts.
 import {atlas as nativeAtlas} from './atlas.mjs';
-import {Vector3} from '../vendor/three/build/three.module.js';
+import {Vector3,Quaternion} from '../vendor/three/build/three.module.js';
+import {solve as solveNativeLimb,solveRigChain as solveNativeChain} from './limb.mjs';
 import {createWeightBrush} from './character.mjs';
 import {fallbackWeightBone} from './weights.mjs';
 import {normalizeTimeline as normalizeVfxTimeline,isAnimatable as isVfxAnimatable,upsertKey as upsertVfxKey} from './vfx-timeline.mjs';
@@ -11,7 +12,8 @@ import {sculptBrushDefinition,SCULPT_BRUSH_LIBRARY} from './sculpt-brush-library
 import {applyReviewedObjectTrack} from './gap19-host.mjs';
 import {createAnimationTrack,upsertKeyframe} from './animation-core.mjs';
 import {updateMaterialSettings} from './material-core.mjs';
-import {buildMeshTopology} from './mesh-edit-core.mjs';
+import {createModifier,updateModifier,moveModifier,removeModifier,evaluateModifierStack} from './modifier-core.mjs';
+import {buildMeshTopology,extrudeSelectedFaces,insetSelectedFaces,bevelSelectedEdges} from './mesh-edit-core.mjs';
 import {layersFor,changeLayers} from './sculpt-layers.mjs';
 import {faces} from './morph.mjs';
 import {regions} from './regions.mjs';
@@ -32,6 +34,7 @@ import {isAssetId,isHash} from './asset-library-contract.mjs';
 import {validateRenderProductionSettings,restoreRenderQueue} from './render-production-ui.mjs';
 import {renderCapabilities,renderProduction} from './render-production-host.mjs';
 import {displayRGBA,validateCompositorGraph} from './render-compositor.mjs';
+import {preflight as nativeExportPreflight} from './preflight.mjs';
 import {parseAssetPackage} from './asset-library-package.mjs';
 import {bytesToBase64,base64ToBytes} from './core.mjs';
 
@@ -435,6 +438,10 @@ async function rigKeyPlan(host,a){const s=rigKeyStage(host,a),token=await tokenO
 function installRigKey(state,id,track){if(track)state.tracks.set(id,structuredClone(track));else state.tracks.delete(id);}
 export function swapReviewedRigHistory(v,entry){
  const {mesh,state,boneId}=entry,bone=state.bones.get(boneId);
+ if(entry.kind==='ai-rig-ik'){
+  require(v.riggedMeshes.get(mesh)===state&&v.modelRoot.getObjectByProperty('uuid',mesh.uuid)===mesh&&!v.animationPlaying&&entry.chain.every((b,i)=>state.bones.get(b.userData.scultaBoneId)===b&&JSON.stringify(b.quaternion.toArray())===JSON.stringify(entry.expected[i])),'AI_STALE','IK history no longer matches the live rig.');
+  const inverse={...entry,prior:entry.expected,expected:entry.prior,hadEdits:v.hasEdits};entry.chain.forEach((b,i)=>b.quaternion.fromArray(entry.prior[i]));v.updateRigPose(mesh,state);return inverse;
+ }
  if(entry.kind==='ai-rig-pose'){
   require(v.riggedMeshes.get(mesh)===state&&v.modelRoot.getObjectByProperty('uuid',mesh.uuid)===mesh&&bone===entry.bone&&!v.animationPlaying&&JSON.stringify(bone.quaternion.toArray())===JSON.stringify(entry.expected),'AI_STALE','Rig pose history no longer matches the target.');
   const inverse={...entry,prior:bone.quaternion.toArray(),expected:entry.prior,hadEdits:v.hasEdits};
@@ -676,8 +683,117 @@ function pgNodeStage(host,a){
 async function pgNodePlan(host,a){const s=pgNodeStage(host,a),token=await tokenOf(s);require(pgNodeStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Procedural node changed during preview.');return {before:s.before,after:s.after,token};}
 async function pgNodeApply(host,a,granted){const s=pgNodeStage(host,a);require(await tokenOf(s)===a.token&&pgNodeStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Procedural graph changed; preview again.');granted();s.api.commitReviewed(s.next);return {id:a.id,params:s.after,undo:'native procedural history'};}
 const pgArgs={id:text(),params:text(8192)};
+function faceEditStage(host,a){
+ const s=componentStage(host,a.id),v=s.v,g=s.g;
+ require(v.selectedObject===s.mesh&&!s.mesh.userData.scultaMask?.some(Boolean),'AI_BLOCKED','Select the exact mesh and clear active masks.');
+ const mode=a.operation==='bevel'?'edge':'face';
+ require(['extrude','inset','bevel'].includes(a.operation)&&v.componentMode===mode&&s.selection[mode]?.length>0&&s.selection[mode].length<=512,'AI_INVALID','Choose 1–512 components of the required type.');
+ require(Number.isFinite(a.distance)&&Math.abs(a.distance)>=1e-6&&Math.abs(a.distance)<=100&&(a.operation==='extrude'||a.distance>0),'AI_INVALID','Invalid bounded face or edge operation distance.');
+ const fn={extrude:extrudeSelectedFaces,inset:insetSelectedFaces,bevel:bevelSelectedEdges}[a.operation];
+ const result=fn(g.attributes.position.array,g.index.array,s.selection[mode],a.distance,g.attributes.uv?.array);
+ require(result.indices.length<=300000&&result.positions.length<=300000&&result.positions.every(Number.isFinite),'AI_BLOCKED','Result exceeds native reviewed geometry budget.');
+ return {...s,result,fingerprint:JSON.stringify([s.fingerprint,a.operation,a.distance])};
+}
+async function faceEditPlan(host,a){const s=faceEditStage(host,a),token=await tokenOf(s);require(faceEditStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Component selection changed during preview.');return {beforeTriangles:s.g.index.count/3,afterTriangles:s.result.indices.length/3,afterVertices:s.result.positions.length/3,token};}
+async function faceEditApply(host,a,granted){const s=faceEditStage(host,a);require(await tokenOf(s)===a.token&&faceEditStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Geometry or component selection changed; preview again.');granted();const result=a.operation==='bevel'?s.v.applyEdgeBevel(a.distance):s.v.applyFaceOperation(a.operation,a.distance);host.checkpoint?.();return {...result,triangles:s.result.indices.length/3,undo:'native component history'};}
+const faceEditArgs={id:text(),operation:{type:'string',enum:['extrude','inset','bevel']},distance:{type:'number',minimum:-100,maximum:100}};
+const staticModifiers=['subdivision','solidify','array','decimate','smooth','bevel','mirror'];
+function modifierStage(host,a){
+ const v=idlePreview(host),mesh=v.modelRoot.getObjectByProperty('uuid',a.id);eligible(v,mesh);ready(v);
+ require(v.selectedObject===mesh&&v.componentMode==='object','AI_BLOCKED','Select exact static mesh in Object mode.');
+ const g=mesh.geometry;
+ require(g.index&&g.index.count<=300000&&g.attributes.position.count<=100000&&!Array.isArray(mesh.material)&&Object.keys(g.attributes).every(k=>['position','normal','uv'].includes(k))&&Object.values(g.attributes).every(x=>!x.isInterleavedBufferAttribute&&!x.normalized)&&!faces.has(mesh)&&!regions.has(g)&&!levelsFor.has(mesh)&&!layersFor.has(mesh)&&!mesh.userData.scultaMask?.some(Boolean),'AI_BLOCKED','Choose bounded static mesh without masks, sculpt layers, shape keys or face sets.');
+ const stack=v.selectedModifierStack();require(stack.length<=16&&stack.every(m=>staticModifiers.includes(m.type)&&!m.live&&!m.target),'AI_BLOCKED','Only bounded static modifier stack; target references and live modifiers excluded.');
+ const base=stack.length?v.baseMeshesByObject.get(mesh.uuid):{positions:g.attributes.position.array,indices:g.index.array,uv:g.attributes.uv?.array};
+ require(base,'AI_STALE','Modifier base missing.');
+ let next,changes;const fields={mirror:['enabled','axis','merge','mergeThreshold'],bevel:['enabled','width','segments','angle'],array:['enabled','count','axis','offset'],subdivision:['enabled','levels'],solidify:['enabled','thickness'],smooth:['enabled','strength','iterations'],decimate:['enabled','ratio']};
+ if(a.action==='add'){require(staticModifiers.includes(a.type)&&stack.length<16&&!a.modifier&&!a.changes&&a.offset===undefined,'AI_INVALID','Choose static modifier type; add uses native defaults.');next=[...stack,createModifier(a.type,'modifier-'+(v.modifierSequence+1))];}
+ else if(a.action==='change'){const m=stack.find(m=>m.id===a.modifier);require(m&&typeof a.changes==='string'&&a.changes.length<=2048&&!a.type&&a.offset===undefined,'AI_INVALID','Choose existing modifier and bounded parameter JSON.');
+  try{changes=JSON.parse(a.changes);}catch{fail('AI_INVALID','Invalid modifier parameters.');}
+  require(changes&&typeof changes==='object'&&!Array.isArray(changes)&&Object.keys(changes).every(k=>fields[m.type].includes(k))&&Object.values(changes).every(x=>typeof x==='boolean'||typeof x==='string'&&['x','y','z'].includes(x)||typeof x==='number'&&Number.isFinite(x)&&Math.abs(x)<=100000),'AI_INVALID','Unsupported modifier parameter.');
+  next=updateModifier(stack,a.modifier,changes);
+ }else if(a.action==='move'){require(stack.some(m=>m.id===a.modifier)&&[-1,1].includes(a.offset)&&!a.type&&!a.changes,'AI_INVALID','Move one existing modifier by one step.');next=moveModifier(stack,a.modifier,a.offset);}
+ else if(a.action==='remove'){require(stack.some(m=>m.id===a.modifier)&&!a.type&&!a.changes&&a.offset===undefined,'AI_INVALID','Choose one existing modifier.');next=removeModifier(stack,a.modifier);}
+ else if(a.action==='bake'){require(stack.length&&!a.modifier&&!a.type&&!a.changes&&a.offset===undefined,'AI_INVALID','Bake current stack only.');next=[];}
+ else fail('AI_INVALID','Unsupported modifier action.');
+ const result=a.action==='bake'?{positions:g.attributes.position.array,indices:g.index.array}:evaluateModifierStack(base,next);
+ const fingerprint=JSON.stringify([v.modelRoot.uuid,mesh.uuid,g.uuid,v.modifierSequence,stack,Array.from(base.positions),Array.from(base.indices),base.uv?Array.from(base.uv):null,Array.from(g.attributes.position.array),Array.from(g.index.array),g.attributes.uv?Array.from(g.attributes.uv.array):null,a.action,a.type,a.modifier,changes,a.offset]);
+ return {v,mesh,g,next,result,changes,fingerprint,before:stack};
+}
+async function modifierPlan(host,a){const s=modifierStage(host,a),token=await tokenOf(s);require(modifierStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Modifier stack changed during preview.');return {before:s.before,after:s.next,beforeTriangles:s.g.index.count/3,afterTriangles:s.result.indices.length/3,token};}
+async function modifierApply(host,a,granted){const s=modifierStage(host,a);require(await tokenOf(s)===a.token&&modifierStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Modifier stack or base changed; preview again.');granted();if(a.action==='add')s.v.addModifier(a.type);else if(a.action==='change')s.v.changeModifier(a.modifier,s.changes);else if(a.action==='move')s.v.reorderModifier(a.modifier,a.offset);else if(a.action==='remove')s.v.deleteModifier(a.modifier);else s.v.applyModifiers();host.checkpoint?.();return {stack:s.v.selectedModifierStack(),triangles:s.result.indices.length/3,undo:'native modifier history'};}
+const modifierArgs={id:text(),action:{type:'string',enum:['add','change','move','remove','bake']},type:{type:'string',enum:staticModifiers},modifier:text(),changes:text(2048),offset:{type:'integer',enum:[-1,1]}};
+function ikStage(host,a){
+ const v=idlePreview(host),mesh=v.modelRoot.getObjectByProperty('uuid',a.id),state=v.riggedMeshes.get(mesh);
+ require(mesh===v.selectedObject&&mesh?.isSkinnedMesh&&state&&v.componentMode==='object'&&!v.importedMixer&&!v.importedClips?.length&&!v.hasWardrobe&&!state.springs&&!state.followers?.length&&!mesh.userData.scultaVolume&&!mesh.userData.scultaVolumes,'AI_BLOCKED','Select native editable rig without imported clips, cloth or dynamic followers.');
+ for(let p=mesh;p;p=p.parent)require(!organization.get(p)?.locked&&p.visible!==false,'AI_BLOCKED','Rig locked or hidden.');
+ require(Number.isSafeInteger(a.segments)&&a.segments>=2&&a.segments<=6,'AI_INVALID','Use a two-to-six segment native chain.');
+ const chain=[];for(let bone=state.bones.get(a.end);bone?.isBone&&chain.length<=a.segments;bone=bone.parent){require(!bone.userData.scultaFollower&&state.bones.get(bone.userData.scultaBoneId)===bone,'AI_BLOCKED','Follower or unknown chain bone.');chain.unshift(bone);}
+ require(chain.length===a.segments+1,'AI_INVALID','Insufficient adjacent rig bones.');
+ const target=[a.x,a.y,a.z],pole=[a.poleX??0,a.poleY??0,a.poleZ??1];
+ require([...target,...pole].every(n=>Number.isFinite(n)&&Math.abs(n)<=1e6),'AI_INVALID','Invalid root-parent local target or pole.');
+ const cone=a.cone??180;require(Number.isFinite(cone)&&cone>=0&&cone<=180&&(chain.length>3||a.cone===undefined),'AI_INVALID','Cone applies only to multi-joint chains.');
+ const copies=chain.map(b=>b.clone(false));for(let i=1;i<copies.length;i++)copies[i-1].add(copies[i]);
+ const cones=copies.slice(0,-1).map(b=>{const rest=state.rig.bones.find(x=>x.id===b.userData.scultaBoneId)?.restTransform.quaternion;return rest?{rest:new Quaternion().fromArray(rest),max:cone}:undefined;});
+ const result=chain.length===3?solveNativeLimb(copies,target,pole):solveNativeChain(copies,target,cones);
+ const prior=chain.map(b=>b.quaternion.toArray()),next=copies.map(b=>b.quaternion.toArray());
+ require(next.every(q=>q.every(Number.isFinite))&&Number.isFinite(result.error),'AI_INVALID','Solver produced invalid pose.');
+ const fingerprint=JSON.stringify([v.modelRoot.uuid,mesh.uuid,state.activeBoneId,v.animationCurrentTime,chain.map(b=>[b.uuid,b.parent?.uuid,b.position.toArray(),b.quaternion.toArray(),b.scale.toArray(),b.userData.limit]),state.rig.bones,target,pole,cone]);
+ return {v,mesh,state,chain,prior,next,result,fingerprint};
+}
+async function ikPlan(host,a){const s=ikStage(host,a),token=await tokenOf(s);require(ikStage(host,a).fingerprint===s.fingerprint,'AI_STALE','IK pose or chain changed during preview.');return {error:s.result.error,target:s.result.target,chain:s.chain.map(b=>b.userData.scultaBoneId),token};}
+async function ikApply(host,a,granted){const s=ikStage(host,a);require(await tokenOf(s)===a.token&&ikStage(host,a).fingerprint===s.fingerprint,'AI_STALE','IK chain pose or limits changed; preview again.');granted();
+ const entry={kind:'ai-rig-ik',mesh:s.mesh,state:s.state,chain:s.chain,prior:s.prior,expected:s.next,hadEdits:s.v.hasEdits};
+ s.chain.forEach((bone,i)=>bone.quaternion.fromArray(s.next[i]));s.v.updateRigPose(s.mesh,s.state);s.v.editHistory.push(entry);s.v.trimEditHistory();s.v.hasEdits=true;publish(s.v);host.checkpoint?.();return {target:s.result.target,error:s.result.error,undo:'native rig history'};
+}
+const ikCoord={type:'number',minimum:-1e6,maximum:1e6},ikArgs={id:text(),end:text(),segments:int(2,6),x:ikCoord,y:ikCoord,z:ikCoord,poleX:ikCoord,poleY:ikCoord,poleZ:ikCoord,cone:{type:'number',minimum:0,maximum:180}};
+function exportPreflight(host,a){
+ const v=idlePreview(host);
+ require(['glb','fbx','binaryfbx','roblox'].includes(a.format)&&(!a.clip||['binaryfbx','roblox'].includes(a.format)),'AI_INVALID','Choose supported preflight format and optional compatible clip.');
+ // Native report computes bounds and render/export tracks but does not
+ // generate external files. Restrict returned metadata to paginated strings.
+ const report=nativeExportPreflight(v,a.format,a.clip??'',false),limit=a.limit??100,offset=a.offset??0;
+ require(Number.isSafeInteger(limit)&&limit>=1&&limit<=100&&Number.isSafeInteger(offset)&&offset>=0,'AI_INVALID','Invalid report page.');
+ const page=rows=>rows.slice(offset,offset+limit).map(s=>String(s).slice(0,1000));
+ return {format:a.format,ok:report.errors.length===0,errorCount:report.errors.length,warningCount:report.warnings.length,rowCount:report.rows.length,errors:page(report.errors),warnings:page(report.warnings),rows:page(report.rows),clips:(report.animations??[]).slice(offset,offset+limit).map(c=>({name:c.name.slice(0,160),duration:c.duration,tracks:c.tracks.length})),studioVerified:false};
+}
+function physicsBodyStage(host,a){
+ // Reuse the exact scope guard for a bounded independent live rigid document.
+ const s=physicsStage(host,{steps:1}),scene=structuredClone(s.scene),body=scene.bodies.find(b=>b.id===a.id);
+ require(body&&a.id&&scene.colliders.every(c=>c.bodyId!==a.id),'AI_BLOCKED','Choose an independent native rigid body without separate collider records.');
+ const keys=Object.keys(a).filter(k=>!['id','token'].includes(k));require(keys.length,'AI_INVALID','Supply native body collision properties.');
+ require(keys.every(k=>['shape','radius','sizeX','sizeY','sizeZ','mass','friction','restitution','group','mask'].includes(k)),'AI_INVALID','Unsupported body property.');
+ if(Object.hasOwn(a,'shape'))require(['box','sphere'].includes(a.shape),'AI_INVALID','Native live solver supports box and sphere.');
+ const shape=a.shape??body.shape??'box';
+ if(shape==='sphere'){
+  require(!['sizeX','sizeY','sizeZ'].some(k=>Object.hasOwn(a,k)),'AI_INVALID','Sphere uses radius, not box sizes.');
+  if(a.radius!==undefined){require(Number.isFinite(a.radius)&&a.radius>=.001&&a.radius<=1000,'AI_INVALID','Radius outside bounded range.');body.radius=a.radius;delete body.size;delete body.halfExtents;}
+  require(Number.isFinite(body.radius)&&body.radius>0,'AI_INVALID','Supply sphere radius.');
+ }else{
+  require(a.radius===undefined,'AI_INVALID','Box uses dimensions, not radius.');
+  const source=body.size??body.halfExtents?.map(x=>2*x)??[1,1,1],size=['sizeX','sizeY','sizeZ'].map((key,i)=>a[key]??source[i]);
+  require(size.every(n=>Number.isFinite(n)&&n>=.001&&n<=2000),'AI_INVALID','Invalid full box dimensions.');body.size=size;delete body.halfExtents;delete body.radius;
+ }
+ body.shape=shape;
+ for(const k of ['mass','friction','restitution','group','mask'])if(a[k]!==undefined)body[k]=a[k];
+ require((body.mass??1)>0&&(body.mass??1)<=1e6&&[body.mass??1,body.friction??.5,body.restitution??0].every(Number.isFinite)&&(body.friction??.5)>=0&&(body.friction??.5)<=10&&(body.restitution??0)>=0&&(body.restitution??0)<=1&&[body.group??1,body.mask??65535].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=0xffffffff),'AI_INVALID','Invalid mass, friction, restitution or collision filter.');
+ const world=createWorldFromPhysicsScene(scene),after=world.snapshot().bodies.find(b=>b.id===a.id);
+ return {...s,scene,after,prior:s.scene.bodies.find(b=>b.id===a.id),fingerprint:JSON.stringify([s.fingerprint,keys.map(k=>[k,a[k]])])};
+}
+async function physicsBodyPlan(host,a){const s=physicsBodyStage(host,a),token=await tokenOf(s);require(physicsBodyStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Physics body changed during preview.');return {before:s.prior,after:s.after,token};}
+async function physicsBodyApply(host,a,granted){const s=physicsBodyStage(host,a);require(await tokenOf(s)===a.token&&physicsBodyStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Physics body changed; preview again.');granted();s.physics.setScene(s.scene,{recordUndo:true,updateInitial:true});host.checkpoint?.();return {body:s.after,undo:'native physics scene undo'};}
+const bodySize={type:'number',minimum:.001,maximum:2000},physicsBodyArgs={id:text(),shape:{type:'string',enum:['box','sphere']},radius:{type:'number',minimum:.001,maximum:1000},sizeX:bodySize,sizeY:bodySize,sizeZ:bodySize,mass:{type:'number',minimum:.000001,maximum:1000000},friction:{type:'number',minimum:0,maximum:10},restitution:unit,group:int(0,4294967295),mask:int(0,4294967295)};
 const tool=(name,description,read,properties,required,run)=>({name,description,read,properties,required,run});
 export const tools=[
+ tool('ai_physics_body_plan','Preview actual native rigid solver body collision shape, dimensions, mass, friction, restitution and collision filter. Independent paused box/sphere body only.',true,physicsBodyArgs,['id'],physicsBodyPlan),
+ tool('ai_physics_body_apply','Apply reviewed exact native box/sphere body collision properties to document and solver, with physics scene undo. No unsupported collider or constraint claims.',false,{...physicsBodyArgs,token:digest},['id','token'],physicsBodyApply),
+ tool('ai_export_preflight','Inspect actual native GLB, ASCII/binary FBX or Roblox scene preflight checks, geometry/material/animation warnings, without exporting or claiming Studio import.',true,{format:{type:'string',enum:['glb','fbx','binaryfbx','roblox']},clip:text(),offset:int(0,1000000),limit:int(1,100)},['format'],exportPreflight),
+ tool('ai_ik_plan','Preview actual native two-to-six segment IK on isolated bone chain using root-parent local target, optional two-bone pole or multijoint cone.',true,ikArgs,['id','end','segments','x','y','z'],ikPlan),
+ tool('ai_ik_apply','Apply reviewed exact native IK pose and joint-limit residual, with native atomic rig history and unchanged active bone.',false,{...ikArgs,token:digest},['id','end','segments','x','y','z','token'],ikApply),
+ tool('ai_modifier_plan','Preview native static modifier stack add/change/reorder/remove/bake on explicit selected mesh, including evaluated triangle count.',true,modifierArgs,['id','action'],modifierPlan),
+ tool('ai_modifier_apply','Apply exact reviewed native static modifier change with existing modifier history. Live target links excluded.',false,{...modifierArgs,token:digest},['id','action','token'],modifierApply),
+ tool('ai_face_edit_plan','Preview native face extrude/inset or edge bevel on explicit selected components with bounded topology result.',true,faceEditArgs,['id','operation','distance'],faceEditPlan),
+ tool('ai_face_edit_apply','Apply exact reviewed face extrusion/inset or edge bevel using native component undo history.',false,{...faceEditArgs,token:digest},['id','operation','distance','token'],faceEditApply),
  tool('ai_procedural_node_plan','Preview typed parameter edits to one exact node of the current complete procedural graph; native graph validation, no geometry mutation.',true,pgArgs,['id','params'],pgNodePlan),
  tool('ai_procedural_node_apply','Apply reviewed exact procedural node parameter changes via native editor undo, retaining all other nodes and connections.',false,{...pgArgs,token:digest},['id','params','token'],pgNodeApply),
  tool('ai_compositor_plan','Validate full typed compositor graph against native node socket types, budgets and cycles without editing the workspace.',true,{graph:text(65536)},['graph'],compositorPlan),

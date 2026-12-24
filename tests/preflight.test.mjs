@@ -76,3 +76,28 @@ test('static FBX preflight explicitly reports camera/light loss and both formats
  const glb=preflight(v,'glb').warnings.join('\n');
  assert.match(glb,/opaque.*not executed|opaque.*not restored/i);
 });
+test('Studio preflight rejects over-limit mesh dimensions and texture sizes, and accepts normalized packed weights',()=>{
+ const v=fixture();
+ v.m.scale.x=1000;
+ v.m.material.map=new T.Texture({width:4096,height:128});
+ const report=preflight(v,'roblox');
+ assert.match(report.errors.join(' '),/2,048 studs/);
+ assert.match(report.errors.join(' '),/2,048.*texture|texture.*2,048/i);
+ v.modelRoot.remove(v.m);
+ const g=new T.PlaneGeometry(),m=new T.SkinnedMesh(g,new T.MeshStandardMaterial()),bone=new T.Bone();
+ g.setAttribute('skinIndex',new T.Uint16BufferAttribute(Array(g.attributes.position.count*4).fill(0),4));
+ g.setAttribute('skinWeight',new T.Uint8BufferAttribute(Array.from({length:g.attributes.position.count*4},(_,i)=>i%4===0?255:0),4,true));
+ m.add(bone);bone.name='Root';m.name='Packed skin';v.modelRoot.add(m);m.bind(new T.Skeleton([bone]));
+ assert.doesNotMatch(preflight(v,'roblox').errors.join(' '),/weights/);
+});
+test('Studio boundary texture and size limits pass while malformed normalized skin is rejected',()=>{
+ const v=fixture();
+ v.m.scale.x=2048*.28;
+ v.m.material.map=new T.Texture({width:2048,height:2048});
+ assert.doesNotMatch(preflight(v,'roblox').errors.join(' '),/2,048/);
+ const g=new T.PlaneGeometry(),m=new T.SkinnedMesh(g,new T.MeshStandardMaterial()),bone=new T.Bone(),n=g.attributes.position.count;
+ g.setAttribute('skinIndex',new T.Uint16BufferAttribute(Array(n*4).fill(0),4));
+ g.setAttribute('skinWeight',new T.Uint8BufferAttribute(Array.from({length:n*4},(_,i)=>i%4===0?128:0),4,true));
+ m.add(bone);bone.name='Root';m.name='Invalid packed skin';v.modelRoot.add(m);m.bind(new T.Skeleton([bone]));
+ assert.match(preflight(v,'roblox').errors.join(' '),/Invalid bone indices or weights/);
+});

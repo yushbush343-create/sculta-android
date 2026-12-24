@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {stereoRequest,stereoGroupRequest} from '../app/src/main/assets/js/ai-reconstruct.mjs';
+import {stereoRequest,stereoGroupRequest,measuredDepthRequest} from '../app/src/main/assets/js/ai-reconstruct.mjs';
 const opts={stereo:{left:'l',right:'r',fx:120,fy:120,cx:48,cy:32,baseline:.1,minDisparity:2,maxDisparity:18},files:{l:'a'.repeat(64),r:'b'.repeat(64)},project:'p',idempotencyKey:'k',consent:true};
 test('calibrated stereo uses explicit metric inputs and exact reference hashes',()=>{
  const req=stereoRequest(opts);assert.equal(req.provider,'local-calibrated-stereo');assert.equal(req.operation,'multiview-to-3d');assert.deepEqual(req.input.stereo,opts.stereo);
@@ -70,4 +70,15 @@ test('metric target can estimate missing intrinsics rather than trusting placeho
  const args={...opts,groups,voxelSize:.01,files:{...opts.files,r2:'c'.repeat(64)}};
  assert.equal(stereoGroupRequest(args).input.groups[1].landmarks.estimateIntrinsics,true);
  assert.throws(()=>stereoGroupRequest({...args,groups:[groups[0],{...groups[1],landmarks:{...landmarks,imagePoints:landmarks.imagePoints.slice(0,8)}}]}),/finite calibrated/i);
+});
+
+test('measured depth views preserve metric scale and enforce unique image attachments',()=>{
+ const volume={min:[-.65,-.65,-.65],max:[.65,.65,.65],resolution:32,truncation:.08,integration:'observed-free-space'};
+ const pose={rotation:[1,0,0,0,1,0,0,0,1],translation:[0,0,0]};
+ const view={depthFile:'l',depthScale:.0001,fx:120,fy:120,cx:48,cy:32,cameraToWorld:pose};
+ const args={...opts,depthViews:[view],volume};
+ assert.equal(measuredDepthRequest(args).input.depthViews[0].depthScale,.0001);
+ assert.deepEqual(measuredDepthRequest(args).input.volume,volume);
+ assert.throws(()=>measuredDepthRequest({...args,depthViews:[view,view]}),/repeated/i);
+ assert.throws(()=>measuredDepthRequest({...args,depthViews:[{...view,depthScale:0}]}),/depthScale/i);
 });

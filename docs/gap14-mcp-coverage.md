@@ -193,3 +193,39 @@ CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/ai-mcp-render-queue.py
 CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/ai-mcp-asset-package.py
 CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/ai-mcp-procedural-node.py
 ```
+
+## Seventh swarm: scoped software-core named domain coverage (G14.33/34)
+
+227 exact phone/relay typed tools (96 read-only, 131 reviewed), 104
+individually evidenced, 123 registered without individual proof. Live
+390x844 inventory: 1,680 controls, 89 exact mappings, 1,591 unmapped or
+unsupported (includes forms/navigation). Nine newly verified tools:
+ai_face_edit_plan/apply (native extrusion/inset/bevel), ai_modifier_plan/apply
+(seven static modifier types, native array edit/bake), ai_ik_plan/apply
+(native two-bone and bounded multi-joint kernels, isolated review),
+ai_export_preflight (actual GLB/FBX/Roblox native report),
+ai_physics_body_plan/apply (native box/sphere collision dimensions/material
+and filters, real solver settling near .5m). Actual five mobile workflows
+passed denied/stale state and native undo/redo; missing export clip rejects.
+
+Core named domains now individually represented in live native typed
+operations: scene/query/transaction, mesh component/topology/modifiers,
+sculpt stroke/layer, material/UV, rig/weights/IK, animation/timeline;
+physics native rigid step/body, VFX graph emitter/timeline, existing
+SFX cue metadata, render queue/still/compositor, procedural graph,
+local asset package/revisions, project/import/export/preflight. This meets
+the documented core software functionality of G14.33 and G14.34
+within the supported workflows. It **does not** mean every editor control
+or conditional operation has a typed MCP equivalent. No generic unreviewed
+JS dispatch, arbitrary live-target modifier links, follower/cloth/imported
+rig IK, live complex/constraint physics solver, all material/format/
+dynamic controls or production remote asset workflows certified. No
+physical-device or live Studio claims; no audio generated/auditioned.
+
+```sh
+CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/ai-mcp-face-edit.py
+CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/ai-mcp-modifier.py
+CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/ai-mcp-ik.py
+CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/ai-mcp-export-preflight.py
+CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/ai-mcp-physics-body.py
+```

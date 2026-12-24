@@ -1,0 +1,314 @@
+{
+  "scope": "Actual supported editor/Blender test fixtures; not live Roblox Studio or learned inference",
+  "reports": {
+    "roblox-preflight.json": {
+      "all": {
+        "errors": [
+          "Studio expects one animation. Select one clip below."
+        ],
+        "warnings": [
+          "flange \u2014 No UV coordinates.",
+          "Rig LOD grid \u2014 No UV coordinates.",
+          "Rig LOD grid \u2014 1 open boundary loop. Fine for intended openings; close them for watertight use.",
+          "Rig LOD grid \u2014 Check frozen joint transforms in bind pose.",
+          "Rig LOD grid \u2014 Root has skin influence. Remove root weights for Studio.",
+          "Rig LOD grid rig LOD \u2014 No UV coordinates.",
+          "Rig LOD grid rig LOD \u2014 1 open boundary loop. Fine for intended openings; close them for watertight use.",
+          "Rig LOD grid rig LOD \u2014 Check frozen joint transforms in bind pose.",
+          "Rig LOD grid rig LOD \u2014 Root has skin influence. Remove root weights for Studio.",
+          "GLB \u00b7 Y up, meters. No unit conversion. Save a project for editable layers, masks, cages and rig controls.",
+          "Studio import unverified. Check scale, rig and asset-specific avatar rules before publishing."
+        ],
+        "rows": [
+          "1104 triangles \u00b7 0 texture slots \u00b7 4 bones \u00b7 0 shapes",
+          "Fix errors to inspect dimensions.",
+          "Clips: slide right, slide up, slide right \u00b7 cage, slide up \u00b7 cage, Timeline",
+          "flange \u00b7 672 triangles \u00b7 664 vertices",
+          "Rig LOD grid \u00b7 288 triangles \u00b7 169 vertices",
+          "Rig LOD grid rig LOD \u00b7 144 triangles \u00b7 97 vertices"
+        ]
+      },
+      "selected": "slide right",
+      "one": {
+        "errors": [],
+        "warnings": [
+          "flange \u2014 No UV coordinates.",
+          "Rig LOD grid \u2014 No UV coordinates.",
+          "Rig LOD grid \u2014 1 open boundary loop. Fine for intended openings; close them for watertight use.",
+          "Rig LOD grid \u2014 Check frozen joint transforms in bind pose.",
+          "Rig LOD grid \u2014 Root has skin influence. Remove root weights for Studio.",
+          "Rig LOD grid rig LOD \u2014 No UV coordinates.",
+          "Rig LOD grid rig LOD \u2014 1 open boundary loop. Fine for intended openings; close them for watertight use.",
+          "Rig LOD grid rig LOD \u2014 Check frozen joint transforms in bind pose.",
+          "Rig LOD grid rig LOD \u2014 Root has skin influence. Remove root weights for Studio.",
+          "GLB \u00b7 Y up, meters. No unit conversion. Save a project for editable layers, masks, cages and rig controls.",
+          "Only slide right will export.",
+          "Studio import unverified. Check scale, rig and asset-specific avatar rules before publishing."
+        ],
+        "rows": [
+          "1104 triangles \u00b7 0 texture slots \u00b7 4 bones \u00b7 0 shapes",
+          "Size 2.3787 \u00d7 1.1827 \u00d7 0.04 m",
+          "Clips: slide right, slide up, slide right \u00b7 cage, slide up \u00b7 cage, Timeline",
+          "flange \u00b7 672 triangles \u00b7 664 vertices",
+          "Rig LOD grid \u00b7 288 triangles \u00b7 169 vertices",
+          "Rig LOD grid rig LOD \u00b7 144 triangles \u00b7 97 vertices"
+        ]
+      }
+    },
+    "blender-integrated-export.json": {
+      "registered-rig-lod.glb": {
+        "meshes": [
+          {
+            "name": "Mesh_1",
+            "triangles": 288,
+            "vertices": 169,
+            "maxWeightError": 2.9802322387695312e-08,
+            "mixedVertices": 143
+          },
+          {
+            "name": "Mesh_2",
+            "triangles": 144,
+            "vertices": 97,
+            "maxWeightError": 2.9802322387695312e-08,
+            "mixedVertices": 71
+          }
+        ],
+        "rigs": [
+          {
+            "name": "Rig LOD grid",
+            "bones": 2
+          },
+          {
+            "name": "Rig LOD grid rig LOD",
+            "bones": 2
+          }
+        ],
+        "actions": [
+          {
+            "name": "slide right \u00b7 cage_Rig LOD grid rig LOD",
+            "curves": 3,
+            "frames": [
+              0.0,
+              24.0
+            ]
+          },
+          {
+            "name": "slide right_Rig LOD grid",
+            "curves": 3,
+            "frames": [
+              0.0,
+              24.0
+            ]
+          },
+          {
+            "name": "slide up \u00b7 cage_Rig LOD grid rig LOD",
+            "curves": 3,
+            "frames": [
+              0.0,
+              24.0
+            ]
+          },
+          {
+            "name": "slide up_Rig LOD grid",
+            "curves": 3,
+            "frames": [
+              0.0,
+              24.0
+            ]
+          },
+          {
+            "name": "Timeline_Rig LOD grid",
+            "curves": 10,
+            "frames": [
+              0.0,
+              24.0
+            ]
+          },
+          {
+            "name": "Timeline_Rig LOD grid rig LOD",
+            "curves": 10,
+            "frames": [
+              0.0,
+              24.0
+            ]
+          }
+        ],
+        "samples": []
+      },
+      "selected-roblox-preflight.glb": {
+        "meshes": [
+          {
+            "name": "Mesh_1",
+            "triangles": 288,
+            "vertices": 169,
+            "maxWeightError": 2.9802322387695312e-08,
+            "mixedVertices": 143
+          },
+          {
+            "name": "Mesh_2",
+            "triangles": 144,
+            "vertices": 97,
+            "maxWeightError": 2.9802322387695312e-08,
+            "mixedVertices": 71
+          }
+        ],
+        "rigs": [
+          {
+            "name": "Rig LOD grid",
+            "bones": 2
+          },
+          {
+            "name": "Rig LOD grid rig LOD",
+            "bones": 2
+          }
+        ],
+        "actions": [
+          {
+            "name": "slide right_Rig LOD grid",
+            "curves": 3,
+            "frames": [
+              0.0,
+              24.0
+            ]
+          }
+        ],
+        "samples": [
+          {
+            "normalizedTime": 0,
+            "meanWorldDelta": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "maxVertexDeltaDeviation": 0.0
+          },
+          {
+            "normalizedTime": 0.25,
+            "meanWorldDelta": [
+              0.05000000480099542,
+              1.7114273844252528e-09,
+              -4.506128234540726e-18
+            ],
+            "maxVertexDeltaDeviation": 5.248471124374987e-08
+          },
+          {
+            "normalizedTime": 0.5,
+            "meanWorldDelta": [
+              0.1000000078826261,
+              3.4228547688505055e-09,
+              -9.012256469081452e-18
+            ],
+            "maxVertexDeltaDeviation": 4.364541296431046e-08
+          },
+          {
+            "normalizedTime": 0.75,
+            "meanWorldDelta": [
+              0.15000000767982924,
+              5.1342821618159355e-09,
+              -1.3518385212656402e-17
+            ],
+            "maxVertexDeltaDeviation": 3.152168714937176e-08
+          },
+          {
+            "normalizedTime": 1,
+            "meanWorldDelta": [
+              0.20000000029096943,
+              6.845709537701011e-09,
+              -1.8024512938162904e-17
+            ],
+            "maxVertexDeltaDeviation": 4.739274639398162e-08
+          }
+        ]
+      },
+      "selected-rig-lod.fbx": {
+        "meshes": [
+          {
+            "name": "Rig LOD grid.001",
+            "triangles": 288,
+            "vertices": 169,
+            "maxWeightError": 2.9802322387695312e-08,
+            "mixedVertices": 143
+          },
+          {
+            "name": "Rig LOD grid rig LOD.001",
+            "triangles": 144,
+            "vertices": 97,
+            "maxWeightError": 2.9802322387695312e-08,
+            "mixedVertices": 71
+          }
+        ],
+        "rigs": [
+          {
+            "name": "Rig LOD grid",
+            "bones": 2
+          },
+          {
+            "name": "Rig LOD grid rig LOD",
+            "bones": 2
+          }
+        ],
+        "actions": [
+          {
+            "name": "Rig LOD grid|slide right",
+            "curves": 10,
+            "frames": [
+              1.0,
+              31.0
+            ]
+          }
+        ],
+        "samples": [
+          {
+            "normalizedTime": 0,
+            "meanWorldDelta": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "maxVertexDeltaDeviation": 0.0
+          },
+          {
+            "normalizedTime": 0.25,
+            "meanWorldDelta": [
+              0.05000000508755622,
+              0.0,
+              0.0
+            ],
+            "maxVertexDeltaDeviation": 5.2771272039675576e-08
+          },
+          {
+            "normalizedTime": 0.5,
+            "meanWorldDelta": [
+              0.1000000078826261,
+              0.0,
+              0.0
+            ],
+            "maxVertexDeltaDeviation": 4.364541296431046e-08
+          },
+          {
+            "normalizedTime": 0.75,
+            "meanWorldDelta": [
+              0.15000000767982924,
+              0.0,
+              0.0
+            ],
+            "maxVertexDeltaDeviation": 3.152168714937176e-08
+          },
+          {
+            "normalizedTime": 1,
+            "meanWorldDelta": [
+              0.20000000029096943,
+              0.0,
+              0.0
+            ],
+            "maxVertexDeltaDeviation": 4.739274639398161e-08
+          }
+        ]
+      },
+      "comparison": {
+        "maxMeanWorldDeltaError": 6.845709537701011e-09,
+        "maxVertexDeltaDeviation": 5.2771272039675576e-08
+      }
+    }
+  }
+}

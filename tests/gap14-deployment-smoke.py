@@ -19,6 +19,14 @@ class Tests(unittest.TestCase):
                 self.assertNotIn(token,json.dumps(report))
                 self.assertFalse(report['inferenceVerified'])
             finally:w.close()
+    def test_missing_learned_registry_does_not_vacuously_pass(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            token=secrets.token_hex(32);w=Worker(tmp,token,providers=[])
+            try:
+                report=deployment_audit.inspect_worker(w,token)
+                self.assertFalse(report['learnedFailsClosed'])
+                self.assertFalse(report['learnedRegistryComplete'])
+            finally:w.close()
     def test_insecure_direct_deployment_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
             token=secrets.token_hex(32);w=Worker(tmp,token)

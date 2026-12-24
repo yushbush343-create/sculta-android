@@ -15,14 +15,15 @@ const patterns={
 };
 export const AI_MATERIAL_KINDS=Object.keys(patterns);
 export function normalizeTextureRequest(value={}){
- const {prompt,seed=0,size=256,scale=8,colorHex}=value;
+ const {prompt,seed=0,size=256,scale=8,colorHex,referenceRelief=0}=value;
  if(typeof prompt!=='string'||!prompt.trim()||prompt.length>1000)throw Error('Enter a material prompt up to 1000 characters.');
  if(!Number.isInteger(seed)||seed<0||seed>2147483647||![128,256,512].includes(size)||!Number.isInteger(scale)||scale<2||scale>32)throw Error('Use a valid seed, resolution (128, 256, 512), and scale 2–32.');
  const text=prompt.toLowerCase(),kind=Object.keys(patterns).find(k=>patterns[k].match.test(text));
  if(!kind)throw Error('Unsupported material. Specify '+AI_MATERIAL_KINDS.join(', ')+'.');
+ if(!Number.isFinite(referenceRelief)||referenceRelief<0||referenceRelief>1)throw Error('Reference relief strength must be 0–1.');
  if(colorHex!==undefined&&!/^#[0-9a-f]{6}$/i.test(colorHex))throw Error('Use a six-digit hexadecimal color.');
  const tint=colorHex??(/\bcopper\b/.test(text)?'#ba7452':/\b(brass|bronze)\b/.test(text)?'#c69b59':/\bwalnut\b/.test(text)?'#6b4528':undefined);
- return {prompt:prompt.trim(),kind,seed,size,scale,...(tint?{colorHex:tint}:{}),weathered:/\b(weathered|rusty|corroded|aged|worn)\b/.test(text),dark:/\bdark\b/.test(text),polished:/\b(polished|glossy|smooth)\b/.test(text)};
+ return {prompt:prompt.trim(),kind,seed,size,scale,...(referenceRelief?{referenceRelief}:{}),...(tint?{colorHex:tint}:{}),weathered:/\b(weathered|rusty|corroded|aged|worn)\b/.test(text),dark:/\bdark\b/.test(text),polished:/\b(polished|glossy|smooth)\b/.test(text)};
 }
 function hash(x,y,s){
  let h=(Math.imul(x,1597334677)^Math.imul(y,3812015801)^s)|0;
@@ -54,7 +55,7 @@ function field(u,v,s){
  return {t,relief:clamp(relief),mortar,oxidation};
 }
 function checkReference(ref){
- if(!ref||!Number.isInteger(ref.width)||!Number.isInteger(ref.height)||ref.width<1||ref.height<1||ref.width*ref.height>1024*1024||!ArrayBuffer.isView(ref.data)||ref.data.length!==ref.width*ref.height*4)throw Error('Invalid reference image.');
+ if(!ref||!Number.isInteger(ref.width)||!Number.isInteger(ref.height)||ref.width<1||ref.height<1||ref.width*ref.height>1024*1024||!(ref.data instanceof Uint8Array||ref.data instanceof Uint8ClampedArray)||ref.data.length!==ref.width*ref.height*4)throw Error('Invalid reference image.');
 }
 function tileReference(ref,u,v){
  // Mirrored periodic reference sampling: both opposing boundaries have the
@@ -62,18 +63,26 @@ function tileReference(ref,u,v){
  const x=(u<.5?u*2:2-u*2)*(ref.width-1),y=(v<.5?v*2:2-v*2)*(ref.height-1),
  ix=Math.floor(x),iy=Math.floor(y),sx=x-ix,sy=y-iy;
  const p=(a,b,k)=>ref.data[(b*ref.width+a)*4+k],rx=Math.min(ix+1,ref.width-1),ry=Math.min(iy+1,ref.height-1);
- return [0,1,2,3].map(k=>mix(mix(p(ix,iy,k),p(rx,iy,k),sx),mix(p(ix,ry,k),p(rx,ry,k),sx),sy));
+ // Interpolate premultiplied RGB, then unpremultiply. Fully transparent
+ // source pixels must not bleed arbitrary hidden RGB into visible material.
+ const taps=[[ix,iy,(1-sx)*(1-sy)],[rx,iy,sx*(1-sy)],[ix,ry,(1-sx)*sy],[rx,ry,sx*sy]],alpha=taps.reduce((sum,[a,b,w])=>sum+w*p(a,b,3),0);
+ return [0,1,2].map(k=>alpha?taps.reduce((sum,[a,b,w])=>sum+w*p(a,b,k)*p(a,b,3),0)/alpha:0).concat(alpha);
 }
 function pixel(data,i,r,g=r,b=r){data[i]=r;data[i+1]=g;data[i+2]=b;data[i+3]=255;}
 export function generateTextureSet(input,{reference}={}){
  const s=normalizeTextureRequest(input),p=patterns[s.kind],size=s.size,period=size-1;
- if(reference)checkReference(reference);
+ if(reference)checkReference(reference);if(s.referenceRelief&&!reference)throw Error('Reference relief needs an image.');
  const maps=Object.fromEntries(['map','roughnessMap','metalnessMap','normalMap','aoMap','height'].map(k=>[k,new Uint8ClampedArray(size*size*4)]));
  const heights=new Float32Array(size*size),lo=color(p.lo),hi=color(p.hi),tint=s.colorHex?color(s.colorHex):null;
  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
    const ux=wrap(x,period)/period,uy=wrap(y,period)/period, i=(y*size+x)*4;
-   const {t,relief,mortar,oxidation}=field(ux,uy,s);heights[i/4]=relief*p.height;
+   const {t,relief,mortar,oxidation}=field(ux,uy,s);
    const ref=reference?tileReference(reference,ux,uy):null;
+   // Explicitly opt-in artistic luminance-to-relief, not inferred physical
+   // depth. Dark/light source shading is ambiguous; default is unchanged.
+   const refStrength=(s.referenceRelief??0)*(ref?.[3]??0)/255,
+     luminance=ref?(.2126*ref[0]+.7152*ref[1]+.0722*ref[2])/255:0,
+     h=mix(relief,luminance,refStrength*.8);heights[i/4]=h*p.height;
    const rgb=lo.map((c,j)=>{
     let v=mix(c,hi[j],t);
     if(tint)v=tint[j]*(.65+.7*t);
@@ -84,10 +93,10 @@ export function generateTextureSet(input,{reference}={}){
     return clamp(v,0,255);
    });
    pixel(maps.map,i,...rgb);
-   pixel(maps.roughnessMap,i,255*clamp((s.polished?.19:p.rough)+(.5-t)*.2+oxidation*.4+mortar*.1,.04,.98));
+   pixel(maps.roughnessMap,i,255*clamp((s.polished?.19:p.rough)+(.5-t)*.2+oxidation*.4+mortar*.1+refStrength*(.5-luminance)*.12,.04,.98));
    pixel(maps.metalnessMap,i,255*p.metal*(1-oxidation));
-   pixel(maps.aoMap,i,255*clamp(.76+relief*.24-mortar*.16));
-   pixel(maps.height,i,255*relief*p.height);
+   pixel(maps.aoMap,i,255*clamp(.76+h*.24-mortar*.16));
+   pixel(maps.height,i,255*h*p.height);
  }
  // Periodic differences yield coherent normalized tangent-space normals.
  const h=(x,y)=>heights[wrap(y,period)*size+wrap(x,period)];
@@ -96,7 +105,7 @@ export function generateTextureSet(input,{reference}={}){
   const length=Math.hypot(dx,dy,1);
   pixel(maps.normalMap,(y*size+x)*4,127.5*(1-dx/length),127.5*(1-dy/length),127.5*(1+1/length));
  }
- return {request:s,size,maps,method:reference?'procedural-reference':'procedural',warnings:reference?['Mirrored UV reference tile; physical maps are estimates, not recovered measurements.']:['Procedural PBR estimate, no neural inference.']};
+ return {request:s,size,maps,method:reference?'procedural-reference':'procedural',warnings:reference?['Mirrored UV reference tile; physical maps are estimates, not recovered measurements.',...(s.referenceRelief?['Opt-in reference luminance drives artistic relief, AO and roughness; image shading is not measured geometry.']:[])]:['Procedural PBR estimate, no neural inference.']};
 }
 export function blendTextureRegion(base,next,mask){
  if(base.size!==next.size||!ArrayBuffer.isView(mask)||mask.length!==base.size**2)throw Error('Mask must match material resolution.');

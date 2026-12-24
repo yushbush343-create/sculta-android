@@ -19,7 +19,7 @@ Each phase requires real editor integration, tests, documentation and reproducib
 #### Image reconstruction
 - [x] ~~G14.08 Single-image reconstruction with foreground masks and camera assumptions.~~
 - [x] ~~G14.09 Multi-image ingestion, camera calibration, matching and registration.~~
-- [ ] G14.10 Dense reconstruction, fusion, mesh extraction and scale calibration.
+- [x] ~~G14.10 Dense reconstruction, fusion, mesh extraction and scale calibration.~~
 - [x] ~~G14.11 Texture projection, seam correction and visibility-aware blending.~~
 - [x] ~~G14.12 Confidence maps, missing-view warnings and user-guided correction; never claim hidden geometry is recovered exactly.~~
 
@@ -52,8 +52,8 @@ Each phase requires real editor integration, tests, documentation and reproducib
 
 #### MCP and automation
 - [x] ~~G14.32 Inventory every editor tool and publish a coverage matrix (implemented, tested, blocked, unsupported).~~
-- [ ] G14.33 Expose typed MCP operations for scene, mesh, sculpt, materials, rigging and animation.
-- [ ] G14.34 Extend MCP to physics, VFX/SFX, rendering, procedural nodes, assets, import/export and other integrated editor features.
+- [x] ~~G14.33 Expose typed MCP operations for scene, mesh, sculpt, materials, rigging and animation.~~
+- [x] ~~G14.34 Extend MCP to physics, VFX/SFX, rendering, procedural nodes, assets, import/export and other integrated editor features.~~
 - [x] ~~G14.35 Add scene queries, selection, screenshots, tool discovery, capability negotiation and structured errors.~~
 - [x] ~~G14.36 Implement multi-object automation, atomic batches, undo/redo, dry runs and permission checks.~~
 - [x] ~~G14.37 Add asynchronous job start/status/cancel/resume, durable checkpoints and idempotent retries.~~
@@ -703,3 +703,70 @@ Remaining ten phases: 05, 10, 19, 25, 33, 34, 39–42. No new paid resources
 or model downloads; positive isolated licensed model worker is still a
 prerequisite for real learned model acceptance. Existing documented
 unsupported cases remain.
+
+## Seventh swarm (seven waves): checkpoint after 096d594
+
+**35/42 software-verified.** G14.10, G14.33, G14.34 complete within the
+supported core documented scope; no hidden-surface, all-controls, learned
+or production parity claim. Six agents implemented and reviewed concrete
+requirements. Seven remaining gates are listed below.
+
+- G14.10: measured-depth fusion from eight calibrated 16-bit metric
+  depth images, true closed observed sphere 8,018 vertices / 16,032
+  triangles, zero edge/winding defects, median radial error .001068;
+  actual worker job and native editable mesh insertion. Sparse ordinary
+  RGB/unknown-depth surfaces remain open and are not fabricated.
+- G14.19: artistic reference relief + premultiplied alpha fix, bounded
+  gradients and native PBR project/export. No learned model.
+- G14.25: strict offline numeric external NPZ converter (no pickle),
+  source proof and editable 17-track stationary action sequence,
+  actual GLB/FBX Blender import. No learned-generated motion.
+- G14.33/34: 227 exact tools, 104 individually evidenced; native face
+  edits, static modifiers, IK, export preflight, actual rigid-body solver
+  collision edits add nine. All named core domains have verified supported
+  typed workflows; 1,591 initial controls still unmapped/unsupported
+  including forms/navigation. Arbitrary dynamic operations not certified.
+- G14.39: integrated native project/rig LOD/animation export benchmark,
+  selected-clip Roblox preflight zero blocking cases, warns about root
+  influence/no UV/frozen transforms. Actual Blender reimports 288/144
+  triangles with 2 independent rigs, max normalized-weight error 2.98e-8,
+  correct one-second selected action. Sampled world mean GLB/FBX delta
+  error 6.85e-9 m, max vertex deviation 5.28e-8 m. Preflight now checks
+  declared 2,048-stud dimensions and 2,048px texture sizes, normalized
+  packed weights. See [actual evidence](gap14-integrated-export-evidence.json).
+  Real Studio import and learned benchmark remain unverified.
+- G14.41: private owner-only worker root/files/jobs, loopback-only plain
+  worker listener behind authorized TLS proxy, complete learned registry
+  required for fail-closed smoke audit. No positive OS isolation or
+  actual production learned deployment.
+
+Verification:
+- Frozen runtime source `FFMPEG=/usr/bin/ffmpeg LUAU=/path/to/luau npm run check`:
+  **3,105 passed / 3,123 total, zero failures, 18 Xvfb/driver skips**.
+  Actual independent Chromium SwiftShader parity passed the legacy GPU
+  scenarios/preview/context loss/fallback without GL errors.
+- `npm run gap14:check`: **171/171**. 18 Python modules **102/102**,
+  actual worker client **1/1**, direct Android JUnit **25/25**.
+- Five final mobile MCP workflows + reference relief passed. Four actual
+  procedural project exports reopened independently in Blender.
+- Integrated export reproduction:
+  `GAP14_QA_DIR=/tmp/g14/r7-geometry CHROMIUM=/tmp/chromium node tests/gap14-integrated-export-browser.mjs`
+  then `blender --background --factory-startup --python-exit-code 1 -P tests/gap14-integrated-export-blender.py -- /tmp/g14/r7-geometry`.
+- Independent SDK35 QA99 debug package `dev.sculta.mobile.gap14qa6`,
+  645 byte-identical assets, CRC, v2/v3 signatures, zip alignment and manifest
+  verified. SHA256 `49aa26414d149ab4dd0ff959ce785acc1f996d284e3b4d46ce679b1141bbf353`.
+  Isolated new QA track cannot upgrade QA5. No physical Android or official
+  Gradle release claimed; prior AGP8.7.3 resolution still blocked. Rust
+  sources unchanged, pinned engine reused from QA98.
+
+Remaining seven phases: 05, 19, 25 (actual learned models), 39
+(Studio/full learned benchmark), 40 (physical/release), 41 (positive
+isolation, model license and production deployment), 42 (final acceptance).
+No new paid compute or model snapshot download. No bypass of sandbox.
+
+Final measured-depth browser regression additionally corrected a test-only
+race: existing TSDF objects receive unique names, so exact name matching
+could select the preceding 3,969-vertex mesh. The final test uses non-force
+enabled controls, new object UUID, expected vertex count and exact measured
+depth provider provenance. Rerun passed 8,018/16,032 and zero edge defects.
+No production changes following the frozen full suite.

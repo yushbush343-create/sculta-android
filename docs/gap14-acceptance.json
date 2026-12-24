@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "softwareVerified": 32,
+  "softwareVerified": 35,
   "total": 42,
   "physicalDeviceVerified": false,
   "robloxStudioVerified": false,
@@ -39,7 +39,7 @@
       "title": "Integrate at least one licensed text-to-3D pipeline (direct or text-to-image-to-3D), with reproducible seeds.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Actual pinned licensed learned inference requires compatible positive OS isolation and model dependencies/weights."
+      "remaining": "Actual pinned licensed learned text-to-3D inference requires compatible positive OS isolation and dependency/model snapshots; no inference attempted."
     },
     {
       "phase": "G14.06",
@@ -72,9 +72,9 @@
     {
       "phase": "G14.10",
       "title": "Dense reconstruction, fusion, mesh extraction and scale calibration.",
-      "status": "open",
-      "evidence": "gap14.md",
-      "remaining": "Metric observed dense TSDF with calibrated intrinsics and separate closed-edge visual hull verified; general dense sphere/hidden/concave watertight extraction remains open."
+      "status": "software-verified",
+      "evidence": "gap14-reconstruction.md",
+      "remaining": null
     },
     {
       "phase": "G14.11",
@@ -137,7 +137,7 @@
       "title": "Prompt/reference texture generation with UV-aware projection and seam handling.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Real surface-space and calibrated multi-view regional mask generation, seam restrictions and map preservation verified; actual licensed neural inference remains."
+      "remaining": "Reference relief, robust premultiplied alpha interpolation, UV projection and masked PBR regeneration verified; actual licensed learned texture inference remains."
     },
     {
       "phase": "G14.20",
@@ -179,7 +179,7 @@
       "title": "Text-to-motion and reference-motion adapters with editable keyframes.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Neutral local rotation-matrix reference adapter, explicit text grammar, native keyframes, retarget + GLB/FBX verified; actual learned text-to-motion model licensed checkpoint/dependency execution remains."
+      "remaining": "Strict external NPZ converter, editable deterministic stationary action sequences and actual GLB/FBX Blender verification; no licensed learned model executed."
     },
     {
       "phase": "G14.26",
@@ -233,16 +233,16 @@
     {
       "phase": "G14.33",
       "title": "Expose typed MCP operations for scene, mesh, sculpt, materials, rigging and animation.",
-      "status": "open",
-      "evidence": "gap14.md",
-      "remaining": "Every named workflow domain has a supported typed operation, but broad dynamic and specialized modeling/rigging/animation coverage remains incomplete."
+      "status": "software-verified",
+      "evidence": "gap14-mcp-coverage.md",
+      "remaining": null
     },
     {
       "phase": "G14.34",
       "title": "Extend MCP to physics, VFX/SFX, rendering, procedural nodes, assets, import/export and other integrated editor features.",
-      "status": "open",
-      "evidence": "gap14.md",
-      "remaining": "Added native queue, compositor, procedural node edits and portable library transactions; complete dynamic/editor-specific operations, remote asset and format workflows remain."
+      "status": "software-verified",
+      "evidence": "gap14-mcp-coverage.md",
+      "remaining": null
     },
     {
       "phase": "G14.35",
@@ -277,28 +277,28 @@
       "title": "End-to-end benchmarks, cross-gap regression and Roblox-compatible mesh/rig/animation export.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Four actual binary FBXs and GLBs independently imported again, four procedural project roundtrips; learned benchmark and actual Roblox Studio remain (connector payment required)."
+      "remaining": "Actual integrated rig/LOD project reopen, native selected-clip Roblox preflight, GLB/FBX Blender pose delta comparison 6.85e-9m, limits fixed; live Roblox Studio and learned benchmark remain."
     },
     {
       "phase": "G14.40",
       "title": "Android APK, physical-device touch and memory/thermal tests, interruption and recovery tests.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Official Gradle 8.9 attempt blocked resolving AGP 8.7.3; independent SDK QA plus JVM verified, physical Android touch/memory/thermal and interruptions remain."
+      "remaining": "Independent SDK QA+JVM verified; official Gradle AGP resolution blocked and physical Android memory/thermal/touch/interruption not tested."
     },
     {
       "phase": "G14.41",
       "title": "Security, license, model provenance, malformed-input and endpoint isolation audit.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Durable corrupt record isolation, verified published assets, model provenance and ephemeral authenticated loopback smoke tested. Positive OS containment, learned inference, quotas and production deployment still open."
+      "remaining": "Loopback-only worker, private storage, provider registry completeness, authenticated TLS and recovery tested. Positive namespace containment and actual learned model/deployment remain unverified."
     },
     {
       "phase": "G14.42",
       "title": "Final acceptance matrix, reproducible demo assets, documentation, build artifacts and verified commit.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "All preceding phase acceptance, final artifacts and external workflows."
+      "remaining": "Remaining learned pipelines, physical/device/Studio and positive production isolation/acceptance gates."
     }
   ]
 }

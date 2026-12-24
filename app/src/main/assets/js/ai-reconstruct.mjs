@@ -58,8 +58,9 @@ export function stereoGroupRequest({groups,voxelSize,volume,seed=0,files,project
     const spans=volume.max.map((x,i)=>x-volume.min[i]);check(spans.every(x=>x>=1e-5&&x<=1e4),'Invalid volume bounds.');
     check(Number.isInteger(volume.resolution)&&volume.resolution>=8&&volume.resolution<=48,'Volume resolution must be 8–48.');
     check(Number.isFinite(volume.truncation)&&volume.truncation>=Math.max(...spans)/(volume.resolution-1)&&volume.truncation<=Math.max(...spans),'Invalid volume truncation.');
+    check(volume.integration===undefined||['narrow-band','observed-free-space'].includes(volume.integration),'Invalid volume integration mode.');
   }else check(Number.isFinite(voxelSize)&&voxelSize>=1e-6&&voxelSize<=1000,'Invalid fusion voxel size.');
-  check(Array.isArray(groups)&&groups.length>=2&&groups.length<=4,'Use 2–4 calibrated stereo groups.');
+  check(Array.isArray(groups)&&groups.length>=2&&groups.length<=(volume!==undefined?8:4),'Use 2–4 calibrated stereo groups (up to 8 for observed volume).');
   const mergedFiles={};
   const calibrated=groups.map(g=>{
     if(g?.landmarks!==undefined){
@@ -99,8 +100,30 @@ export function stereoGroupRequest({groups,voxelSize,volume,seed=0,files,project
     Object.assign(mergedFiles,pair.files);
     return {stereo:pair.input.stereo,cameraToWorld:{rotation:[...r],translation:[...t.translation]}};
   });
-  check(Object.keys(mergedFiles).length<=16,'Too many calibrated reference files.');
-  return jobRequest({provider:'local-calibrated-stereo',operation:'multiview-to-3d',input:{groups:calibrated,...(volume!==undefined?{volume:{min:[...volume.min],max:[...volume.max],resolution:volume.resolution,truncation:volume.truncation}}:{voxelSize})},seed,files:mergedFiles,project,idempotencyKey,consent});
+  check(Object.keys(mergedFiles).length<=(volume!==undefined?32:16),'Too many calibrated reference files.');
+  return jobRequest({provider:'local-calibrated-stereo',operation:'multiview-to-3d',input:{groups:calibrated,...(volume!==undefined?{volume:{min:[...volume.min],max:[...volume.max],resolution:volume.resolution,truncation:volume.truncation,...(volume.integration?{integration:volume.integration}:{})}}:{voxelSize})},seed,files:mergedFiles,project,idempotencyKey,consent});
+}
+export function measuredDepthRequest({depthViews,volume,seed=0,files,project,idempotencyKey,consent=false}){
+  check(consent===true,'Remote processing consent required for references.');
+  check(volume&&['min','max'].every(k=>Array.isArray(volume[k])&&volume[k].length===3&&volume[k].every(v=>Number.isFinite(v)&&Math.abs(v)<=1e5)),'Invalid volume bounds.');
+  const spans=volume.max.map((v,i)=>v-volume.min[i]);check(spans.every(v=>v>=1e-5&&v<=1e4),'Invalid volume bounds.');
+  check(Number.isInteger(volume.resolution)&&volume.resolution>=8&&volume.resolution<=48,'Volume resolution must be 8–48.');
+  check(Number.isFinite(volume.truncation)&&volume.truncation>=Math.max(...spans)/(volume.resolution-1)&&volume.truncation<=Math.max(...spans),'Invalid volume truncation.');
+  check(volume.integration===undefined||['narrow-band','observed-free-space'].includes(volume.integration),'Invalid volume integration mode.');
+  check(Array.isArray(depthViews)&&depthViews.length>=1&&depthViews.length<=8,'Provide 1–8 calibrated depth images.');
+  const seen=new Set(),refs={};
+  const views=depthViews.map(v=>{
+    const depthFile=v?.depthFile;check(typeof depthFile==='string'&&ID.test(depthFile)&&SHA.test(files?.[depthFile]??'')&&!seen.has(depthFile),'Missing or repeated depth image.');seen.add(depthFile);refs[depthFile]=files[depthFile];
+    for(const [key,min,max] of [['depthScale',1e-6,1000],['fx',1,1e5],['fy',1,1e5],['cx',0,383],['cy',0,383]])check(Number.isFinite(v[key])&&v[key]>=min&&v[key]<=max,'Invalid depth '+key+'.');
+    const t=v.cameraToWorld,r=t?.rotation;
+    check(Array.isArray(r)&&r.length===9&&Array.isArray(t.translation)&&t.translation.length===3&&[...r,...t.translation].every(v=>Number.isFinite(v)&&Math.abs(v)<=1e5),'Invalid depth camera extrinsics.');
+    const orthogonal=[0,1,2].every(a=>[0,1,2].every(b=>Math.abs([0,1,2].reduce((x,j)=>x+r[j*3+a]*r[j*3+b],0)-(a===b?1:0))<=1e-5));
+    const det=r[0]*(r[4]*r[8]-r[5]*r[7])-r[1]*(r[3]*r[8]-r[5]*r[6])+r[2]*(r[3]*r[7]-r[4]*r[6]);
+    check(orthogonal&&Math.abs(det-1)<1e-5,'Depth camera rotation must be right-handed.');
+    if(v.colorFile!==undefined){check(typeof v.colorFile==='string'&&ID.test(v.colorFile)&&SHA.test(files?.[v.colorFile]??''),'Missing color reference.');refs[v.colorFile]=files[v.colorFile];}
+    return {depthFile,depthScale:v.depthScale,fx:v.fx,fy:v.fy,cx:v.cx,cy:v.cy,cameraToWorld:{rotation:[...r],translation:[...t.translation]},...(v.colorFile!==undefined?{colorFile:v.colorFile}:{})};
+  });
+  return jobRequest({provider:'local-calibrated-stereo',operation:'multiview-to-3d',input:{depthViews:views,volume:{min:[...volume.min],max:[...volume.max],resolution:volume.resolution,truncation:volume.truncation,...(volume.integration?{integration:volume.integration}:{})}},seed,files:refs,project,idempotencyKey,consent});
 }
 export function confidenceColors(data,confidence){
   const v=confidence?.observedVertexFraction;
@@ -126,16 +149,16 @@ export const tools=[{
     granted();return host.jobs.submit(request);
   }
 },{
-  name:'ai_stereo_submit',description:'Start calibrated rectified stereo surface reconstruction. Stereo JSON specifies left/right file IDs, fx/fy/cx/cy pixels, baseline in world units, minDisparity and maxDisparity. Or use groups JSON: [{stereo,cameraToWorld:{rotation:[9 row-major values],translation:[x,y,z]}}] with voxelSize, or volume JSON {min:[x,y,z],max:[x,y,z],resolution:8–48,truncation:world units} for observed TSDF. Explicit upload consent required.',
-  properties:{stereo:string,groups:string,volume:string,voxelSize:{type:'number',minimum:0.000001,maximum:1000},files:string,seed:{type:'integer',minimum:0,maximum:2147483647},idempotencyKey:string,consent:{type:'boolean'}},
+  name:'ai_stereo_submit',description:'Start calibrated rectified stereo surface reconstruction. Stereo JSON specifies left/right file IDs, fx/fy/cx/cy pixels, baseline in world units, minDisparity and maxDisparity. Or use groups JSON: [{stereo,cameraToWorld:{rotation:[9 row-major values],translation:[x,y,z]}}] with voxelSize, or volume JSON {min:[x,y,z],max:[x,y,z],resolution:8–48,truncation:world units} for observed TSDF. Alternatively depthViews JSON [{depthFile,depthScale,fx,fy,cx,cy,cameraToWorld,colorFile?}] with volume accepts 1–8 calibrated 16-bit metric depth PNGs; zero means unknown. Explicit upload consent required.',
+  properties:{stereo:string,groups:string,depthViews:string,volume:string,voxelSize:{type:'number',minimum:0.000001,maximum:1000},files:string,seed:{type:'integer',minimum:0,maximum:2147483647},idempotencyKey:string,consent:{type:'boolean'}},
   required:['files','idempotencyKey','consent'],read:false,
   async run(host,args,granted){
     check(host.jobs,'Configure worker first.');
-    check((typeof args.stereo==='string')!==(typeof args.groups==='string'),'Provide stereo or calibrated groups, not both.');
-    check(args.volume===undefined||typeof args.groups==='string','Volume fusion requires calibrated groups.');
+    check([args.stereo,args.groups,args.depthViews].filter(x=>typeof x==='string').length===1,'Provide stereo, calibrated groups or measured depth views, not multiple sources.');
+    check(args.volume===undefined||typeof args.groups==='string'||typeof args.depthViews==='string','Volume fusion requires calibrated groups or measured depth views.');
 
     const options={...args,files:JSON.parse(args.files),project:projectId(host)};
-    const request=args.groups?stereoGroupRequest({...options,groups:JSON.parse(args.groups),volume:args.volume===undefined?undefined:JSON.parse(args.volume)}):stereoRequest({...options,stereo:JSON.parse(args.stereo)});
+    const request=args.depthViews?measuredDepthRequest({...options,depthViews:JSON.parse(args.depthViews),volume:JSON.parse(args.volume)}):args.groups?stereoGroupRequest({...options,groups:JSON.parse(args.groups),volume:args.volume===undefined?undefined:JSON.parse(args.volume)}):stereoRequest({...options,stereo:JSON.parse(args.stereo)});
     granted();return host.jobs.submit(request);
   }
 },{
@@ -449,6 +472,7 @@ export function mount(root,host){
   const volumeMax=['X','Y','Z'].map((axis,i)=>number(volumeBox,'Volume maximum '+axis,[.65,.4,-1.8][i],-1e5,1e5,.01));
   const volumeRes=number(volumeBox,'Volume grid resolution',32,8,48,1);
   const volumeTrunc=number(volumeBox,'Volume truncation',.08,.00001,1e4,.01);
+  const freeSpaceMode=el('input');freeSpaceMode.type='checkbox';label(volumeBox,'Integrate observed free-space and bilinear depths',freeSpaceMode);
   const group2Baseline=number(volumeBox,'Group 2 stereo baseline',.1,.00001,1000,.001);
   const group2Rotation=el('input');group2Rotation.type='text';group2Rotation.value='[1,0,0,0,1,0,0,0,1]';label(volumeBox,'Group 2 rotation JSON',group2Rotation);
   const group2Translation=['X','Y','Z'].map((axis,i)=>number(volumeBox,'Group 2 translation '+axis,i===0?.1:0,-1e5,1e5,.01));
@@ -535,7 +559,7 @@ export function mount(root,host){
     const metrics=result.metrics??{};
     const iou=Object.entries(metrics.silhouetteIoU??{}).map(([d,v])=>d+' '+Math.round(v*100)+'%').join(', ');
     const reg=Object.entries(metrics.calibration??{}).filter(([,x])=>x.method==='color-frame').map(([d,x])=>d+' '+x.residualPixels.toFixed(2)+'px marker residual').join(', ');
-    report.textContent=(iou?'Silhouette agreement: '+iou+'. Observed surface: '+Math.round((metrics.observedSurfaceFraction??0)*100)+'%. ':metrics.observedGridFraction!==undefined?'Observed TSDF: '+metrics.groups+' groups, '+Math.round(metrics.observedGridFraction*100)+'% observed grid; '+metrics.boundaryEdges+' boundary edges. ':metrics.groups!==undefined?'Calibrated group fusion: '+metrics.groups+' groups, '+metrics.mergedVertices+' vertices welded. ':metrics.consistentMatchFraction!==undefined?'Consistent stereo matches: '+Math.round(metrics.consistentMatchFraction*100)+'%. Depth range: '+metrics.depthRange.map(x=>x.toFixed(3)).join(' – ')+' scene units. ':'Learned reconstruction: no measured hidden geometry or silhouette agreement. ')+(reg?'Registered frames: '+reg+'. ':'')+(metrics.topology?' Hull edge audit: '+metrics.topology.boundaryEdges+' boundary, '+metrics.topology.nonManifoldEdges+' non-manifold, '+metrics.topology.inconsistentWindingEdges+' winding errors. ':'')+(metrics.landmarkRegistration?.length?' Landmark pose estimates: '+metrics.landmarkRegistration.map(x=>x.inliers+'/'+x.totalLandmarks+' inliers, RMS '+(x.rmsResidualPixels!==undefined?x.rmsResidualPixels.toFixed(5)+' px':x.rmsResidual.toFixed(5))+(x.intrinsics?' (fx '+x.intrinsics.fx.toFixed(2)+', fy '+x.intrinsics.fy.toFixed(2)+', cx '+x.intrinsics.cx.toFixed(2)+', cy '+x.intrinsics.cy.toFixed(2)+')':x.anchorMatches?' ('+x.anchorMatches.matches+'/'+x.anchorMatches.totalAnchors+' anchored matches)':'')).join('; ')+'. ':'')+(metrics.verticalRegistration?' Stereo row offset: '+metrics.verticalRegistration.offsetPixels+'px. ':'')+(metrics.cameraCount>2?' Fused '+metrics.cameraCount+' cameras; shared support '+Math.round(metrics.fusedOverlapFraction*100)+'%. ':'')+(result.warnings??[]).join(' ');
+    report.textContent=(iou?'Silhouette agreement: '+iou+'. Observed surface: '+Math.round((metrics.observedSurfaceFraction??0)*100)+'%. ':metrics.observedGridFraction!==undefined?'Observed TSDF: '+metrics.groups+' groups, '+Math.round(metrics.observedGridFraction*100)+'% observed grid; '+metrics.boundaryEdges+' boundary edges. '+(metrics.closedConsistentEdges?'Closed consistent surface edges. ':'')+(metrics.integration==='observed-free-space'?'Measured free-space '+Math.round(metrics.freeSpaceGridFraction*100)+'%. ':''):metrics.groups!==undefined?'Calibrated group fusion: '+metrics.groups+' groups, '+metrics.mergedVertices+' vertices welded. ':metrics.consistentMatchFraction!==undefined?'Consistent stereo matches: '+Math.round(metrics.consistentMatchFraction*100)+'%. Depth range: '+metrics.depthRange.map(x=>x.toFixed(3)).join(' – ')+' scene units. ':'Learned reconstruction: no measured hidden geometry or silhouette agreement. ')+(reg?'Registered frames: '+reg+'. ':'')+(metrics.topology?' Hull edge audit: '+metrics.topology.boundaryEdges+' boundary, '+metrics.topology.nonManifoldEdges+' non-manifold, '+metrics.topology.inconsistentWindingEdges+' winding errors. ':'')+(metrics.landmarkRegistration?.length?' Landmark pose estimates: '+metrics.landmarkRegistration.map(x=>x.inliers+'/'+x.totalLandmarks+' inliers, RMS '+(x.rmsResidualPixels!==undefined?x.rmsResidualPixels.toFixed(5)+' px':x.rmsResidual.toFixed(5))+(x.intrinsics?' (fx '+x.intrinsics.fx.toFixed(2)+', fy '+x.intrinsics.fy.toFixed(2)+', cx '+x.intrinsics.cx.toFixed(2)+', cy '+x.intrinsics.cy.toFixed(2)+')':x.anchorMatches?' ('+x.anchorMatches.matches+'/'+x.anchorMatches.totalAnchors+' anchored matches)':'')).join('; ')+'. ':'')+(metrics.verticalRegistration?' Stereo row offset: '+metrics.verticalRegistration.offsetPixels+'px. ':'')+(metrics.cameraCount>2?' Fused '+metrics.cameraCount+' cameras; shared support '+Math.round(metrics.fusedOverlapFraction*100)+'%. ':'')+(result.warnings??[]).join(' ');
     apply.disabled=false;
   }
   async function waitFor(status){
@@ -570,7 +594,7 @@ export function mount(root,host){
         const identity=[1,0,0,0,1,0,0,0,1];
         groups=[{stereo:base,cameraToWorld:{rotation:identity,translation:[0,0,0]}},
           {stereo:{...base,left:'right',right:'left',baseline:Number(group2Baseline.value)},...(group2Landmarks.value.trim()?{landmarks:JSON.parse(group2Landmarks.value)}:{cameraToWorld:{rotation:JSON.parse(group2Rotation.value),translation:group2Translation.map(x=>Number(x.value))}})}];
-        volume={min:volumeMin.map(x=>Number(x.value)),max:volumeMax.map(x=>Number(x.value)),resolution:Number(volumeRes.value),truncation:Number(volumeTrunc.value)};
+        volume={min:volumeMin.map(x=>Number(x.value)),max:volumeMax.map(x=>Number(x.value)),resolution:Number(volumeRes.value),truncation:Number(volumeTrunc.value),...(freeSpaceMode.checked?{integration:"observed-free-space"}:{})};
       }
       const makeRequest=files=>groups?stereoGroupRequest({groups,volume,files,project,idempotencyKey,consent:true}):stereo?stereoRequest({stereo,files,project,idempotencyKey,consent:true}):reconstructionRequest({views,provider:providerId,bounds:dimensions,resolution,files,project,idempotencyKey,consent:true});
       makeRequest(Object.fromEntries(views.map(v=>[v.file,'0'.repeat(64)])));

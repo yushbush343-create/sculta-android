@@ -16,7 +16,7 @@ qa_code="${QA_VERSION_CODE:-88}"
 qa_app_id="${QA_APPLICATION_ID:-dev.sculta.mobile.gap14qa}"
 qa_label="${QA_APP_LABEL:-Sculta Gap 14 QA}"
 case "$qa_app_id" in
-    dev.sculta.mobile.gap1519|dev.sculta.mobile.gap1519qa|dev.sculta.mobile.gap1519qa2|dev.sculta.mobile.gap14qa|dev.sculta.mobile.gap14qa2|dev.sculta.mobile.gap14qa3|dev.sculta.mobile.gap14qa4|dev.sculta.mobile.gap14qa5) ;;
+    dev.sculta.mobile.gap1519|dev.sculta.mobile.gap1519qa|dev.sculta.mobile.gap1519qa2|dev.sculta.mobile.gap14qa|dev.sculta.mobile.gap14qa2|dev.sculta.mobile.gap14qa3|dev.sculta.mobile.gap14qa4|dev.sculta.mobile.gap14qa5|dev.sculta.mobile.gap14qa6) ;;
     *) echo "Invalid QA_APPLICATION_ID: use designated Gap14 QA track" >&2; exit 2 ;;
 esac
 if ! [[ "$qa_code" =~ ^[0-9]{1,10}$ ]] || (( 10#$qa_code < 8 || 10#$qa_code > 2100000000 )); then

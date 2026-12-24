@@ -22,9 +22,11 @@ def validate_volume(volume):
 
 def fuse_volume(volume,samples,cancelled):
     lo,hi,n,trunc=validate_volume(volume)
+    mode=volume.get("integration","narrow-band")
+    if mode not in ("narrow-band","observed-free-space"):raise ValueError("Unknown TSDF integration mode.")
     axes=[np.linspace(a,b,n) for a,b in zip(lo,hi)]
     grid=np.stack(np.meshgrid(*axes,indexing="ij"),axis=-1).reshape(-1,3)
-    total=np.zeros(len(grid));weights=np.zeros(len(grid));rgb=np.zeros((len(grid),3));hits=np.zeros(len(grid),np.uint8)
+    total=np.zeros(len(grid));weights=np.zeros(len(grid));rgb=np.zeros((len(grid),3));hits=np.zeros(len(grid),np.uint8);free=np.zeros(len(grid),bool)
     for depth,valid,conf,color,intrinsics,rot,trans in samples:
         if cancelled():raise InterruptedError("Cancelled")
         fx,fy,cx,cy=intrinsics; h,w=depth.shape
@@ -32,16 +34,35 @@ def fuse_volume(volume,samples,cancelled):
         z=-camera[:,2]; safe=np.maximum(z,1e-8)
         xx=camera[:,0]*fx/safe+cx; yy=-camera[:,1]*fy/safe+cy
         use=(z>0)&(xx>=0)&(xx<=w-1)&(yy>=0)&(yy<=h-1)
-        ids=np.flatnonzero(use);xx=np.rint(xx[ids]).astype(int);yy=np.rint(yy[ids]).astype(int)
-        sdf=depth[yy,xx]-z[ids]
-        # Accept observed narrow band only; never extrapolate through hidden interior.
-        keep=valid[yy,xx]&(abs(sdf)<=trunc+1e-10)
-        ids=ids[keep];sdf=sdf[keep];xx=xx[keep];yy=yy[keep]
-        ww=conf[yy,xx]
-        total[ids]+=sdf*ww;weights[ids]+=ww;rgb[ids]+=color[yy,xx]*ww[:,None];hits[ids]+=1
-    known=weights>0
+        if mode=="observed-free-space":
+            ids=np.flatnonzero(use)
+            # Bilinear sampling with conservative valid neighborhood, reject depth discontinuity.
+            px=xx[ids];py=yy[ids]
+            x=np.floor(px).astype(int);y=np.floor(py).astype(int)
+            x1=np.minimum(x+1,w-1);y1=np.minimum(y+1,h-1)
+            vals=np.stack((depth[y,x],depth[y,x1],depth[y1,x],depth[y1,x1]),axis=1)
+            vv=np.stack((valid[y,x],valid[y,x1],valid[y1,x],valid[y1,x1]),axis=1)
+            wx=px-x;wy=py-y
+            interpolation=np.stack(((1-wx)*(1-wy),wx*(1-wy),(1-wx)*wy,wx*wy),axis=1)
+            good=np.all(vv|(interpolation<1e-8),axis=1)&(np.ptp(vals,axis=1)<trunc*2)
+            sampled=np.sum(vals*interpolation,axis=1)
+            sdf=sampled-z[ids]
+            free[ids[good&(sdf>trunc)]]=True
+            keep=good&(abs(sdf)<=trunc+1e-10)
+            ids=ids[keep];sdf=np.minimum(sdf[keep],trunc);x=x[keep];y=y[keep]
+            ww=conf[y,x]
+            total[ids]+=sdf*ww;weights[ids]+=ww;rgb[ids]+=color[y,x]*ww[:,None];hits[ids]+=1
+        else:
+            ids=np.flatnonzero(use);xx=np.rint(xx[ids]).astype(int);yy=np.rint(yy[ids]).astype(int)
+            sdf=depth[yy,xx]-z[ids]
+            # Accept observed narrow band only; never extrapolate through hidden interior.
+            keep=valid[yy,xx]&(abs(sdf)<=trunc+1e-10)
+            ids=ids[keep];sdf=sdf[keep];xx=xx[keep];yy=yy[keep]
+            ww=conf[yy,xx]
+            total[ids]+=sdf*ww;weights[ids]+=ww;rgb[ids]+=color[yy,xx]*ww[:,None];hits[ids]+=1
+    known=(weights>0)|free
     if not known.any():raise ValueError("No observed depth samples intersect this volume.")
-    field=np.zeros(len(grid));field[known]=total[known]/weights[known];rgb[known]/=weights[known,None]
+    field=np.full(len(grid),trunc);near=weights>0;field[near]=total[near]/weights[near];rgb[near]/=weights[near,None]
     # Freudenthal split: consistent triangulation across neighboring cube faces.
     corners=np.array([0,n*n,n,n*n+n,1,n*n+1,n+1,n*n+n+1])
     tets=((0,1,3,7),(0,1,5,7),(0,2,3,7),(0,2,6,7),(0,4,5,7),(0,4,6,7))
@@ -84,7 +105,11 @@ def fuse_volume(volume,samples,cancelled):
     t=np.asarray(faces);_,ix=np.unique(np.sort(t,axis=1),axis=0,return_index=True);t=t[np.sort(ix)]
     used,inv=np.unique(t,return_inverse=True);t=inv.reshape(-1,3)
     e=np.sort(np.concatenate([t[:,[0,1]],t[:,[1,2]],t[:,[2,0]]]),axis=1)
-    _,counts=np.unique(e,axis=0,return_counts=True)
+    _,edge_inv,counts=np.unique(e,axis=0,return_inverse=True,return_counts=True)
+    directed=np.concatenate([t[:,[0,1]],t[:,[1,2]],t[:,[2,0]]])
+    winding=np.bincount(edge_inv,weights=np.where(directed[:,0]<directed[:,1],1,-1),minlength=len(counts))
+    errors=int(np.sum((counts==2)&(winding!=0)))
+    closed=bool(np.all(counts==2) and errors==0)
     p=np.asarray(vertices)[used]; color=np.asarray(colors)[used]
     mesh={"version":1,"name":"Calibrated observed TSDF surface","positions":p.ravel().tolist(),"indices":t.ravel().tolist(),"colors":color.ravel().tolist()}
-    return mesh,{"vertices":len(p),"triangles":len(t),"observedGridFraction":float(np.mean(known)),"multiViewGridFraction":float(np.mean(hits>1)),"boundaryEdges":int((counts==1).sum()),"nonManifoldEdges":int((counts>2).sum()),"groups":len(samples)}
+    return mesh,{"vertices":len(p),"triangles":len(t),"observedGridFraction":float(np.mean(known)),"multiViewGridFraction":float(np.mean(hits>1)),"boundaryEdges":int((counts==1).sum()),"nonManifoldEdges":int((counts>2).sum()),"groups":len(samples),"inconsistentWindingEdges":errors,"closedConsistentEdges":closed,"freeSpaceGridFraction":float(np.mean(free)),"integration":mode}

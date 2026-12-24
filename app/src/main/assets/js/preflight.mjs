@@ -1,4 +1,5 @@
-import {inspectR15} from './r15.mjs';
+import {inspectR15,stud} from './r15.mjs';
+import {ROBLOX_LIMITS} from './roblox-optimize.mjs';
 import {isFabric,followsRig} from './wardrobe.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {clips} from './morph.mjs';
@@ -50,7 +51,8 @@ export function preflight(view,format,selected="",faceBones=false) {
     if(bad) error('Invalid triangles or vertex indices.');
     const n=count/3;
     triangles+=n;
-    if(studio&&n>20000) error('Over 20,000 triangles. Split or simplify this mesh.');
+    if(studio&&n>ROBLOX_LIMITS.maxTrianglesPerMesh) error('Over 20,000 triangles. Split or simplify this mesh.');
+    if(studio){g.computeBoundingBox();const size=g.boundingBox.clone().applyMatrix4(m.matrixWorld).getSize(new T.Vector3());if(Math.max(...size.toArray())/stud>ROBLOX_LIMITS.maxMeshDimensionStuds)error('Mesh dimension exceeds 2,048 studs. Reduce export scale.');}
     if(!finite(m.matrixWorld.elements)||!m.matrixWorld.determinant()) error('Invalid or zero scale.');
     else if(m.matrixWorld.determinant()<0) warn('Negative scale. Check face orientation.');
     if(!normal) warn('Missing normals.');
@@ -104,6 +106,7 @@ export function preflight(view,format,selected="",faceBones=false) {
         if(binary&&['metalnessMap','roughnessMap'].includes(slot))try{validateFbxScalarTexture(tex);}catch(e){error(e.message);}
         if(binary)try{fbxTextureTransform(tex);}catch(e){error(e.message);}
         if(!tex.image?.width||!tex.image?.height) error(slot+' image unavailable.');
+        else if(studio&&Math.max(tex.image.width,tex.image.height)>ROBLOX_LIMITS.maxTextureSize)error(slot+' texture exceeds 2,048 pixels. Resize for Studio.');
         if(!g.attributes[tex.channel?'uv'+tex.channel:'uv']) error(slot+' needs a UV map. Unwrap first.');
       }
     }
@@ -129,7 +132,7 @@ export function preflight(view,format,selected="",faceBones=false) {
         for(let i=0;i<p.count;i++) {
           let sum=0;
           for(let k=i*4;k<i*4+4;k++) {
-            const id=j.array[k],value=w.array[k];
+            const id=j.getComponent(i,k%4),value=w.getComponent(i,k%4);
             if(!Number.isInteger(id)||!joints[id]||value<0) sum=NaN;
             if(value>0&&roots.includes(joints[id])) rootWeight=true;
             sum+=value;

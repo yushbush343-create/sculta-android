@@ -56,6 +56,19 @@ class WorkerTest(unittest.TestCase):
             if data['state']==state:return data
             time.sleep(.01)
         self.fail(data)
+    def test_plaintext_worker_refuses_nonloopback_bind(self):
+        for host in ('0.0.0.0','192.0.2.1','example.invalid'):
+            with self.assertRaises(worker_module.ApiError) as failure:
+                make_server(self.w,host,0)
+            self.assertEqual(failure.exception.status,400)
+    def test_existing_world_readable_storage_is_refused(self):
+        root=self.root/'unsafe-storage';root.mkdir(mode=0o755)
+        with self.assertRaises(worker_module.ApiError):
+            Worker(root,TOKEN,[Fixture()])
+        root.chmod(0o700)
+        (root/'files').mkdir(mode=0o755)
+        with self.assertRaises(worker_module.ApiError):
+            Worker(root,TOKEN,[Fixture()])
     def test_auth_and_invalid_payload(self):
         self.assertEqual(self.call('GET','/v1/health',auth='wrong')[0],401)
         self.assertEqual(self.call('POST','/v1/jobs',self.job(consent=False))[0],400)

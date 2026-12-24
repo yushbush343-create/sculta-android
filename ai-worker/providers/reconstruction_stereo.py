@@ -125,7 +125,7 @@ class Stereo:
     operations=["multiview-to-3d"]
     license="Sculta original algorithm; NumPy BSD-3-Clause; Pillow HPND"
     model="Rectified stereo dense block correspondence (non-neural)"
-    revision="9"
+    revision="10"
     hardware="CPU; NumPy/Pillow, up to 384x384 pixels, 64 disparity hypotheses"
     def available(self):
         ok=all(importlib.util.find_spec(m) is not None for m in ("numpy","PIL"))
@@ -139,7 +139,7 @@ class Stereo:
         registration=[]
         if "groups" in input:
             groups=input.get("groups")
-            require(isinstance(groups,list) and 2<=len(groups)<=4 and all(isinstance(g,dict) for g in groups),"Provide 2–4 calibrated stereo groups.")
+            require(isinstance(groups,list) and 2<=len(groups)<=(8 if "volume" in input else 4) and all(isinstance(g,dict) for g in groups),"Provide 2–4 calibrated stereo groups (up to 8 for observed volume).")
             from reconstruction_camera import estimate_camera_transform,estimate_image_pose,match_anchor_landmarks,calibrate_camera
             calibrated=[]
             for j,group in enumerate(groups):
@@ -186,10 +186,19 @@ class Stereo:
                 else:calibrated.append(group)
             input={**input,"groups":calibrated}
             if registration:warnings.append("Camera-to-world estimates use supplied corresponding metric 3D or calibrated image-pixel/world landmarks, not unanchored general image feature discovery. Optional measured noncoplanar calibration targets estimate zero-skew pinhole intrinsics; no lens distortion estimate.")
-        if "volume" in input:
+        if "depthViews" in input:
+            require("groups" not in input and "stereo" not in input,"Provide measured depth views or stereo groups, not both.")
+            from reconstruction_tsdf import fuse_volume,validate_volume
+            from reconstruction_depth_inputs import depth_samples
+            validate_volume(input.get("volume"))
+            samples=depth_samples(input["depthViews"],files,progress,cancelled)
+            mesh,metrics=fuse_volume(input["volume"],samples,cancelled)
+            settings.update(method="measured-depth-tsdf",depthViews=input["depthViews"],volume=input["volume"])
+            warnings=["Metric measured depth PNGs and calibrated cameras are required. Zero samples are unknown; free-space is only integrated along valid measured rays. Hidden geometry is not generated."]
+        elif "volume" in input:
             mesh,metrics=self._volume_groups(input,files,progress,cancelled)
             settings.update(method="observed-tsdf",groups=input["groups"],volume=input["volume"])
-            warnings.append("Observed narrow-band TSDF: unknown grid nodes are not filled, caps and hidden surfaces are not generated. Camera extrinsics and metric bounds must be supplied.")
+            warnings.append("Observed TSDF: unknown grid nodes are not filled; optional free-space mode uses bilinear validated depth and measured visibility only. Caps and hidden surfaces are not generated. Camera extrinsics and metric bounds must be supplied.")
         elif "groups" in input:
             mesh,metrics=self._fuse_groups(input,files,progress,cancelled)
             settings.update(method="calibrated-stereo-group-voxel-fusion",groups=input["groups"],voxelSize=input["voxelSize"])
@@ -208,7 +217,7 @@ class Stereo:
         from reconstruction_tsdf import validate_volume,fuse_volume
         validate_volume(input.get("volume"))
         groups=input.get("groups")
-        require(isinstance(groups,list) and 2<=len(groups)<=4 and all(isinstance(g,dict) for g in groups),"Provide 2–4 calibrated stereo groups.")
+        require(isinstance(groups,list) and 2<=len(groups)<=(8 if "volume" in input else 4) and all(isinstance(g,dict) for g in groups),"Provide 2–4 calibrated stereo groups (up to 8 for observed volume).")
         samples=[]
         for j,group in enumerate(groups):
             transform=group.get("cameraToWorld")
