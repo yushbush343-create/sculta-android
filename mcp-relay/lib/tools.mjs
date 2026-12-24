@@ -1,3 +1,4 @@
+import {AI_TOOL_DEFINITIONS} from './ai-tools.mjs';
 // Mirror the app catalogue for standalone relay deployment. Checked by mcp-access.test.mjs.
 const MAX_SCRIPT_CHARS = 1_000_000;
 const FORMATS = new Set(['glb', 'step', '3mf', 'stl', 'obj', 'svg', 'png', 'sculta', 'txt', 'scultaproject', 'fbx']);
@@ -187,11 +188,13 @@ const VFX_TOOLS=[
 SCULTA_TOOLS.push(...VFX_TOOLS);
 const PG_TOOLS=[{"name":"sculta_procedural_list_nodes","description":"List available procedural node types and their input/output socket types. Read-only.","inputSchema":{"type":"object","properties":{"offset":{"type":"integer","minimum":0,"maximum":10000},"limit":{"type":"integer","minimum":1,"maximum":100}},"required":[],"additionalProperties":false}},{"name":"sculta_procedural_list_presets","description":"List editable procedural benchmark preset names and categories. Read-only.","inputSchema":{"type":"object","properties":{"offset":{"type":"integer","minimum":0,"maximum":10000},"limit":{"type":"integer","minimum":1,"maximum":100}},"required":[],"additionalProperties":false}},{"name":"sculta_procedural_get_graph","description":"Read the current normalized procedural graph document, not baked mesh data. Read-only.","inputSchema":{"type":"object","properties":{},"required":[],"additionalProperties":false}},{"name":"sculta_procedural_validate","description":"Validate graph JSON, a named preset, or the current graph. Read-only.","inputSchema":{"type":"object","properties":{"graph":{"type":"string","minLength":2,"maxLength":1048576,"description":"Optional version 1 procedural graph JSON."},"preset":{"type":"string","minLength":1,"maxLength":120,"description":"Optional exact name from the procedural preset catalogue."}},"required":[],"additionalProperties":false}},{"name":"sculta_procedural_metrics","description":"Evaluate a graph, named preset, or current graph and summarize counts/bounds without returning geometry arrays. Does not create a preview or change the scene.","inputSchema":{"type":"object","properties":{"graph":{"type":"string","minLength":2,"maxLength":1048576,"description":"Optional version 1 procedural graph JSON."},"preset":{"type":"string","minLength":1,"maxLength":120,"description":"Optional exact name from the procedural preset catalogue."},"quality":{"type":"string","enum":["draft","preview","high","final","balanced"],"description":"Generation budget, not automatic decimation. Default balanced."}},"required":[],"additionalProperties":false}}];
 SCULTA_TOOLS.push(...PG_TOOLS);
+SCULTA_TOOLS.push(...AI_TOOL_DEFINITIONS.map(({read,...entry})=>structuredClone(entry)));
+const AI_READ=new Set(AI_TOOL_DEFINITIONS.filter(t=>t.read).map(t=>t.name));
 const read=new Set(['status','get_script','inspect','render','export','material_get','capabilities','scene','project','landscape_plan']);
 for(const name of ['surface_inspect','surface_preview','surface_roblox'])read.add(name);
 for(const name of ['cinematic_inspect','cinematic_bake','roblox_animation_preflight'])read.add(name);
 for(const entry of SCULTA_TOOLS){
-  const readOnlyHint=read.has(entry.name.slice(7))||GAP5_READ.has(entry.name)||GAP7_READ.has(entry.name)||['sculta_vfx_presets','sculta_vfx_get','sculta_vfx_roblox','sculta_vfx_audio_presets','sculta_vfx_audio_get','sculta_vfx_audio_measure'].includes(entry.name)||PG_TOOLS.some(t=>t.name===entry.name);
+  const readOnlyHint=read.has(entry.name.slice(7))||AI_READ.has(entry.name)||GAP5_READ.has(entry.name)||GAP7_READ.has(entry.name)||['sculta_vfx_presets','sculta_vfx_get','sculta_vfx_roblox','sculta_vfx_audio_presets','sculta_vfx_audio_get','sculta_vfx_audio_measure'].includes(entry.name)||PG_TOOLS.some(t=>t.name===entry.name);
   entry.annotations={readOnlyHint,destructiveHint:!readOnlyHint};
   if(!readOnlyHint){
     entry.inputSchema.properties.previewOnly={type:'boolean',description:'Return an edit summary without changing the scene.'};

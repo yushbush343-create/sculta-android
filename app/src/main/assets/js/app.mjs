@@ -58,6 +58,7 @@ import { animationTimelineEnd, createAnimationTrack } from './animation-core.mjs
 import { bindOriginalCharacter } from './original-character-editor.mjs';
 import { bindGap5RigPanel } from './gap5-rig-host.mjs';
 import { bindGap7PhysicsPanel } from './gap7-physics-host.mjs';
+import { bindAiPanel } from './ai-host.mjs';
 import { bindVfxPanel, loadVfx, vfxAsset, vfxSheets } from './vfx-host.mjs';
 
 const DEFAULT_FLANGE = `units("mm")
@@ -2502,6 +2503,9 @@ if (gap7Physics?.host && typeof gap7Physics.host.addBakedClip !== 'function') {
   gap7Physics.host.addBakedClip = addBakedPhysicsClip;
 }
 window.__gap7Physics = gap7Physics;
+window.__gap14=bindAiPanel({view:()=>viewport,notify,checkpoint:()=>scheduleCheckpoint(),busy:()=>appBusy,context:mcpContext,
+  project:()=>safeFilename(el('project-name').value)||'default',
+  exportFile:(name,mime,bytes)=>NativeBridge.saveExport(safeFilename(name),mime,bytesToBase64(bytes))});
 bindVfxPanel(()=>viewport,scheduleCheckpoint,(name,type,text)=>{
   const bytes=typeof text==='string'?new TextEncoder().encode(text):text;
   if(globalThis.NativeBridge?.saveExport) NativeBridge.saveExport(name,type,bytesToBase64(bytes));
