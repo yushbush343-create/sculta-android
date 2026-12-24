@@ -84,7 +84,7 @@ Limits:
 | Requirement | Evidence (`tests/gap6-mocap.test.mjs`) |
 | --- | --- |
 | Import BVH, glTF, GLB, binary FBX 7000–7700 | GLB and Blender-written FBX world-space comparisons; BVH joint, rate and duration test |
-| Axes, units, frame rates, hierarchy | BVH up axis and scale (`gap6-bvh.test.mjs`, panel fields); FBX axis settings and unit factor; 24, 60, 120 fps and long-clip resampling; glTF parent and cycle checks |
+| Axes, units, frame rates, hierarchy | BVH up axis and scale (`bvh-motion.test.mjs`, panel fields); FBX axis settings and unit factor; 24, 60, 120 fps and long-clip resampling; glTF parent and cycle checks |
 | Malformed files | Named cases, plus 60 truncated or bit-flipped copies each of BVH, GLB and FBX: each fails with a message or loads finite values. FBX arrays declaring over 128 MiB are refused before the loader inflates them |
 | Report unsupported features | ASCII FBX, C3D, external buffers, Draco/meshopt, morph channels, cameras, extra takes; other extensions are told the supported four |
 | Investigate C3D and other formats | Below |
