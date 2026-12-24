@@ -2,7 +2,7 @@
 - [x] ~~17-01 Audit every existing workspace on small screens; inventory scrolling, unreachable controls and touch failures.~~ (software verified; documented supported scope)
 - [x] ~~17-02 Responsive professional modeling workspace with viewport-first layout, collapsible panels and safe areas.~~ (software verified; documented supported scope)
 - [x] ~~17-03 Customizable workspaces, docking, tool layouts and persistent presets.~~ (software verified; documented supported scope)
-- [ ] 17-04 Gesture mapping, conflict detection, reset and per-tool customization.
+- [x] ~~17-04 Gesture mapping, conflict detection, reset and per-tool customization.~~ (supported touch-editor scope software-verified; no unrestricted arbitrary action binding)
 - [x] ~~17-05 Contextual menus, radial menus and quick actions with accessible alternatives.~~ (software verified; documented supported scope)
 - [x] ~~17-06 Replace excessive scrolling with searchable command palette, favorites and categorized tools.~~ (software verified; documented supported scope)
 - [x] ~~17-07 Small-screen control density, adjustable hit targets, precision controls and numeric entry.~~ (software verified; documented supported scope)
@@ -17,7 +17,7 @@ Candidates: https://github.com/ocornut/imgui, https://github.com/egui/egui, http
 Branch: gap15-19; base merged-gap1-5 at 1d1d51619330e31e879926472e38d7889c2f0826. Original owner roadmap retained. Status: implementation and verification in progress. No physical or external app claim without evidence.
 
 ## Status and evidence
-**9/12 software-verified.** Actual mobile-sized touch, saved workspace presets, panel order, docking layouts, radial menus, guided workflow and representative modeling/sculpt/rig/node/timeline tests. Per-tool custom gesture coverage, physical pen/mouse/accessibility remain open. See [detailed implementation and QA](gap17-evidence.md).
+**10/12 software-verified (continuation wave 2).** Actual mobile-sized touch, saved workspace presets, panel order, docking layouts, radial menus, guided workflow and representative modeling/sculpt/rig/node/timeline tests. Per-tool gesture coverage verified in supported touch-edit contexts; physical pen/mouse/accessibility remain open. See [detailed implementation and QA](gap17-evidence.md).
 
 
 ## Integrated software verification (Wave 3)
@@ -32,3 +32,8 @@ Branch: gap15-19; base merged-gap1-5 at 1d1d51619330e31e879926472e38d7889c2f0826
 - 17-09 partial: CDP pen hover cursor without geometry edits, isolated primary mouse and contact lifecycle/palm handling; real hardware still pending.
 - 17-11 partial: live descriptive viewport input mode, visible keyboard focus, 10 accessible discrete camera pan/orbit/zoom controls. Actual Chromium keyboard alternative and sculpt/mask integration verified; physical TalkBack remains open.
 - 21/21 focused Node tests, real Chromium touch/pen workflow passed with exact geometry/history rollback and no page errors. See [expanded evidence](gap17-evidence.md). Overall 9/12 genuinely verified; no unsupported phase marked complete.
+
+## Continuation wave 2
+- 17-04 supported software acceptance: per-tool gesture profiles for selection (Vertex/Edge/Face), cage points/add-density/erase-density, all 30 sculpt brushes and 2 masks, 7 texture tools, 4 weight tools; workspace object navigation, bounded sensitivity, conflict-free input ownership, safe cancellation, independent reset and preset persistence. Chromium tests exercised actual selection, cage edit, pixel and skin-weight mutation and rollback. Arbitrary IK/graph handle rebinding and arbitrary destructive action gestures remain outside the supported scope.
+- 102/102 focused JavaScript tests across the changed and adjacent editor modules; actual Chromium gesture test passed all workflows and no page errors. See [Gap 17 evidence](gap17-evidence.md).
+- Current **10/12 software-verified**. 17-09 and 17-11 remain unchecked for physical device pressure, palm, TalkBack/accessibility acceptance.

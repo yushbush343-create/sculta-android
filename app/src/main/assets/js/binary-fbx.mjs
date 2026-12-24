@@ -3,7 +3,7 @@ import {skinCorners} from './character-skin-uv.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {node as n,int,encode} from './fbx-wire.mjs';
 import {fbxSceneAttribute} from './fbx-scene-attributes.mjs';
-import {fbxUvSets,fbxMaterialScalars} from './fbx-material-uv.mjs';
+import {fbxUvSets,fbxMaterialScalars,validateFbxScalarTexture,bakeFbxScalarPixels} from './fbx-material-uv.mjs';
 import {base64ToBytes} from './core.mjs';
 import {isFabric,skinOutfits} from './wardrobe.mjs';
 
@@ -70,7 +70,8 @@ function geometry(g,materialCount,corners,uvSets){
   return [...data,...Array.from(layerSets,([index,entries])=>n('Layer',[int(index)],entries))];
 }
 
-function png(texture){
+function png(texture,scalar){
+  if(scalar)validateFbxScalarTexture(texture);
   const img=texture.image,canvas=document.createElement('canvas');
   if(!img?.width||!img.height||img.width*img.height>4194304) throw Error('Use a texture up to 4 megapixels.');
   canvas.width=img.width;canvas.height=img.height;
@@ -80,9 +81,16 @@ function png(texture){
     if(img.data.BYTES_PER_ELEMENT!==1||img.data.length!==img.width*img.height*4) throw Error('FBX needs RGBA8 textures.');
     const source=document.createElement('canvas');
     source.width=img.width;source.height=img.height;
-    source.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(img.data),img.width,img.height),0,0);
+    const pixels=scalar?bakeFbxScalarPixels(img.data,scalar.channel,scalar.factor):new Uint8ClampedArray(img.data);
+    source.getContext('2d').putImageData(new ImageData(pixels,img.width,img.height),0,0);
     ctx.drawImage(source,0,0);
-  }else ctx.drawImage(img,0,0);
+  }else {
+    ctx.drawImage(img,0,0);
+    if(scalar){
+      const pixels=bakeFbxScalarPixels(ctx.getImageData(0,0,img.width,img.height).data,scalar.channel,scalar.factor);
+      ctx.putImageData(new ImageData(pixels,img.width,img.height),0,0);
+    }
+  }
   return base64ToBytes(canvas.toDataURL('image/png').split(',')[1]);
 }
 
@@ -143,19 +151,22 @@ function writeFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}){
         ...Object.entries(fbxMaterialScalars(mat)).map(([key,value])=>prop(key,'Number',value)),
         ...(mat.emissive?.getHex()?[prop('EmissiveColor','Color',...mat.emissive.toArray()),prop('EmissiveFactor','Number',mat.emissiveIntensity)]:[]))]);
     materials.set(mat,id);
-    for(const [slot,target] of [['map','DiffuseColor'],['normalMap','NormalMap'],['emissiveMap','EmissiveColor']]){
+    for(const [slot,target,scalar] of [['map','DiffuseColor'],['normalMap','NormalMap'],['emissiveMap','EmissiveColor'],
+      ['metalnessMap','ReflectionFactor',{channel:2,factor:mat.metalness??0}],['roughnessMap','ShininessExponent',{channel:1,factor:mat.roughness??.5}]]){
       const tex=mat[slot];
       if(!tex) continue;
-      if(!textures.has(tex)){
+      if(!textures.has(tex)) textures.set(tex,new Map());
+      const entries=textures.get(tex),key=scalar?`scalar:${scalar.channel}:${scalar.factor}`:'color';
+      if(!entries.has(key)){
         const file='Sculta-'+serial+'.png';
-        const image=png(tex);
+        const image=png(tex,scalar);
         budget(image.length);
         const video=add('Video',file,'Clip',[field('Type','Clip'),field('Filename',file),field('RelativeFilename',file),field('Content',image)]);
         const tid=add('Texture',file,'TextureVideoClip',[field('Type','TextureVideoClip'),field('Version',int(202)),
           field('FileName',file),field('RelativeFilename',file),props()]);
-        link(video,tid);textures.set(tex,tid);
+        link(video,tid);entries.set(key,tid);
       }
-      link(textures.get(tex),id,target);
+      link(entries.get(key),id,target);
     }
     return id;
   }

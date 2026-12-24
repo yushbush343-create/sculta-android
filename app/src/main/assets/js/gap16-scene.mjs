@@ -124,12 +124,19 @@ function normalizeMeta(meta){
   const tags=list(meta.tags,MAX_TAGS,v=>string(v,'tag',40));
   const links=list(meta.links,MAX_LINKS,id);
   const linkedAsset=meta.linkedAsset==null?undefined:validateLinkedAsset(meta.linkedAsset);
-  return {version:1,id:id(meta.id),tags,links,...(linkedAsset?{linkedAsset}:{})};
+  const linkedProject=meta.linkedProject==null?undefined:validateLinkedProject(meta.linkedProject);
+  return {version:1,id:id(meta.id),tags,links,...(linkedAsset?{linkedAsset}:{}),...(linkedProject?{linkedProject}:{})};
 }
 export function validateLinkedAsset(value){
   if(!value||typeof value!=='object'||! /^[a-f0-9]{64}$/.test(value.sha256??'')||!Number.isSafeInteger(value.byteLength)||value.byteLength<1||value.byteLength>256*1024*1024)
     throw Error('Invalid linked asset reference.');
   return {sha256:value.sha256,byteLength:value.byteLength,label:string(value.label??'Asset','asset label',120)};
+}
+export function validateLinkedProject(value){
+  if(!value||typeof value!=='object'||Array.isArray(value)||value.version!==1||Object.keys(value).some(k=>!['version','projectId','objectId','sha256','byteLength','label','geometryHash'].includes(k))||
+    !/^[a-f0-9]{64}$/.test(value.sha256??'')||! /^[a-f0-9]{64}$/.test(value.geometryHash??'')||!Number.isSafeInteger(value.byteLength)||value.byteLength<1||value.byteLength>25*1024*1024)
+      throw Error('Invalid external project link.');
+  return {version:1,projectId:id(value.projectId),objectId:id(value.objectId),sha256:value.sha256,byteLength:value.byteLength,label:string(value.label,'external project label',120),geometryHash:value.geometryHash};
 }
 export function ensureSceneMetadata(object){
   if(!object||typeof object!=='object')throw Error('Invalid scene object.');

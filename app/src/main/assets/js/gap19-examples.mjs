@@ -19,6 +19,8 @@ const examples=[
   op('exportglb','Export GLB',[{op:'export',format:'glb'}],fileExport),
   op('import','Import local model',[{op:'import'}],{'file.import':'Open the existing Android file chooser'}),
   op('exportproject','Save editable copy',[{op:'export',format:'scultaproject'}],fileExport),
+  op('savemesh','Save selected mesh to Library',[{op:'asset-save',kind:'mesh'}],{'asset.save':'Save a new local asset with user-entered name, category and author/license; no overwrite'}),
+  op('savematerial','Save selected material to Library',[{op:'asset-save',kind:'material'}],{'asset.save':'Save a new local material with user-entered attribution; no overwrite'}),
   op('cleanup','Clean indexed mesh',[{op:'mesh-cleanup'}],{'mesh.edit':'Remove duplicate and degenerate triangles while preserving matching UV seams'}),
   op('normals','Repair face winding',[{op:'mesh-normals'}],{'mesh.edit':'Repair consistent face winding on the selected mesh'}),
   op('rename','Name environment detail',[{op:'rename',name:'Environment detail'}],{'scene.metadata':'Rename selected static mesh'}),
@@ -27,6 +29,18 @@ const examples=[
     {time:0,offset:[0,0,0],rotation:[0,0,0,1],scale:[1,1,1],ease:[.25,.1,.25,1]},
     {time:.75,offset:[0,.4,0],rotation:[0,0,.13052619222005157,.9914448613738104],scale:[1,1,1]},
     {time:1.5,offset:[0,0,0],rotation:[0,0,0,1],scale:[1,1,1]}]}],{'animation.edit':'Add a new editable transform track to the selected unanimated object'}),
+  {...base('meshplinth','Machined display plinth'),permissions:{'nodes.geometry':'Preview and insert a bounded editable geometry node group'},
+    operators:[{id:'create',label:'Create display plinth',steps:[{op:'mesh-group-insert',node:'plinth'}]}],
+    nodes:[{id:'plinth',label:'Display plinth',graph:{type:'mesh-group',title:'Machined display plinth',
+      members:[
+       {id:'base',op:'box',size:[2,.18,1.6]},
+       {id:'collar',op:'cylinder',radius:.55,height:.25,segments:32},
+       {id:'raise',op:'translate',input:'collar',offset:[0,.215,0]},
+       {id:'cap',op:'sphere',radius:.37,segments:24,rings:12},
+       {id:'compress',op:'scale',input:'cap',factor:[1,.5,1]},
+       {id:'top',op:'translate',input:'compress',offset:[0,.525,0]},
+       {id:'join',op:'join',inputs:['base','raise','top']}],
+      output:'join',material:{color:'#83909a',roughness:.32,metalness:.65}}}]},
   {...base('terrain','Layered dunes'),permissions:{'nodes.geometry':'Insert a typed terrain height group into Landscape preview'},nodes:[{id:'dunes',label:'Layered dunes',graph:{type:'terrain-group',title:'Layered dunes',input:'height',members:[{id:'ripple',op:'noise',value:8},{id:'soft',op:'scale',input:'ripple',value:.35},{id:'join',op:'add',input:'height',other:'soft'}],output:'join'}}]}
 ];
 export function addonExamples(){return structuredClone(examples);}

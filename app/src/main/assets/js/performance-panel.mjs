@@ -30,7 +30,11 @@ export function bindPerformance(view) {
     const value=input.type==='checkbox' ? input.checked : Number(input.value);
     apply({...settings,name:'custom',[name]:value});
   };
-  field('reset').onclick=()=>apply();
+  field('reset').onclick=()=>{apply();pageToggle.checked=false;view.setScenePaging(false);};
+  const pageToggle=document.createElement('input'),pageLabel=document.createElement('label');
+  pageToggle.type='checkbox';pageToggle.id='perf-scene-paging';pageLabel.htmlFor=pageToggle.id;
+  pageLabel.append(pageToggle,document.createTextNode(' Budgeted scene preview (temporarily hides distant static meshes; exports stay full)'));
+  field('reset').after(pageLabel);pageToggle.addEventListener('change',event=>{event.stopPropagation();view.setScenePaging(pageToggle.checked);});
   const samples=[];
   field('sample').onclick=()=>{
     let raw;
@@ -121,6 +125,8 @@ export function bindPerformance(view) {
       ...(d.geometryBytes!==undefined?[`Geometry buffers ${(d.geometryBytes/1048576).toFixed(1)} MiB`]:[]),
       ...(d.textureBytes!==undefined?[`Texture data estimate ${(d.textureBytes/1048576).toFixed(1)} MiB`]:[]),
       ...(d.instancesPreview?.instances?[`Instance preview ${d.instancesPreview.instances} objects (${d.instancesPreview.drawsAvoided} draws avoided)`]:[]),
+      ...(d.pagesPreview?.pages?[`Scene pages ${d.pagesPreview.pages} · ${d.pagesPreview.hidden} meshes temporarily hidden · ${d.pagesPreview.triangles.toLocaleString()} preview tris`]:[]),
+      ...(d.texturePreview?.entries?[`Texture preview ${d.texturePreview.entries} maps · ${(d.texturePreview.bytes/1048576).toFixed(1)} MiB derivative budget · ${(d.texturePreview.savedBytes/1048576).toFixed(1)} MiB smaller sampled maps`]:[]),
       ...(d.lods?.entries?[`Preview LODs ${d.lods.entries} (${d.lods.savedTriangles} triangles avoided)`]:[]),
       ...(d.governorScale<1?[`Auto scale ${Math.round(d.governorScale*100)}%`]:[]),
       d.over?'Over budget. Preview resolution reduced.':'Within budget'

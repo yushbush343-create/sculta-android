@@ -92,7 +92,7 @@ export function createSyncSession(nodes,{now=()=>Date.now(),leaseMs=30_000,owner
   function setPresence(token,value){
     const a=actor(token);
     if(value===null){presence.delete(a.id);return;}
-    if(!value||typeof value!=='object'||(value.selected!==null&&!graph.get(value.selected)))throw Error('Invalid selection presence.');
+    if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==1||!own(value,'selected')||(value.selected!==null&&!graph.get(value.selected)))throw Error('Invalid selection presence.');
     presence.set(a.id,{actorId:a.id,selected:value.selected,time:now()});
   }
   function listPresence(token){

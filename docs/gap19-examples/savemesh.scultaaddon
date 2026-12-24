@@ -1,0 +1,27 @@
+{
+  "manifest": {
+    "schema": 1,
+    "sdk": 1,
+    "id": "sculta.example.savemesh",
+    "version": "1.0.0",
+    "name": "Save selected mesh to Library",
+    "permissions": {
+      "asset.save": "Save a new local asset with user-entered name, category and author/license; no overwrite"
+    },
+    "dependencies": {},
+    "operators": [
+      {
+        "id": "run",
+        "label": "Save selected mesh to Library",
+        "steps": [
+          {
+            "op": "asset-save",
+            "kind": "mesh"
+          }
+        ]
+      }
+    ],
+    "nodes": []
+  },
+  "sha256": "283ebeb744df1465f46bc39c63f86546966088da2eaff1a1ee6f1723fd07031a"
+}

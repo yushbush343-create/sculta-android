@@ -42,6 +42,7 @@ import java.util.concurrent.TimeUnit;
 public final class MainActivity extends Activity {
     private static final String TAG = "ScultaMobile";
     private static final int REQUEST_IMPORT = 4101;
+    private static final int REQUEST_EXTERNAL_PROJECT = 4121;
     private static final int REQUEST_EXPORT = 4102;
     private static final int REQUEST_TEXTURE = 4103;
     private static final int REQUEST_REFERENCE = 4105;
@@ -399,6 +400,19 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void chooseExternalProject() {
+            runOnUiThread(() -> {
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("*/*");
+                intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                        "application/octet-stream", "application/json", "application/vnd.sculta.project+json"
+                });
+                startActivityForResult(intent, REQUEST_EXTERNAL_PROJECT);
+            });
+        }
+
+        @JavascriptInterface
         public void chooseVoice() { chooseAudioFile(REQUEST_VOICE); }
 
         @JavascriptInterface
@@ -476,6 +490,7 @@ public final class MainActivity extends Activity {
         Uri uri = data.getData();
         if (requestCode == REQUEST_EXPORT) saveToUri(uri);
         else if (requestCode == REQUEST_IMPORT) importFromUri(uri);
+        else if (requestCode == REQUEST_EXTERNAL_PROJECT) importExternalProjectFromUri(uri);
         else if (requestCode == REQUEST_TEXTURE || requestCode == REQUEST_REFERENCE)
             importTextureFromUri(uri, requestCode == REQUEST_REFERENCE);
         else if (requestCode == REQUEST_VOICE || requestCode == REQUEST_AUDIO) new Thread(() -> {
@@ -528,6 +543,27 @@ public final class MainActivity extends Activity {
         } catch (IOException exception) {
             notifyPage("onNativeImportError", false, exception.getMessage());
         }
+    }
+
+    private void importExternalProjectFromUri(Uri uri) {
+        new Thread(() -> {
+            try (InputStream input = getContentResolver().openInputStream(uri)) {
+                if (input == null) throw new IOException("Could not open external source project.");
+                String name = queryDisplayName(uri);
+                String lower = name.toLowerCase(java.util.Locale.ROOT);
+                if (!(lower.endsWith(".scultaproject") || lower.endsWith(".scultabundle")))
+                    throw new IOException("Choose a saved .scultaproject or .scultabundle source.");
+                byte[] bytes = readLimited(input, MAX_IMPORT_BYTES);
+                String script = "window.onNativeExternalProjectImport && window.onNativeExternalProjectImport(" +
+                        JSONObject.quote(name) + "," +
+                        JSONObject.quote(Base64.encodeToString(bytes, Base64.NO_WRAP)) + ");";
+                runOnUiThread(() -> {
+                    if (webView != null) webView.evaluateJavascript(script, null);
+                });
+            } catch (IOException | SecurityException error) {
+                notifyPage("onNativeExternalProjectImportError", false, error.getMessage());
+            }
+        }).start();
     }
 
     private void importTextureFromUri(Uri uri, boolean reference) {

@@ -10,7 +10,8 @@ export function connectDevSync(base,session={},fetcher=globalThis.fetch){
  const {sessionId,token}=session;
  async function request(method,args=[],extra={},auth=token){
   const r=await fetcher(origin.origin+'/gap16-sync',{method:'POST',headers:{'Content-Type':'application/json',...(auth?{Authorization:'Bearer '+auth}:{})},body:JSON.stringify({method,args,sessionId,...extra}),credentials:'omit',cache:'no-store',redirect:'error'});
-  const reply=await r.json();
+  const raw=await r.text();
+  let reply;try{reply=JSON.parse(raw);}catch{throw Error('Invalid localhost synchronization response (HTTP '+r.status+', '+raw.length+' bytes). Reconnect or retry.');}
   if(!r.ok||reply?.ok!==true)throw Error(reply?.error??'Synchronization failed.');
   return reply.value;
  }

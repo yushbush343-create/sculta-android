@@ -3,7 +3,7 @@ import {isFabric,followsRig} from './wardrobe.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {clips} from './morph.mjs';
 import {fbxSceneAttribute} from './fbx-scene-attributes.mjs';
-import {fbxUvSets,fbxMaterialWarnings,fbxMaterialScalars} from './fbx-material-uv.mjs';
+import {fbxUvSets,fbxMaterialWarnings,fbxMaterialScalars,validateFbxScalarTexture} from './fbx-material-uv.mjs';
 
 const finite=a=>a.every(Number.isFinite);
 const maps=['map','normalMap','metalnessMap','roughnessMap','emissiveMap','aoMap'];
@@ -97,10 +97,11 @@ export function preflight(view,format,selected="",faceBones=false) {
         images++;
         const tex=mat[slot];
         if(fbx) continue;
-        if(binary&&['metalnessMap','roughnessMap','aoMap'].includes(slot)){
+        if(binary&&slot==='aoMap'){
           warn(slot+' is omitted from FBX. Use GLB for PBR.');
           continue;
         }
+        if(binary&&['metalnessMap','roughnessMap'].includes(slot))try{validateFbxScalarTexture(tex);}catch(e){error(e.message);}
         if(binary&&(tex.channel||tex.rotation||tex.offset.x||tex.offset.y||tex.repeat.x!==1||tex.repeat.y!==1))
           error('FBX needs untransformed UV0 textures. Use GLB.');
         if(!tex.image?.width||!tex.image?.height) error(slot+' image unavailable.');
@@ -154,7 +155,7 @@ export function preflight(view,format,selected="",faceBones=false) {
   } else if(binary){
     if(targets) warnings.push(faceBones?'Expressions go onto bones below the head. Other shape keys are left out.':'FBX exports position blend shapes. Roblox ignores them.');
     if(selected&&!animations.some(a=>a.name===selected)) errors.push('Select an available clip.');
-    warnings.push('Binary FBX 7.4 · meters before scaling. Animation sampled at 30 fps. Base color, normal and emissive images are embedded.');
+    warnings.push('Binary FBX 7.4 · meters before scaling. Animation sampled at 30 fps. Base color, normal, emissive, and baked roughness/metallic images are embedded. FBX material interpretation varies by importer.');
   } else warnings.push('GLB · Y up, meters. No unit conversion. Save a project for editable layers, masks, cages and rig controls.');
   if((studio||binary)&&root.getObjectByName('LowerTorso_Geo')){
     const avatar=inspectR15(root);

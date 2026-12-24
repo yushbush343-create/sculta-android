@@ -36,9 +36,36 @@ export function sculptGestureProfile(prefs,brush,mode){
  const tool=mode==='paint'?'mask-paint':mode==='erase'?'mask-erase':brush;
  return cleanSculptNav((sculptTools.has(tool)&&prefs?.sculptToolNavigation?.[tool])||prefs?.sculptNavigation);
 }
+const pickTools=Object.freeze({vertex:'Vertex selection',edge:'Edge selection',face:'Face selection',
+ 'cage-points':'Retopology points','cage-add':'Retopology add density','cage-erase':'Retopology erase density'});
+const editTools=Object.freeze({'texture-paint':'Texture paint','texture-erase':'Texture erase','texture-mask-hide':'Texture mask hide','texture-mask-show':'Texture mask reveal',
+ 'texture-pick':'Texture color picker','texture-select':'UV island selection','texture-seam':'UV seam toggle',
+ 'weight-add':'Weight add','weight-erase':'Weight reduce','weight-replace':'Weight set target','weight-smooth':'Weight smooth'});
+const pickDefaults={one:'orbit',two:'zoom-pan',speed:1,tap:'select'};
+const editDefaults={one:'edit',two:'none',speed:1};
+const pickChoices={one:[['orbit','Orbit'],['pan','Pan']],two:[['zoom-pan','Zoom + pan'],['zoom-orbit','Zoom + orbit']],tap:[['select','Edit / select'],['none','Navigation only']]};
+const editOne=[['edit','Edit with finger or pen'],['pan','Finger pans; pen edits'],['orbit','Finger orbits; pen edits']];
+const editTwo=[['none','Cancel edit; no navigation'],...sculptTwo];
+function cleanPick(value){return {...cleanNav(value),tap:enumValue(value?.tap,['select','none'],'select')};}
+function cleanEdit(value){return {one:enumValue(value?.one,editOne.map(([v])=>v),'edit'),two:enumValue(value?.two,editTwo.map(([v])=>v),'none'),speed:enumValue(value?.speed,sculptSpeeds,1)};}
+function assignProfile(prefs,field,tools,tool,profile,defaults,clean){
+ const p=normalizeWorkspacePrefs(prefs);
+ if(!Object.hasOwn(tools,tool))throw Error('Unknown editor gesture tool');
+ if(profile===null)delete p[field][tool];
+ else{
+  const normalized=clean(profile);
+  if(Object.keys(defaults).some(key=>normalized[key]!==profile?.[key]))throw Error('Unsupported editor gesture');
+  p[field][tool]=normalized;
+ }
+ return p;
+}
+export const assignPickGesture=(prefs,tool,profile)=>assignProfile(prefs,'pickNavigation',pickTools,tool,profile,pickDefaults,cleanPick);
+export const assignEditGesture=(prefs,tool,profile)=>assignProfile(prefs,'editNavigation',editTools,tool,profile,editDefaults,cleanEdit);
+export const resolvePickGesture=(prefs,tool)=>cleanPick(Object.hasOwn(pickTools,tool)?prefs?.pickNavigation?.[tool]:null);
+export const resolveEditGesture=(prefs,tool)=>cleanEdit(Object.hasOwn(editTools,tool)?prefs?.editNavigation?.[tool]:null);
 export function defaultWorkspacePrefs(){
  return {version:1,layout:'studio',dock:'auto',density:'standard',split:'balanced',favorites:[],collapsed:{},
-        shortcuts:{find:'ctrl+k',full:'f',quick:'q'},navigation:{one:'orbit',two:'zoom-pan',speed:1},workspaceNavigation:{},sculptNavigation:defaultSculptGesture(),sculptToolNavigation:{},toolShortcuts:{},toolHolds:{},panelOrder:[],presets:{}};
+        shortcuts:{find:'ctrl+k',full:'f',quick:'q'},navigation:{one:'orbit',two:'zoom-pan',speed:1},workspaceNavigation:{},sculptNavigation:defaultSculptGesture(),sculptToolNavigation:{},pickNavigation:{},editNavigation:{},toolShortcuts:{},toolHolds:{},panelOrder:[],presets:{}};
 }
 const validPresetName=name=>typeof name==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9 ._-]{0,31}$/.test(name)&&!['constructor','prototype'].includes(name);
 function cleanNav(value){return {one:enumValue(value?.one,['orbit','pan'],'orbit'),two:enumValue(value?.two,['zoom-pan','zoom-orbit'],'zoom-pan'),speed:enumValue(value?.speed,[.5,1,1.5],1)};}
@@ -65,6 +92,8 @@ export function normalizeWorkspacePrefs(value,includePresets=true){
  }
  p.navigation=cleanNav(value.navigation);
  p.sculptNavigation=cleanSculptNav(value.sculptNavigation);
+ for(const [field,tools,clean] of [['pickNavigation',pickTools,cleanPick],['editNavigation',editTools,cleanEdit]])
+  for(const tool of Object.keys(tools))if(value[field]?.[tool]&&typeof value[field][tool]==='object')p[field][tool]=clean(value[field][tool]);
  for(const tool of sculptTools)if(value.sculptToolNavigation?.[tool]&&typeof value.sculptToolNavigation[tool]==='object')p.sculptToolNavigation[tool]=cleanSculptNav(value.sculptToolNavigation[tool]);
  for(const mode of MODES)if(mode!=='all'&&value.workspaceNavigation?.[mode]&&typeof value.workspaceNavigation[mode]==='object')p.workspaceNavigation[mode]=cleanNav(value.workspaceNavigation[mode]);
  if(includePresets&&value.presets&&typeof value.presets==='object') {
@@ -193,6 +222,8 @@ export function mountWorkspacePreferences(view,{mode,panels,layout,notify,locate
  const storage=createPrefsStore(localStorageOrNull());
  let prefs=storage.read();
  view.resolveSculptGestureProfile=()=>sculptGestureProfile(prefs,view.sculptSettings.brush,view.sculptSettings.mode);
+ view.resolvePickGestureProfile=tool=>resolvePickGesture(prefs,tool);
+ view.resolveEditGestureProfile=tool=>resolveEditGesture(prefs,tool);
  const el=id=>document.getElementById(id),shell=document.querySelector('.app-shell'),workspace=document.querySelector('main.workspace');
  const editor=workspace.querySelector('.editor-panel'),preview=workspace.querySelector('.preview-panel'),mcp=el('mcp-heading')?.closest('section');
  const originalMainNext=workspace.nextElementSibling;
@@ -241,6 +272,12 @@ export function mountWorkspacePreferences(view,{mode,panels,layout,notify,locate
    const single=one==='brush'?'Finger edits':one==='pan'?'Finger pans':'Finger orbits';
    const multi={'zoom-pan-twist':'zoom, pan & twist','zoom-pan':'zoom & pan','zoom-orbit':'zoom & orbit','zoom-only':'zoom only'}[two];
    message=single+' · Pen/mouse edits · Two fingers: '+multi+'.';
+  }else if(view.editGestureTool?.()){
+   const profile=view.resolveEditGestureProfile(view.editGestureTool());
+   message=(profile.one==='edit'?'Finger edits':profile.one==='pan'?'Finger pans':'Finger orbits')+' · Pen/mouse edits · Two fingers cancel'+(profile.two==='none'?'.':' then navigate.');
+  }else if(!view.paint&&!view.weights&&Object.hasOwn(pickTools,view.pickGestureTool?.())){
+   const p=view.resolvePickGestureProfile(view.pickGestureTool());
+   message=(p.tap==='select'?'Tap to edit':'Finger navigation only; mouse/pen edit')+' · Drag: '+p.one+' · Pinch: '+p.two.replace('zoom-','zoom + ')+'.';
   }
   if(instructions.textContent!==message)instructions.textContent=message;
  }
@@ -253,9 +290,10 @@ export function mountWorkspacePreferences(view,{mode,panels,layout,notify,locate
  import('../vendor/three/build/three.module.js').then(({TOUCH})=>{touchConstants.pan=TOUCH.PAN;touchConstants['zoom-orbit']=TOUCH.DOLLY_ROTATE;applyNavigation();}).catch(()=>{});
  let appliedNavigation='';
  function applyNavigation(){
-  if(view.activePointers?.size)return;
+  if(view.activePointers?.size||view.editGestureNavigationActive?.())return;
   refreshCanvasInstructions();
-  const nav=navigationProfile(prefs,view.sculptMode||view.paint||view.retopo||view.weights||view.componentMode!=='object',mode.value);
+  const pickTool=view.sculptMode||view.paint||view.weights?null:view.pickGestureTool?.();
+  const nav=Object.hasOwn(pickTools,pickTool)?resolvePickGesture(prefs,pickTool):navigationProfile(prefs,view.sculptMode||view.paint||view.weights,mode.value);
   const one=touchConstants[nav.one]??touchConstants.orbit,two=touchConstants[nav.two]??touchConstants['zoom-pan'];
   const key=[one,two,nav.speed].join(':');
   if(key===appliedNavigation)return;
@@ -313,6 +351,7 @@ export function mountWorkspacePreferences(view,{mode,panels,layout,notify,locate
  });
  window.addEventListener('blur',cancelHold);
  window.addEventListener('sculta-native-pause',cancelHold);
+ window.addEventListener('sculta-native-pause',()=>queueMicrotask(applyNavigation));
  function applyLayout(){
   const wide=media.matches;if(view.activePointers?.size||view.sculptStroke||view.paint?.drawing||view.weights?.drawing)return;
   const oldLayout=[document.body.dataset.gap17Layout,document.body.dataset.gap17Dock,document.body.dataset.gap17Density,document.body.dataset.gap17Split,document.body.dataset.gap17Wide].join(':');
@@ -365,7 +404,7 @@ export function mountWorkspacePreferences(view,{mode,panels,layout,notify,locate
   const close=node('button','Close',{type:'button','aria-label':'Close '+title.toLowerCase()});
   close.onclick=()=>host.close(); header.append(h,close);host.append(header);
  }
- let navigationScope='all',sculptNavigationScope='all';
+ let navigationScope='all',sculptNavigationScope='all',pickScope='vertex',editScope='texture-paint';
  function preferencePanel(){
   dialog.replaceChildren();dialogHeader(dialog,'gap17-settings-title','Workspace layout');
   dialog.append(node('p','Personalize the editor. These preferences are local and never change the model.'));
@@ -384,7 +423,7 @@ export function mountWorkspacePreferences(view,{mode,panels,layout,notify,locate
   const up=node('button','Move earlier',{type:'button',id:'gap17-panel-earlier'}),down=node('button','Move later',{type:'button',id:'gap17-panel-later'});
   up.onclick=()=>move(-1);down.onclick=()=>move(1);orderFields.append(up,down);dialog.append(orderFields);
   dialog.append(node('h3','Viewport gestures'));
-  dialog.append(node('p','Object navigation uses these mappings. Sculpt-specific mappings are below. Component editing, texture paint, retopology and weights retain their existing gestures.'));
+  dialog.append(node('p','Object navigation uses these mappings. Specific sculpt, component, retopology, texture and weight gesture controls appear below.'));
   const gesture=node('div','',{class:'gap17-field-grid'});
   selectField(gesture,'gap17-navigation-scope','Gesture profile',[['all','Default across workspaces'],...Array.from(mode.options).filter(o=>o.value!=='all').map(o=>[o.value,o.text])],navigationScope,v=>{navigationScope=v;preferencePanel();el('gap17-navigation-scope').focus();});
   const currentNav=navigationProfile(prefs,false,navigationScope);
@@ -414,7 +453,33 @@ export function mountWorkspacePreferences(view,{mode,panels,layout,notify,locate
   const resetGesture=node('button',sculptNavigationScope==='all'?'Restore sculpt gesture defaults':'Use sculpt default for this tool',{type:'button',id:'gap17-sculpt-reset'});
   resetGesture.onclick=()=>{save(assignSculptGesture(prefs,sculptNavigationScope,null),{announce:true});preferencePanel();el('gap17-sculpt-reset').focus();};
   sculptFields.append(resetGesture);
-  dialog.append(sculptFields,node('h3','Keyboard shortcuts'));
+  dialog.append(sculptFields,node('h3','Selection and retopology gestures'));
+  dialog.append(node('p','One-finger drag and two-finger pinch move the camera. Select whether a short tap edits; camera movement and multi-touch never create a pick. Mouse and pen selection remain available.'));
+  const pickFields=node('div','',{class:'gap17-field-grid'});
+  selectField(pickFields,'gap17-pick-scope','Pick tool',Object.entries(pickTools),pickScope,v=>{pickScope=v;preferencePanel();el('gap17-pick-scope').focus();});
+  const pick=(key,value)=>save(assignPickGesture(prefs,pickScope,{...resolvePickGesture(prefs,pickScope),[key]:value}),{announce:true});
+  const p=resolvePickGesture(prefs,pickScope);
+  selectField(pickFields,'gap17-pick-one','Drag (pick tools)',pickChoices.one,p.one,v=>pick('one',v));
+  selectField(pickFields,'gap17-pick-two','Pinch (pick tools)',pickChoices.two,p.two,v=>pick('two',v));
+  selectField(pickFields,'gap17-pick-tap','Finger tap',pickChoices.tap,p.tap,v=>pick('tap',v));
+  const speedChoices=[['0.5','Precise · 0.5×'],['1','Normal · 1×'],['1.5','Fast · 1.5×']];
+  selectField(pickFields,'gap17-pick-speed','Pick navigation sensitivity',speedChoices,p.speed,v=>pick('speed',Number(v)));
+  const pickReset=node('button','Restore this pick tool default',{type:'button',id:'gap17-pick-reset'});
+  pickReset.onclick=()=>{save(assignPickGesture(prefs,pickScope,null),{announce:true});preferencePanel();el('gap17-pick-reset').focus();};
+  pickFields.append(pickReset);
+  dialog.append(pickFields,node('h3','Texture and weight canvas gestures'));
+  dialog.append(node('p','These map gestures on the 3D viewport. UV map painting stays editable. A second touch cancels the pending edit; pen and primary mouse always edit.'));
+  const editFields=node('div','',{class:'gap17-field-grid'});
+  selectField(editFields,'gap17-edit-scope','Paint tool',Object.entries(editTools),editScope,v=>{editScope=v;preferencePanel();el('gap17-edit-scope').focus();});
+  const editNav=(key,value)=>save(assignEditGesture(prefs,editScope,{...resolveEditGesture(prefs,editScope),[key]:value}),{announce:true});
+  const e=resolveEditGesture(prefs,editScope);
+  selectField(editFields,'gap17-edit-one','One finger (paint)',editOne,e.one,v=>editNav('one',v));
+  selectField(editFields,'gap17-edit-two','Two fingers (paint)',editTwo,e.two,v=>editNav('two',v));
+  selectField(editFields,'gap17-edit-speed','Paint navigation sensitivity',speedChoices,e.speed,v=>editNav('speed',Number(v)));
+  const editReset=node('button','Restore this paint tool default',{type:'button',id:'gap17-edit-reset'});
+  editReset.onclick=()=>{save(assignEditGesture(prefs,editScope,null),{announce:true});preferencePanel();el('gap17-edit-reset').focus();};
+  editFields.append(editReset);
+  dialog.append(editFields,node('h3','Keyboard shortcuts'));
   const shortcuts=node('div','',{class:'gap17-field-grid'});
   for(const [action,label] of [['find','Find tools'],['full','Full viewport'],['quick','Quick actions']]){
    selectField(shortcuts,'gap17-key-'+action,label,shortcutChoices.map(k=>[k,labelFor(k)]),prefs.shortcuts[action],(key,s)=>{
@@ -423,7 +488,7 @@ export function mountWorkspacePreferences(view,{mode,panels,layout,notify,locate
    });
   }
   dialog.append(shortcuts,node('p','Shortcuts are ignored while typing. Undo/redo remain Ctrl + Z / Ctrl + Shift + Z.'),node('h3','Edit tool shortcuts'));
-  dialog.append(node('p','Configure the current workspace’s safe tool selection or playback shortcuts. No transform, brush stroke or export runs automatically. Sculpt canvas gestures are configured separately above.'));
+  dialog.append(node('p','Configure the current workspace’s safe tool selection or playback shortcuts. No transform, brush stroke or export runs automatically. Canvas gestures are configured separately above.'));
   if(Object.hasOwn(toolCommands,mode.value)){
    const toolFields=node('div','',{class:'gap17-field-grid'});
    for(const [command,label] of Object.entries(toolCommands[mode.value])){

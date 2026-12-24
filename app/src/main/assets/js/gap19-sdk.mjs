@@ -4,14 +4,15 @@ import {validateJsonData,assertStableId} from './gap1519-contract.mjs';
 import {createMaterialSettings,updateMaterialSettings} from './material-core.mjs';
 import {validateGraph,graph,node,freeId} from './surface-graph.mjs';
 import {validateTerrainNode} from './gap19-terrain.mjs';
+import {validateMeshGroup,previewMeshGroup} from './gap19-mesh-node.mjs';
 import {validateAddonMotion,validateAddonAnimationContext,planAddonMotion} from './gap19-animation.mjs';
 
 const PACKAGE_LIMIT=256*1024, STORE_LIMIT=2*1024*1024, MAX_INSTALLED=24, MAX_STEPS=64;
 const BOUND=10_000, SCALE_MIN=.0001;
 const ID=/^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/, VERSION=/^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
-const PERMISSIONS=Object.freeze(['scene.transform','scene.metadata','animation.edit','material.edit','mesh.edit','nodes.material','nodes.geometry','file.export','file.import']);
+const PERMISSIONS=Object.freeze(['scene.transform','scene.metadata','animation.edit','asset.save','material.edit','mesh.edit','nodes.material','nodes.geometry','file.export','file.import']);
 const EXPORT_FORMATS=Object.freeze(['glb','binaryfbx','obj','scultaproject','png']);
-const OP_PERMISSION=Object.freeze({move:'scene.transform',rename:'scene.metadata',visibility:'scene.metadata','animation-track':'animation.edit',rotate:'scene.transform',scale:'scene.transform',material:'material.edit','mesh-cleanup':'mesh.edit','mesh-normals':'mesh.edit',export:'file.export',import:'file.import'});
+const OP_PERMISSION=Object.freeze({move:'scene.transform',rename:'scene.metadata',visibility:'scene.metadata','animation-track':'animation.edit','asset-save':'asset.save','mesh-group-insert':'nodes.geometry',rotate:'scene.transform',scale:'scene.transform',material:'material.edit','mesh-cleanup':'mesh.edit','mesh-normals':'mesh.edit',export:'file.export',import:'file.import'});
 const has=(o,k)=>Object.hasOwn(o,k);
 const clean=(v,maxBytes=PACKAGE_LIMIT)=>validateJsonData(v,{maxBytes,maxDepth:24,maxNodes:16000});
 const clone=v=>structuredClone(v);
@@ -33,6 +34,8 @@ function step(s){
     case 'material':record(s,['op','changes']);if(!s.changes||Array.isArray(s.changes)||typeof s.changes!=='object'||!Object.keys(s.changes).length)fail('Material changes required.'); updateMaterialSettings(createMaterialSettings(),s.changes);break;
     case 'export':record(s,['op','format']);if(!EXPORT_FORMATS.includes(s.format))fail('Unsupported addon export format.');break;
     case 'rename':record(s,['op','name']);label(s.name,120);break;
+    case 'asset-save':record(s,['op','kind']);if(!['mesh','material'].includes(s.kind))fail('Unsupported asset kind.');break;
+    case 'mesh-group-insert':record(s,['op','node']);addonId(s.node);break;
     case 'animation-track':record(s,['op','keys']);validateAddonMotion(s.keys);break;
     case 'visibility':record(s,['op','visible']);if(typeof s.visible!=='boolean')fail('Visibility must be a boolean.');break;
     case 'import':case 'mesh-cleanup':case 'mesh-normals':record(s,['op']);break;
@@ -52,13 +55,15 @@ function checkManifest(input){
     record(op,['id','label','steps']);addonId(op.id);label(op.label);if(ids.has(op.id))fail('Duplicate contribution.');ids.add(op.id);
     if(!Array.isArray(op.steps)||!op.steps.length||op.steps.length>MAX_STEPS||(totalSteps+=op.steps.length)>256)fail('Addon operator step quota exceeded.');
     for(const s of op.steps){step(s);if(!has(m.permissions,OP_PERMISSION[s.op]))fail('Operation requires declared permission '+OP_PERMISSION[s.op]);}
-    if(op.steps.some(s=>s.op==='export'||s.op==='import'||s.op.startsWith('mesh-')||s.op==='rename'||s.op==='visibility'||s.op==='animation-track')&&op.steps.length!==1)fail('File, metadata, animation or geometry actions must be single-step; cannot be mixed with other edits or repeated.');
+    if(op.steps.some(s=>s.op==='export'||s.op==='import'||s.op.startsWith('mesh-')||s.op==='rename'||s.op==='visibility'||s.op==='animation-track'||s.op==='asset-save')&&op.steps.length!==1)fail('File, metadata, animation, asset or geometry actions must be single-step; cannot be mixed with other edits or repeated.');
   }
   for(const n of m.nodes){
     record(n,['id','label','graph']);addonId(n.id);label(n.label);if(ids.has(n.id))fail('Duplicate contribution.');ids.add(n.id);
-    if(n.graph?.type==='terrain-group'){if(!has(m.permissions,'nodes.geometry'))fail('Geometry node requires declared permission.');validateTerrainNode(n.graph);}
-    else {if(!has(m.permissions,'nodes.material'))fail('Material node requires declared permission.');if(n.graph?.type!=='group')fail('Only typed material or terrain node groups are supported.');validateGraph(graph([n.graph,node('surface',freeId([n.graph]))]));}
+    if(n.graph?.type==='mesh-group'){if(!has(m.permissions,'nodes.geometry'))fail('Geometry node requires declared permission.');validateMeshGroup(n.graph);}
+    else if(n.graph?.type==='terrain-group'){if(!has(m.permissions,'nodes.geometry'))fail('Geometry node requires declared permission.');validateTerrainNode(n.graph);}
+    else {if(!has(m.permissions,'nodes.material'))fail('Material node requires declared permission.');if(n.graph?.type!=='group')fail('Only typed material, mesh or terrain node groups are supported.');validateGraph(graph([n.graph,node('surface',freeId([n.graph]))]));}
   }
+  for(const op of m.operators)for(const s of op.steps)if(s.op==='mesh-group-insert'&&!m.nodes.some(n=>n.id===s.node&&n.graph.type==='mesh-group'))fail('Unknown typed mesh node contribution.');
   return m;
 }
 async function hash(m){
@@ -91,8 +96,21 @@ function checkScene(input){
 }
 function checkFileContext(input){const s=clean(input,4096);record(s,['root','project','revision']);if(s.root!==null)assertStableId(s.root);label(s.project,120);if(!Number.isSafeInteger(s.revision)||s.revision<0)fail('Invalid project revision.');return s;}
 function geometryReport(raw){const r=clean(raw,1024);record(r,['before','after']);if(!Number.isSafeInteger(r.before)||!Number.isSafeInteger(r.after)||r.before<1||r.after<1||r.before>100000||r.after>100000)fail('Invalid geometry preview report.');return r;}
+function checkInsertionContext(input){
+ const s=clean(input,4096);record(s,['root','target','revision']);assertStableId(s.root);if(s.target!==null)assertStableId(s.target);
+ if(typeof s.revision!=='string'||s.revision.length>256)fail('Invalid mesh insertion revision.');
+ return s;
+}
+function checkAssetContext(input){
+ const s=clean(input,40960);record(s,['scene','details','revision']);s.scene=checkScene(s.scene);
+ record(s.details,['name','category','credit']);label(s.details.name,64);
+ for(const [k,max] of [['category',48],['credit',160]]){const value=s.details[k];if(typeof value!=='string'||value.length>max||value!==value.trim()||/[\x00-\x1f\x7f]/.test(value))fail('Invalid asset '+k+'.');}
+ if(!Number.isSafeInteger(s.revision)||s.revision<0)fail('Invalid asset project revision.');return s;
+}
 function makePlan(m,op,scene,host){
-  const single=op.steps[0];if(single.op==='animation-track'){const before=validateAddonAnimationContext(scene);return {before,after:null,action:clone(single),animation:planAddonMotion(before,single.keys),changes:['animation']};}
+  const single=op.steps[0];if(single.op==='asset-save'){const before=checkAssetContext(scene);return {action:clone(single),before,after:null,changes:[],asset:{kind:single.kind,details:clone(before.details)}};}
+  if(single.op==='mesh-group-insert'){const g=clone(m.nodes.find(n=>n.id===single.node).graph);return {action:clone(single),before:checkInsertionContext(scene),after:null,changes:['geometry'],meshGroup:{graph:g,report:previewMeshGroup(g)}};}
+  if(single.op==='animation-track'){const before=validateAddonAnimationContext(scene);return {before,after:null,action:clone(single),animation:planAddonMotion(before,single.keys),changes:['animation']};}
   if(single.op==='rename'||single.op==='visibility'){const before=checkScene(scene);if(typeof before.name!=='string'||typeof before.visible!=='boolean')fail('Missing selected metadata.');return {action:clone(single),before,after:null,changes:[single.op==='rename'?'name':'visible'],sceneEdit:single.op==='rename'?{name:single.name}:{visible:single.visible}};}
   if(op.steps[0].op.startsWith('mesh-')){if(typeof host?.geometryPreview!=='function')fail('Geometry preview unavailable.');const before=checkScene(scene),action=clone(op.steps[0]),geometry=geometryReport(host.geometryPreview(clone(action)));return {action,before,after:null,changes:['geometry'],geometry};}
   if(op.steps[0].op==='export'||op.steps[0].op==='import')return {action:clone(op.steps[0]),before:checkFileContext(scene),after:null,changes:[]};
@@ -128,7 +146,7 @@ export function createAddonRegistry({save=()=>{}}={}){
   }
   function mutate(id,callback){const old=entry(id),next=new Map(entries);next.set(id,callback(old));replace(next);}
   function allowed(e,permission){if(!e.enabled)fail('Addon is disabled.');if(!e.grants.includes(permission))fail('Addon permission denied: '+permission);}
-  function summary(e){const p=e.current,m=p.manifest;return {id:m.id,name:m.name,version:m.version,sha256:p.sha256,enabled:e.enabled,grants:[...e.grants],permissions:clone(m.permissions),dependencies:clone(m.dependencies),operators:m.operators.map(({id,label,steps})=>({id,label,permissions:[...new Set(steps.map(s=>OP_PERMISSION[s.op]))]})),nodes:m.nodes.map(({id,label,graph})=>({id,label,domain:graph.type==='terrain-group'?'geometry':'material'})),canRollback:!!e.previous};}
+  function summary(e){const p=e.current,m=p.manifest;return {id:m.id,name:m.name,version:m.version,sha256:p.sha256,enabled:e.enabled,grants:[...e.grants],permissions:clone(m.permissions),dependencies:clone(m.dependencies),operators:m.operators.map(({id,label,steps})=>({id,label,permissions:[...new Set(steps.map(s=>OP_PERMISSION[s.op]))],...(steps[0].op==='mesh-group-insert'?{meshNodeId:steps[0].node}:{})})),nodes:m.nodes.map(({id,label,graph})=>({id,label,domain:graph.type==='terrain-group'?'geometry':graph.type==='mesh-group'?'mesh':'material'})),canRollback:!!e.previous};}
   return Object.freeze({
     async prepare(input){const p=await verifyPackage(input);const token=clone(p);prepared.set(token,p);return token;},
     install(token,choice){const p=prepared.get(token);if(!p||!same(clean(token),p))fail('Review a valid prepared package first.');const grants=checkGrant(p,choice),id=p.manifest.id,prior=entries.get(id);
@@ -150,6 +168,12 @@ export function createAddonRegistry({save=()=>{}}={}){
     commit(token,host,signal){const stored=plans.get(token);plans.delete(token);if(!stored||!same(stored.plan,clean(token,65536)))fail('Create an unchanged preview plan before running.');if(signal?.aborted)fail('Addon execution cancelled.');if(stored.epoch!==epoch)fail('Stale addon preview.');
       const {plan,id,operator}=stored,e=entry(id),op=e.current.manifest.operators.find(x=>x.id===operator);for(const s of op.steps)allowed(e,OP_PERMISSION[s.op]);
       const recheck=()=>{if(signal?.aborted)fail('Addon execution cancelled.');if(stored.epoch!==epoch)fail('Stale addon preview.');};
+      if(plan.asset){
+        if(typeof host?.assetSnapshot!=='function'||typeof host?.assetSave!=='function')fail('Asset library unavailable.');
+        const guard=()=>{recheck();if(!same(checkAssetContext(host.assetSnapshot()),plan.before))fail('Asset context changed since preview.');recheck();};
+        guard();return host.assetSave(clone(plan.action),clone(plan.before),guard,signal);
+      }
+      if(plan.meshGroup){if(typeof host?.insertionSnapshot!=='function'||!same(checkInsertionContext(host.insertionSnapshot()),plan.before)||typeof host?.insertionApply!=='function')fail('Scene or selection changed since mesh preview.');recheck();return host.insertionApply(clone(plan.meshGroup.graph),clone(plan.before));}
       if(plan.animation){if(typeof host?.animationSnapshot!=='function'||!same(validateAddonAnimationContext(host.animationSnapshot()),plan.before)||typeof host?.animationApply!=='function')fail('Animation context changed since preview.');recheck();return host.animationApply(clone(plan.animation),clone(plan.before));}
       if(plan.sceneEdit){if(typeof host?.snapshot!=='function'||!same(checkScene(host.snapshot()),plan.before)||typeof host?.sceneEdit!=='function')fail('Scene metadata changed since preview.');recheck();return host.sceneEdit(clone(plan.action));}
       if(plan.geometry){if(typeof host?.snapshot!=='function'||!same(checkScene(host.snapshot()),plan.before)||typeof host?.geometryPreview!=='function'||!same(geometryReport(host.geometryPreview(clone(plan.action))),plan.geometry)||typeof host?.geometryApply!=='function')fail('Geometry or mesh changed since preview.');recheck();return host.geometryApply(clone(plan.action));}
@@ -160,10 +184,11 @@ export function createAddonRegistry({save=()=>{}}={}){
       return host.apply(clone(plan.after),clone(plan.before),[...plan.changes]);},
     cancel(token){plans.delete(token);},
     materialNode(id,nodeId){const e=entry(id);allowed(e,'nodes.material');const n=e.current.manifest.nodes.find(n=>n.id===nodeId&&n.graph.type==='group');if(!n)fail('Unknown material node.');return clone(n.graph);},
+    meshNode(id,nodeId){const e=entry(id);allowed(e,'nodes.geometry');const n=e.current.manifest.nodes.find(n=>n.id===nodeId&&n.graph.type==='mesh-group');if(!n)fail('Unknown typed mesh node.');return clone(n.graph);},
     terrainNode(id,nodeId){const e=entry(id);allowed(e,'nodes.geometry');const n=e.current.manifest.nodes.find(n=>n.id===nodeId&&n.graph.type==='terrain-group');if(!n)fail('Unknown terrain node.');return clone(n.graph);}
   });
 }
 export function createMacroRecorder(){
   let steps=null;
-  return Object.freeze({start(){steps=[];},get active(){return steps!==null;},get length(){return steps?.length??0;},record(input){if(!steps)fail('Start recording first.');if(steps.length>=MAX_STEPS)fail('64-step macro quota reached.');const s=step(clean(input));if(s.op==='import'||s.op==='export'||s.op.startsWith('mesh-')||s.op==='rename'||s.op==='visibility'||s.op==='animation-track')fail('File, metadata, animation and geometry operations cannot be recorded in grouped edit macros.');steps.push(s);},cancel(){steps=null;},stop(id,name){if(!steps?.length)fail('Record at least one edit.');const m={schema:1,sdk:1,id,version:'1.0.0',name,permissions:Object.fromEntries(steps.map(s=>[OP_PERMISSION[s.op],'Apply an explicitly recorded edit'])),dependencies:{},operators:[{id:'play',label:name,steps}],nodes:[]};const out=checkManifest(m);steps=null;return out;}});
+  return Object.freeze({start(){steps=[];},get active(){return steps!==null;},get length(){return steps?.length??0;},record(input){if(!steps)fail('Start recording first.');if(steps.length>=MAX_STEPS)fail('64-step macro quota reached.');const s=step(clean(input));if(s.op==='import'||s.op==='export'||s.op.startsWith('mesh-')||s.op==='rename'||s.op==='visibility'||s.op==='animation-track'||s.op==='asset-save')fail('File, metadata, animation, asset and geometry operations cannot be recorded in grouped edit macros.');steps.push(s);},cancel(){steps=null;},stop(id,name){if(!steps?.length)fail('Record at least one edit.');const m={schema:1,sdk:1,id,version:'1.0.0',name,permissions:Object.fromEntries(steps.map(s=>[OP_PERMISSION[s.op],'Apply an explicitly recorded edit'])),dependencies:{},operators:[{id:'play',label:name,steps}],nodes:[]};const out=checkManifest(m);steps=null;return out;}});
 }

@@ -35,3 +35,25 @@ export function fbxMaterialScalars(mat){
     BumpFactor:normalScale?Math.max(0,(normalScale.x+normalScale.y)/2):1
   };
 }
+
+/** Only the linear UV0, RGBA8 decoded source subset is currently baked. */
+export function validateFbxScalarTexture(texture){
+  if(texture.colorSpace!==''&&texture.colorSpace!=='srgb-linear')throw Error('FBX packed maps require a linear or unassigned color space.');
+  const {image}=texture;
+  if(!Number.isInteger(image?.width)||!Number.isInteger(image?.height)||image.width<=0||image.height<=0||image.width*image.height>4194304)
+    throw Error('FBX packed maps require decoded images up to 4 megapixels.');
+  if(image.data&&(!(image.data instanceof Uint8Array||image.data instanceof Uint8ClampedArray)||image.data.length!==image.width*image.height*4))throw Error('FBX packed maps require RGBA8 textures.');
+  if(texture.channel||texture.rotation||texture.offset.x||texture.offset.y||texture.repeat.x!==1||texture.repeat.y!==1)throw Error('FBX needs untransformed UV0 textures. Use GLB.');
+}
+
+/** Three and glTF use G=roughness and B=metalness. FBX's scalar texture
+ *  sockets accept grayscale; bake the material scalar into the source value.
+ *  The alpha channel is unrelated and must not attenuate the result. */
+export function bakeFbxScalarPixels(rgba,channel,factor){
+  if(channel!==1&&channel!==2)throw Error('Invalid FBX scalar channel.');
+  if(!Number.isFinite(factor)||factor<0||factor>1)throw Error('Invalid FBX scalar factor.');
+  if(!(rgba instanceof Uint8Array||rgba instanceof Uint8ClampedArray)||!rgba.length||rgba.length%4||rgba.length>4194304*4)throw Error('Invalid FBX RGBA8 texture data.');
+  const pixels=new Uint8ClampedArray(rgba.length);
+  for(let i=0;i<rgba.length;i+=4){const v=Math.round(rgba[i+channel]*factor);pixels[i]=pixels[i+1]=pixels[i+2]=v;pixels[i+3]=255;}
+  return pixels;
+}

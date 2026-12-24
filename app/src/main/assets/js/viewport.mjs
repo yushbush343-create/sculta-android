@@ -1,3 +1,4 @@
+import {PickContactGesture} from './gap17-edit-contacts.mjs';
 import {prepareHuman} from './human.mjs';
 import {bindFollowers,driveFollowers,validFollowers} from './followers.mjs';
 import {bindSprings,playSprings,settleSprings,validSprings} from './springs.mjs';
@@ -34,12 +35,14 @@ import {profile,preview,frameDue,sceneCost} from './performance.mjs';
 import {FrameDiagnostics,PreviewGovernor,readCapabilities,geometryResources} from './gap18-performance.mjs';
 import {PreviewLodCache} from './gap18-preview-lod.mjs';
 import {PreviewInstances} from './gap18-instances.mjs';
+import {PreviewTextureCache} from './gap18-preview-textures.mjs';
+import {ScenePageIndex} from './gap18-spatial-pages.mjs';
 import {TextureLifetime} from './gap18-resources.mjs';
 import {stamp,nextAction,newerThan,toolOwners,evictUndo,canUndoEntry,resetUndoFloor} from './history.mjs';
 import {preflight,verifyBytes} from './preflight.mjs';
 import {ImportPreflight} from './gap15-import-async.mjs';
 import {rejectUnsupportedSkinSets} from './import-skin-limits.mjs';
-import {sceneMetadataFor,restoreSceneMetadata,validateSceneManagement,sceneGraphFromObjects} from './gap16-scene.mjs';
+import {sceneMetadataFor,restoreSceneMetadata,validateSceneManagement,sceneGraphFromObjects,updateSceneMetadata,validateLinkedProject} from './gap16-scene.mjs';
 import {undoManagedSceneEdit} from './gap16-panel.mjs';
 import {swapAddonHistory,swapAddonAnimationHistory,retireAddonHistory} from './gap19-host.mjs';
 import {syncOriginalFaceDetails} from './original-face-motion.mjs';
@@ -342,7 +345,7 @@ export class ScultaViewport {
     this.retiredMaterials = new Set();
     this.textureLifetime=new TextureLifetime();
     this.raycaster = new THREE.Raycaster();
-    this.pointerStart = null;
+    this.pickContacts=new PickContactGesture();
     this.sculptMode = false;
     this.sculptSettings = { radius: 0.35, strength: 0.35, falloff: 'smooth', brush: 'draw', symmetry: [], mode: 'sculpt' };
     this.sculptStroke = null;
@@ -397,6 +400,8 @@ export class ScultaViewport {
     this.performanceCapabilities=readCapabilities(window,this.renderer.getContext());
     this.previewLods=new PreviewLodCache(THREE,{size:Math.min(2,this.performanceCapabilities.recommendedWorkers)});
     this.previewInstances=new PreviewInstances(THREE);
+    this.previewTextures=new PreviewTextureCache(THREE);
+    this.previewPages=new ScenePageIndex(THREE);this.scenePagingEnabled=false;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
@@ -472,7 +477,7 @@ export class ScultaViewport {
     }
     this.activePointers.set(event.pointerId, { x:event.clientX, y:event.clientY, type:event.pointerType });
     if (this.sculptMode) {
-      this.pointerStart = null;
+      this.pickContacts.clear();
       if (this.activePointers.size > 1) {
         this.cancelShape();
         this.cancelActiveSculptStroke();
@@ -493,12 +498,12 @@ export class ScultaViewport {
       }
       return;
     }
-    if (this.retopo && this.activePointers.size > 1) { this.pointerStart=null; return; }
-    this.pointerStart = { x: event.clientX, y: event.clientY };
+    const tool=this.pickGestureTool();
+    this.pickContacts.down(event,tool,this.resolvePickGestureProfile?.(tool)?.tap);
   };
 
   handlePointerMove = (event) => {
-    if (!this.sculptMode) return;
+    if (!this.sculptMode) {this.pickContacts.move(event);return;}
     const active=this.activePointers.get(event.pointerId);
     if(active?.type==='pen'&&event.pointerType==='pen'&&(event.buttons&1)===0&&event.pressure===0){
       // A hover after lost contact may arrive without pointerup/cancel.
@@ -550,9 +555,10 @@ export class ScultaViewport {
   };
 
   handleSculptInterrupted = () => {
-    if(this.disposed||!this.sculptMode)return;
+    if(this.disposed)return;
+    this.pickContacts.clear();
+    if(!this.sculptMode){this.activePointers.clear();return;}
     this.clearSculptContacts();
-    this.pointerStart=null;
     this.cancelShape();
     this.cancelActiveSculptStroke();
     this.sculptCursor.visible=false;
@@ -579,13 +585,13 @@ export class ScultaViewport {
   }
 
   handleSculptCaptureLost = (event) => {
-    if(this.sculptMode&&this.activePointers.has(event.pointerId))this.handlePointerCancel(event);
+    if(this.activePointers.has(event.pointerId))this.handlePointerCancel(event);
   };
 
   handlePointerCancel = (event) => {
     if (this.shapeDrag?.id === event.pointerId) this.cancelShape();
     if(this.sculptMode)this.releaseSculptContact(event.pointerId);
-    else this.activePointers.delete(event.pointerId);
+    else {this.activePointers.delete(event.pointerId);this.pickContacts.cancel(event);}
     if (this.sculptPointerId === event.pointerId) this.cancelActiveSculptStroke();
   };
 
@@ -601,11 +607,8 @@ export class ScultaViewport {
     if (this.sculptMode && this.activePointers.size < 2) {
       this.sculptGesture = null;
     }
-    if (this.sculptMode || !this.pointerStart || this.disposed) return;
-    const dx = event.clientX - this.pointerStart.x;
-    const dy = event.clientY - this.pointerStart.y;
-    this.pointerStart = null;
-    if (Math.hypot(dx, dy) > 7 || !this.modelRoot) return;
+    if (this.sculptMode || this.disposed) return;
+    if (!this.pickContacts.up(event,this.pickGestureTool()) || !this.modelRoot) return;
 
     const rect = this.canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
@@ -630,6 +633,13 @@ export class ScultaViewport {
     else this.selectComponentFromHit(hit, event);
   };
 
+  pickGestureTool(){
+    if(this.retopo)return this.retopo.gestureTool?.()||'cage-points';
+    return this.componentMode;
+  }
+  editGestureTool(){return this.paint?.gestureTool?.()||this.weights?.gestureTool?.();}
+  editGestureNavigationActive(){return !!(this.weights?.activeContact||this.paint?.activeContact);}
+
   measureSculptGesture() {
     const points = [...this.activePointers.values()];
     if (points.length < 2) return null;
@@ -649,7 +659,12 @@ export class ScultaViewport {
       return;
     }
     const previous = this.sculptGesture;
-    const {two='zoom-pan-twist',speed=1}=this.sculptContactProfile||{};
+    this.navigateEditPair(previous,current,this.sculptContactProfile||{});
+    this.sculptGesture=current;
+  }
+
+  navigateEditPair(previous,current,{two='zoom-pan-twist',speed=1}={}){
+    if(two==='none')return;
     const zoom = THREE.MathUtils.clamp(Math.pow(previous.distance/current.distance,speed), 0.85, 1.18);
     const offset = this.camera.position.clone().sub(this.controls.target);
     const safeDistance = clampSculptCameraDistance(offset.length(), zoom,
@@ -666,11 +681,10 @@ export class ScultaViewport {
     if(two==='zoom-pan'||two==='zoom-pan-twist')this.navigateSculptMidpoint('pan',dx,dy,speed);
     else if(two==='zoom-orbit')this.navigateSculptMidpoint('orbit',dx,dy,speed);
     this.controls.update();
-    this.sculptGesture = current;
   }
 
   nudgeCamera(action){
-    if(this.disposed||typeof action!=='string'||!this.modelRoot||this.activePointers.size||this.sculptStroke||this.shapeDrag||this.paint?.drawing||this.weights?.drawing)return false;
+    if(this.disposed||typeof action!=='string'||!this.modelRoot||this.activePointers.size||this.sculptStroke||this.shapeDrag||this.paint?.drawing||this.weights?.drawing||this.editGestureNavigationActive?.())return false;
     if(action==='zoom-in'||action==='zoom-out'){
       const offset=this.camera.position.clone().sub(this.controls.target);
       const distance=clampSculptCameraDistance(offset.length(),action==='zoom-in' ? .85 : 1.18,
@@ -735,6 +749,7 @@ export class ScultaViewport {
     this.controls.enabled = !next;
     this.sculptCursor.visible = false;
     this.clearSculptContacts();
+    this.pickContacts.clear();
     return this.sculptMode;
   }
 
@@ -1945,6 +1960,12 @@ export class ScultaViewport {
     this.lastDiagnosticFrame=null;this.frameDiagnostics?.reset();this.previewGovernor?.reset();
   }
 
+  setScenePaging(enabled) {
+    this.scenePagingEnabled=enabled===true;
+    if(!this.scenePagingEnabled)this.previewPages?.clear();
+    else if(this.modelRoot)void this.previewPages?.prepare(this.modelRoot);
+  }
+
   updatePerformance(now,navigating) {
     const p=this.performanceProfile;
     if(this.lastDiagnosticFrame!=null){
@@ -1968,19 +1989,26 @@ export class ScultaViewport {
     state.ratio*=state.governorScale;
     if(state.governorScale<1)state.shadows=false;
     if(sample&&p.adaptive&&(state.over||state.governorScale<1))this.previewLods?.schedule(this.modelRoot,this.selectedObject);
+    // Preview texture residency is opt-in via adaptive rendering and only
+    // applies under sustained budget pressure, never the explicit Quality tier.
+    this.usePreviewTextures=p.adaptive&&(this.cost.texture>p.texture||state.governorScale<1)&&
+      !this.uvChecker&&['material','rendered'].includes(this.studio.options.mode)&&!this.sculptMode&&this.componentMode==='object'&&!this.paint&&!this.weights&&!this.retopo&&!this.savingWardrobe;
+    this.usePreviewPages=this.scenePagingEnabled&&p.adaptive&&this.cost.triangles>p.triangles&&!this.sculptMode&&this.componentMode==='object'&&!this.paint&&!this.weights&&!this.retopo&&!this.savingWardrobe&&!this.animationPlaying&&!this.uvChecker&&!(state.shadows&&this.studio.options.shadows);
+    if(sample&&this.usePreviewPages)void this.previewPages?.prepare(this.modelRoot);
+    if(sample){if(this.usePreviewTextures)void this.previewTextures?.schedule(this.modelRoot,this.selectedObject,{maxDimension:p.name==='battery'?256:512});else this.previewTextures?.clear();}
     const changed=state.ratio!==this.renderer.getPixelRatio();
     if(changed) this.renderer.setPixelRatio(state.ratio);
     this.renderer.shadowMap.enabled=state.shadows && this.studio.options.shadows;
     this.usePreviewLods=p.adaptive&&(state.over||state.governorScale<1);
     if(sample || changed) this.onDiagnostics?.({...state,...this.cost,...this.resourceCost,
-      timing:this.frameDiagnostics?.report(),capabilities:this.performanceCapabilities,lods:this.previewLods?.stats(),instancesPreview:this.previewInstances?.stats(),fps:this.previewFps,
+      timing:this.frameDiagnostics?.report(),capabilities:this.performanceCapabilities,lods:this.previewLods?.stats(),instancesPreview:this.previewInstances?.stats(),texturePreview:this.previewTextures?.stats(),pagesPreview:this.scenePagingEnabled?this.previewPages?.stats():null,fps:this.previewFps,
       width:this.canvas.width,height:this.canvas.height,shadows:this.renderer.shadowMap.enabled});
   }
 
   animate = () => {
     if (this.disposed) return;
     this.frameId = requestAnimationFrame(this.animate);
-    if(this.renderingFilm) return;
+    if(this.renderingFilm){this.previewTextures?.resetEviction();return;}
     const now=performance.now();
     if(this.performanceProfile) {
       const next=frameDue(this.lastPreviewFrame,now,this.performanceProfile.fps);
@@ -2006,14 +2034,17 @@ export class ScultaViewport {
     const clearUploads=this.sculptUploads?.begin();
     try{
       if (this.sculptMode && regions.has(this.selectedObject?.geometry)) {
-        renderRegion(this.selectedObject,()=>this.studio.render(),maskPreviews.get(this.selectedObject)?.overlay);
+        this.previewTextures?.resetEviction();renderRegion(this.selectedObject,()=>this.studio.render(),maskPreviews.get(this.selectedObject)?.overlay);
       } else if (navigating && levelsFor.get(this.selectedObject)?.active) {
-        renderCoarse(this.selectedObject, () => this.studio.render());
+        this.previewTextures?.resetEviction();renderCoarse(this.selectedObject, () => this.studio.render());
       } else if(this.performanceProfile?.adaptive&&!this.sculptMode&&this.componentMode==='object'&&!this.paint&&!this.weights&&!this.retopo&&!this.savingWardrobe) {
-        const draw=()=>this.previewInstances.render(this.modelRoot,this.selectedObject,()=>this.studio.render());
-        if(this.usePreviewLods)this.previewLods.render(this.modelRoot,this.selectedObject,draw);
-        else draw();
-      } else this.studio.render();
+        const render=()=>this.previewInstances.render(this.modelRoot,this.selectedObject,()=>this.studio.render());
+        const draw=()=>this.usePreviewTextures?this.previewTextures.render(this.modelRoot,this.selectedObject,render,{evictSource:true}):render();
+        if(!this.usePreviewTextures)this.previewTextures?.resetEviction();
+        const drawLods=()=>this.usePreviewLods?this.previewLods.render(this.modelRoot,this.selectedObject,draw):draw();
+        if(this.usePreviewPages)this.previewPages.render(this.modelRoot,this.camera,this.selectedObject,{triangles:this.performanceProfile.triangles},drawLods);
+        else drawLods();
+      } else {this.previewTextures?.resetEviction();this.studio.render();}
     }finally{clearUploads?.();}
   };
 
@@ -2305,7 +2336,7 @@ export class ScultaViewport {
 
   clearModel() {
     this.importValidator?.cancel();
-    this.previewLods?.clear();this.previewInstances?.clear();
+    this.previewLods?.clear();this.previewInstances?.clear();this.previewTextures?.clear();this.previewPages?.clear();
     resetUndoFloor(this);
     this.hasWardrobe=false;
     this.fabricFrame=null;
@@ -2443,8 +2474,11 @@ export class ScultaViewport {
 
   // Swap whole geometry and material pairs as one undo step. Prior buffers stay alive in history.
   swapSurfaces(next,record=true) {
-    const entry={kind:'surface',hadEdits:this.hasEdits,items:next.map(({mesh})=>({mesh,geometry:mesh.geometry,material:mesh.material}))};
-    for(const {mesh,geometry,material} of next){
+    // External project pins travel with the geometry through the same undo entry.
+    for(const row of next)if(Object.hasOwn(row,'linkedProject')&&row.linkedProject!==null)validateLinkedProject(row.linkedProject);
+    const entry={kind:'surface',hadEdits:this.hasEdits,items:next.map(row=>({mesh:row.mesh,geometry:row.mesh.geometry,material:row.mesh.material,...(Object.hasOwn(row,'linkedProject')?{linkedProject:sceneMetadataFor(row.mesh)?.linkedProject??null}:{})}))};
+    for(const row of next){
+      const {mesh,geometry,material}=row;
       if(geometry!==mesh.geometry&&!mesh.isSkinnedMesh){
         const positions=geometry.attributes.position.array,indices=geometry.index.array;
         this.topologyByObject.set(mesh.uuid,buildMeshTopology(positions,indices));
@@ -2452,6 +2486,7 @@ export class ScultaViewport {
       }
       mesh.geometry=geometry;
       mesh.material=material;
+      if(Object.hasOwn(row,'linkedProject'))updateSceneMetadata(mesh,{linkedProject:row.linkedProject});
     }
     if(record){this.editHistory.push(entry);this.trimEditHistory();}
     this.hasEdits=true;
@@ -2568,6 +2603,7 @@ export class ScultaViewport {
     }
     if (this.sculptMode && mode !== 'object') this.setSculptMode(false);
     if(mode!=='object')this.detachSharedGeometry(this.selectedObject);
+    this.pickContacts.clear();
     this.componentMode = mode;
     this.clearComponentSelection();
     this.refreshSelectionBox();
@@ -4690,7 +4726,7 @@ export class ScultaViewport {
     try {
       if(ratio!==full) this.renderer.setPixelRatio(full);
       this.renderer.shadowMap.enabled=this.studio.options.shadows;
-      this.studio.render();
+      this.previewTextures?.resetEviction();this.studio.render();
       // toBlob snapshots the pixels synchronously, before the next preview frame.
       capture=new Promise((resolve,reject)=>this.canvas.toBlob(value=>
         value ? resolve(value) : reject(Error('Could not capture the viewport image.')), 'image/png'));
@@ -4778,7 +4814,7 @@ export class ScultaViewport {
     this.grid.material.dispose();
     this.axes.geometry.dispose();
     this.axes.material.dispose();
-    this.previewLods?.dispose();this.previewInstances?.dispose();
+    this.previewLods?.dispose();this.previewInstances?.dispose();this.previewTextures?.dispose();this.previewPages?.dispose();
     this.renderer.dispose();
   }
 }

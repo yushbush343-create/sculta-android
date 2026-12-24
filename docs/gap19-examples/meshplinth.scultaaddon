@@ -1,0 +1,106 @@
+{
+  "manifest": {
+    "schema": 1,
+    "sdk": 1,
+    "id": "sculta.example.meshplinth",
+    "version": "1.0.0",
+    "name": "Machined display plinth",
+    "permissions": {
+      "nodes.geometry": "Preview and insert a bounded editable geometry node group"
+    },
+    "dependencies": {},
+    "operators": [
+      {
+        "id": "create",
+        "label": "Create display plinth",
+        "steps": [
+          {
+            "op": "mesh-group-insert",
+            "node": "plinth"
+          }
+        ]
+      }
+    ],
+    "nodes": [
+      {
+        "id": "plinth",
+        "label": "Display plinth",
+        "graph": {
+          "type": "mesh-group",
+          "title": "Machined display plinth",
+          "members": [
+            {
+              "id": "base",
+              "op": "box",
+              "size": [
+                2,
+                0.18,
+                1.6
+              ]
+            },
+            {
+              "id": "collar",
+              "op": "cylinder",
+              "radius": 0.55,
+              "height": 0.25,
+              "segments": 32
+            },
+            {
+              "id": "raise",
+              "op": "translate",
+              "input": "collar",
+              "offset": [
+                0,
+                0.215,
+                0
+              ]
+            },
+            {
+              "id": "cap",
+              "op": "sphere",
+              "radius": 0.37,
+              "segments": 24,
+              "rings": 12
+            },
+            {
+              "id": "compress",
+              "op": "scale",
+              "input": "cap",
+              "factor": [
+                1,
+                0.5,
+                1
+              ]
+            },
+            {
+              "id": "top",
+              "op": "translate",
+              "input": "compress",
+              "offset": [
+                0,
+                0.525,
+                0
+              ]
+            },
+            {
+              "id": "join",
+              "op": "join",
+              "inputs": [
+                "base",
+                "raise",
+                "top"
+              ]
+            }
+          ],
+          "output": "join",
+          "material": {
+            "color": "#83909a",
+            "roughness": 0.32,
+            "metalness": 0.65
+          }
+        }
+      }
+    ]
+  },
+  "sha256": "38a9b1dbd4b01089de72aa98788d031cd46530f97cc5ce6a27981c05ad09a094"
+}

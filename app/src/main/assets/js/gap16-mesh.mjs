@@ -92,11 +92,11 @@ export async function prepareSharedMesh(view,mesh,input,hash){
  preparedFrom.set(next,{g,position,before,topology});
  return next;
 }
-export function installSharedMesh(view,mesh,next,original){
+export function installSharedMesh(view,mesh,next,original,extra={}){
  const checked=preparedFrom.get(next);
  if(!checked||checked.g!==original||assertEditable(view,mesh)!==original||original.attributes.position!==checked.position||checked.before.some((v,i)=>!Object.is(v,checked.position.array[i]))||!unchangedTopology(original,checked.topology))throw Error('Mesh changed before applying shared positions.');
  // The normal viewport's owned surface swap rebuilds topology/cache and records
  // one reversible edit, without touching source meshes or materials.
- view.swapSurfaces([{mesh,geometry:next,material:mesh.material}]);
+ view.swapSurfaces([{mesh,geometry:next,material:mesh.material,...extra}]);
  preparedFrom.delete(next);
 }

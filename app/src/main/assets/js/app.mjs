@@ -1160,6 +1160,22 @@ window.onNativeImport = async (name, mime, encoded) => {
 };
 
 window.onNativeImportError = (_success, message) => notify(message || 'Mesh import failed.', true);
+// Dedicated external source picker stages data only; normal project import
+// still follows its original restore path.
+window.onNativeExternalProjectImport = async(name,encoded) => {
+  let acquired=false;
+  try {
+    if(pendingReset)await pendingReset;
+    if(!session||appBusy)throw Error('Wait for the current operation before importing.');
+    setBusy(true);acquired=true;
+    if(typeof encoded!=='string'||encoded.length>Math.ceil(FILE_LIMIT/3)*4)throw Error('External source exceeds the 25 MiB limit.');
+    const bytes=base64ToBytes(encoded);if(bytes.length>FILE_LIMIT)throw Error('External source exceeds the 25 MiB limit.');
+    await gap16Panel.onExternalProjectImport(name,bytes);
+    notify('External project source staged. Review and link explicitly.');
+  } catch(error){notify(error.message||String(error),true);}
+  finally{if(acquired)setBusy(false);}
+};
+window.onNativeExternalProjectImportError=(_success,message)=>notify(message||'External source import failed.',true);
 window.onNativeSaveComplete = (success, message) => notify(message, !success);
 
 el('sculpt-mode-toggle').addEventListener('click', () => {
@@ -2032,7 +2048,7 @@ listCheckpoints().then(items=>displayCheckpoint(items[0])).catch(()=>{ el('level
 
 const gap19Panel=mountGap19Panel({container:document.querySelector('.preview-panel'),view:()=>viewport,notify,canEdit:()=>!appBusy,requestExport:format=>{el('export-format').value=format;return exportModel();},requestImport:()=>importMesh(),fileContext:()=>({root:viewport?.modelRoot?.uuid??null,project:el('project-name').value||'Untitled Project',revision:currentRevision}),changed:()=>{currentRevision++;scheduleCheckpoint();updateHistoryButtons();}});
 bindRegions(() => viewport,notify,renderSculptPanel);
-const gap16Panel=bindGap16Panel({view:()=>viewport,snapshot:projectFile,restore:async data=>{const {project,bytes}=unpackProject(data);await openProject(project,bytes);},notify,checkpoint:()=>scheduleCheckpoint(),projectId:()=>activeProjectIdentity,busy:()=>appBusy,save:(name,bytes)=>NativeBridge.saveExport(name,'application/octet-stream',bytesToBase64(bytes)),chooseImport:()=>NativeBridge.chooseImport(),validateSources:async rows=>{const temp=engine.createSession();try{for(const {name,bytes} of rows)temp.insertAsset(name,bytes);}finally{temp.free();}},activateSources:async rows=>{for(const {name,bytes} of rows)session.insertAsset(name,bytes);}});
+const gap16Panel=bindGap16Panel({view:()=>viewport,snapshot:projectFile,restore:async data=>{const {project,bytes}=unpackProject(data);await openProject(project,bytes);},notify,checkpoint:()=>scheduleCheckpoint(),projectId:()=>activeProjectIdentity,busy:()=>appBusy,save:(name,bytes)=>NativeBridge.saveExport(name,'application/octet-stream',bytesToBase64(bytes)),chooseImport:()=>NativeBridge.chooseImport(),chooseExternalProject:()=>{if(!NativeBridge?.chooseExternalProject)throw Error('External source picker unavailable.');NativeBridge.chooseExternalProject();},validateSources:async rows=>{const temp=engine.createSession();try{for(const {name,bytes} of rows)temp.insertAsset(name,bytes);}finally{temp.free();}},activateSources:async rows=>{for(const {name,bytes} of rows)session.insertAsset(name,bytes);}});
 startEngine();
 bindRemeshPanel(() => viewport, notify,protectScene);
 

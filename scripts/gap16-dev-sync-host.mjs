@@ -21,7 +21,7 @@ async function jsonBody(req){
  try{return JSON.parse(Buffer.concat(parts).toString('utf8'));}catch{fail('Invalid JSON request.');}
 }
 function send(res,status,body){
- const data=JSON.stringify(body);res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+ const data=JSON.stringify(body);res.writeHead(status,{'Content-Length':Buffer.byteLength(data),'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Connection':'close','X-Content-Type-Options':'nosniff'});
  res.end(data);
 }
 function decode(s){
@@ -124,7 +124,7 @@ export async function createDevSyncHost({port=0,assetDirectory=null,now=()=>Date
     if(!rel||rel.includes('\\')||rel.split('/').some(p=>p==='..'||p.startsWith('.')))return send(res,404,{ok:false,error:'Not found.'});
     let path;try{path=await realpath(resolve(assetRoot,rel));if(!path.startsWith(assetRoot+sep)||!(await stat(path)).isFile())throw Error();}catch{return send(res,404,{ok:false,error:'Not found.'});}
     if(!mime[extname(path)])return send(res,404,{ok:false,error:'Unsupported asset.'});
-    res.writeHead(200,{'Content-Type':mime[extname(path)],'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+    res.writeHead(200,{'Content-Type':mime[extname(path)],'Cache-Control':'no-store','Connection':'close','X-Content-Type-Options':'nosniff'});
     createReadStream(path).on('error',()=>res.destroy()).pipe(res);return;
    }
    if(req.url!=='/gap16-sync'||req.method!=='POST'||!/^application\/json(?:;|$)/i.test(req.headers['content-type']??''))return send(res,404,{ok:false,error:'Unknown endpoint.'});

@@ -5,6 +5,7 @@ import {createMaterialSettings,updateMaterialSettings} from './material-core.mjs
 import {ensureSceneMetadata} from './gap16-scene.mjs';
 import {applyManagedSceneEdit} from './gap16-panel.mjs';
 import {createAnimationTrack,sampleAnimationTrack} from './animation-core.mjs';
+import {buildMeshGroup} from './gap19-mesh-node.mjs';
 import {validateAddonAnimationContext} from './gap19-animation.mjs';
 
 const DEG=180/Math.PI;
@@ -131,4 +132,22 @@ export function swapAddonAnimationHistory(v,entry){
  const inverse={kind:'addon-animation',mesh,parent:mesh.parent,id:entry.id,track:structuredClone(live),expected:structuredClone(entry.track),pose:capturePose(mesh),hadEdits:v.hasEdits};
  installTrack(v,mesh,entry.id,entry.track,entry.pose);
  v.selectionBox?.update();v.onAnimationChange(v.describeAnimation());return inverse;
+}
+
+// Insertion needs no selected mesh and never edits existing geometry. Reuse
+// native insert history, selection, topology initialization and export path.
+export function snapshotAddonInsertion(v,revision=0){
+ if(!v?.modelRoot||v.componentMode!=='object'||v.sculptMode||v.sculptStroke||v.paint||v.weights||v.retopo||v.animationPlaying||v.renderingFilm)throw Error('Close active tools and pause playback before adding a mesh.');
+ // Native history and root identity protect the context. A reviewed plan is also
+ // invalidated if a script rebuild replaces the root or changes selection.
+ const latest=v.editHistory?.at(-1),lastSculpt=v.sculptUndoHistory?.at(-1);
+ return {root:v.modelRoot.uuid,target:v.selectedObject?.uuid??null,revision:JSON.stringify([revision,v.modelRoot.children.length,v.editHistory?.length??0,v.editRedoHistory?.length??0,latest?.mesh?.uuid??null,lastSculpt?.mesh?.uuid??null,v.sculptUndoHistory?.length??0])};
+}
+export function applyAddonInsertion(v,graph,before,revision=0){
+ if(JSON.stringify(snapshotAddonInsertion(v,revision))!==JSON.stringify(before))throw Error('Scene or selection changed since preview.');
+ const mesh=buildMeshGroup(graph),stem=mesh.name;let i=2;
+ while(v.modelRoot.getObjectByName(mesh.name))mesh.name=stem+' '+i++;
+ try{v.insertLibraryMesh(mesh);}
+ catch(error){if(!mesh.parent){mesh.geometry.dispose();mesh.material.dispose();}throw error;}
+ return {changed:true,target:mesh.uuid,triangles:mesh.geometry.index.count/3};
 }

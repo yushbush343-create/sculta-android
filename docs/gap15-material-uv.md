@@ -13,3 +13,17 @@ blender -b --factory-startup --disable-autoexec -t 2 --python-exit-code 1 -P tes
 ```
 
 Actual mobile editor QA script added; browser launch crashed before app loaded on shared host under concurrent pressure (two attempts). Browser verification pending serial resource availability. No claim of editor workflow completion beyond native writer/preflight and independent Blender. PBR texture mapping beyond existing base color, normal and emissive still omitted; additional UV data not equivalent to non-primary UV texture mapping; FBX external applications vary; arbitrary materials/advanced shader extensions and morph normals still open. 15-06 remains unchecked, no phase-count increment.
+
+## Wave 3 — embedded linear roughness/metallic maps
+
+Native binary FBX now extracts Three.js/glTF packed texture green roughness and blue metallic channels into independent grayscale RGBA8 images, baking the corresponding scalar factor before serialization (avoids material-factor loss when external loaders connect a map directly). Cache key includes source texture identity, channel and factor; same factor/channel shares one image, different material factors are separate. Source buffers/materials never modified. Direct DataTexture or decoded canvas/image supports current untransformed UV0 only, map images limited to 4 megapixels, unsupported nonlinear color space and malformed RGBA8 rejected in preflight and writer. Ambient occlusion still explicitly omitted. FBX `ReflectionFactor` and `ShininessExponent` links are interpreted by Blender as metallic and roughness; other DCCs may interpret differently, so GLB remains fidelity path.
+
+TDD initial red three failures (omission, unsupported color-space acceptance, missing channel extractor); final 32/32 relevant Node tests including earlier material/UV and camera/light, rigged round trips, no skips/fails. Actual Chromium canvas/native encoder (minimal page, no full viewport) wrote four meshes/materials, one shared DataTexture and one CanvasTexture: 5 embedded maps (shared two, one alternate factor, two canvas), source pixels/material scalars unchanged. Official Blender 4.3.2 independent actual output import linked each metallic/roughness socket to the correct packed Non-Color 2x2 image, count five distinct images, every RGBA sample in order verified with max decoded error 7.15e-8. Channel quantization is 8-bit, source factor baked to nearest byte; not higher precision texture parity or advanced shader equivalence.
+
+```
+node --test tests/fbx-pbr-textures.test.mjs tests/fbx-material-uv.test.mjs tests/preflight.test.mjs tests/binary-fbx.test.mjs tests/fbx-camera-light.test.mjs tests/gap5-export-roundtrip.test.mjs
+CHROMIUM_EXECUTABLE_PATH=/path/to/chromium python tests/fbx-pbr-textures-browser.py /tmp/packed.fbx
+blender -b --factory-startup --disable-autoexec -t 2 --python-exit-code 1 -P tests/fbx-pbr-textures-blender.py -- /tmp/packed.fbx
+```
+
+No native Studio or phone validation; full-editor touch test for multi-UV pending serial QA. 15-06 remains open for alpha clip/double-side, animated material, broader material/UV mapping and full-format compatibility. No new complete phase claimed.

@@ -1,0 +1,119 @@
+// External saved project geometry is a pinned, local inert source. No script
+// execution, recursive dependency resolution or remote fetch.
+import {unpackProject} from './project-core.mjs';
+import {readProjectBundle,sha256} from './gap16-storage.mjs';
+import {base64ToBytes} from './core.mjs';
+import {validateImport} from './gap15-interchange.mjs';
+import {verifyBytes} from './preflight.mjs';
+import {sceneMetadataFor,validateLinkedProject} from './gap16-scene.mjs';
+import {packSharedMesh,prepareSharedMesh,installSharedMesh} from './gap16-mesh.mjs';
+import {GLTFLoader} from '../vendor/three/examples/jsm/loaders/GLTFLoader.js';
+const MAX_BYTES=25*1024*1024,STORE_BYTES=64*1024*1024,MAX_SOURCES=12;
+const stableId=v=>typeof v==='string'&&/^[A-Za-z0-9._:-]{1,128}$/.test(v);
+export async function inspectExternalProject(input,{bundle=false}={}){
+ if(!(input instanceof Uint8Array)||!input.length||input.length>MAX_BYTES)throw Error('Invalid external saved project size.');
+ const bytes=input.slice(),projectBytes=bundle?(await readProjectBundle(bytes,{limitBytes:MAX_BYTES})).projectBytes:bytes;
+ const decoded=unpackProject(projectBytes),{project}=decoded;
+ if(!stableId(project.id))throw Error('External project lacks a stable identity.');
+ if(project.rigs?.length||project.animationTracks?.length||project.stripDraft)throw Error('Use a saved static external project without rig or animation edits.');
+ const scene=decoded.bytes??(project.sceneSnapshot?base64ToBytes(project.sceneSnapshot.data):null);
+ if(!scene)throw Error('External project needs a baked scene snapshot; scripts are not executed.');
+ const report=validateImport(scene,'external-project.glb',{maxVertices:160000,maxTriangles:160000,maxNodes:500,maxBytes:MAX_BYTES,maxTexturePixels:4*1024*1024,maxDecodedBytes:32*1024*1024});
+ const doc=verifyBytes(scene,'glb');
+ if(report.skins||report.animations||doc.nodes.some(n=>n.extras?.scultaSceneManagement?.linkedProject))throw Error('Animated or recursively linked source projects are unsupported.');
+ const candidates=[],seen=new Set();
+ for(const [index,node] of doc.nodes.entries()){
+   const meta=node.extras?.scultaSceneManagement,id=meta?.id;
+   if(!stableId(id))continue;
+   if(seen.has(id))throw Error('Duplicate stable object ID in external project.');
+   seen.add(id);
+   const primitive=doc.meshes?.[node.mesh]?.primitives;
+   if(primitive?.length===1&&primitive[0].indices!==undefined&&(primitive[0].mode??4)===4&&!primitive[0].targets?.length&&
+      node.skin===undefined&&!node.children?.length&&!['scultaModifiers','scultaMask','scultaFace','scultaCage','scultaLayers','scultaLevels','scultaRegions','scultaWardrobe','scultaAnimationId'].some(k=>Object.hasOwn(node.extras??{},k)))
+    candidates.push({id,index,label:String(node.name||id).slice(0,120)});
+ }
+ if(!candidates.length)throw Error('No compatible static indexed external meshes with stable IDs. Save source project using current Sculta first.');
+ return {bytes,scene,projectId:project.id,label:project.name,sha256:await sha256(bytes),byteLength:bytes.length,bundle,candidates};
+}
+function disposeTree(root){
+ const geometry=new Set(),materials=new Set(),textures=new Set();
+ root.traverse(o=>{if(o.geometry)geometry.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:[o.material])if(m){materials.add(m);for(const v of Object.values(m))if(v?.isTexture)textures.add(v);}});
+ for(const g of geometry)g.dispose();for(const m of materials)m.dispose();for(const t of textures)t.dispose();
+}
+export async function extractExternalMesh(record,objectId,loader=new GLTFLoader()){
+ const candidate=record.candidates.find(row=>row.id===objectId);
+ if(!candidate)throw Error('External project object ID unavailable.');
+ const buffer=record.scene.buffer.slice(record.scene.byteOffset,record.scene.byteOffset+record.scene.byteLength);
+ const gltf=await new Promise((ok,fail)=>loader.parse(buffer,'',ok,fail));
+ const matches=[];gltf.scene.traverse(o=>{if(gltf.parser.associations.get(o)?.nodes===candidate.index&&o.isMesh&&!o.isSkinnedMesh)matches.push(o);});
+ if(matches.length!==1){disposeTree(gltf.scene);throw Error('External mesh did not decode uniquely.');}
+ return {mesh:matches[0],root:gltf.scene,dispose:()=>disposeTree(gltf.scene)};
+}
+const plans=new WeakMap();
+export async function planExternalLink(view,target,source,input,{currentProjectId}={}){
+ const requested=validateLinkedProject(input),beforeLink=sceneMetadataFor(target)?.linkedProject;
+ if(requested.projectId===currentProjectId)throw Error('External project self-reference is forbidden.');
+ if(beforeLink&&(beforeLink.projectId!==requested.projectId||beforeLink.objectId!==requested.objectId))throw Error('External source identity mismatch. Unlink first to change source.');
+ // Geometry payload uses the same topology and immutable staging rules as the
+ // collaboration engine. Its fingerprint protects UV/material assignments.
+ let root=source;while(root.parent)root=root.parent;
+ const sourceView={modelRoot:root,componentMode:'object',modifierStacks:new Map(),riggedMeshes:new Map()};
+ const original=target.geometry,targetHash=await sha256(await packSharedMesh(view,target));
+ const bytes=await packSharedMesh(sourceView,source),geometryHash=await sha256(bytes);
+ if(original!==target.geometry||targetHash!==await sha256(await packSharedMesh(view,target)))throw Error('Local mesh changed while preparing external source.');
+ const next=await prepareSharedMesh(view,target,bytes,geometryHash);
+ const linkedProject={...requested,geometryHash};
+ const plan={linkedProject,next,original};
+ plans.set(plan,{target,beforeLink});return plan;
+}
+export function applyExternalLink(view,target,plan){
+ const checked=plans.get(plan);
+ if(!checked||checked.target!==target||JSON.stringify(sceneMetadataFor(target)?.linkedProject)!==JSON.stringify(checked.beforeLink))throw Error('External source link changed before applying.');
+ installSharedMesh(view,target,plan.next,plan.original,{linkedProject:plan.linkedProject});
+ plans.delete(plan);return plan.linkedProject;
+}
+export async function externalProjectStatus(reference,read){
+ const ref=validateLinkedProject(reference),entry=await read(ref.sha256);
+ if(!entry)return 'missing';
+ const bytes=entry.bytes;
+ return bytes?.length===ref.byteLength&&await sha256(bytes)===ref.sha256?'available':'mismatch';
+}
+// Exact project source bytes stored away from CAD imported meshes or script
+// assets. Bounded, add-only by SHA; no silent eviction of active dependencies.
+function request(r){return new Promise((ok,fail)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>fail(r.error??Error('External source storage error.'));});}
+function complete(tx){return new Promise((ok,fail)=>{tx.oncomplete=ok;tx.onabort=()=>fail(tx.error??Error('External source transaction aborted.'));tx.onerror=()=>fail(tx.error??Error('External source storage error.'));});}
+export async function openExternalSourceStore(indexedDB=globalThis.indexedDB){
+ if(!indexedDB)throw Error('External source store unavailable.');
+ const open=indexedDB.open('sculta-external-projects',2);open.onupgradeneeded=()=>{const db=open.result,store=db.objectStoreNames.contains('sources')?open.transaction.objectStore('sources'):db.createObjectStore('sources');if(!store.indexNames.contains('size'))store.createIndex('size','size');};
+ const db=await request(open);db.onversionchange=()=>db.close();
+ async function get(hash){
+  if(!/^[a-f0-9]{64}$/.test(hash))throw Error('Invalid external source hash.');
+  const tx=db.transaction('sources','readonly'),done=complete(tx);done.catch(()=>{});
+  const row=await request(tx.objectStore('sources').get(hash));await done;
+  return row&&{...row,bytes:new Uint8Array(row.bytes)};
+ }
+ async function put(record){
+  if(!(record.bytes instanceof Uint8Array)||record.bytes.length!==record.byteLength||record.byteLength<1||record.byteLength>MAX_BYTES||record.sha256!==await sha256(record.bytes))
+    throw Error('External source bytes do not match pin.');
+  const bytes=record.bytes.slice();
+  if(record.sha256!==await sha256(bytes))throw Error('External source changed before storage.');
+  const tx=db.transaction('sources','readwrite'),done=complete(tx);done.catch(()=>{});
+  try{
+   const store=tx.objectStore('sources'),existing=await request(store.get(record.sha256));
+   if(existing){
+    if(existing.size!==bytes.length||new Uint8Array(existing.bytes).some((b,i)=>b!==bytes[i]))throw Error('Stored source content conflicts with pin.');
+   }else{
+    let count=0,total=0;
+    await new Promise((ok,fail)=>{const r=store.index('size').openKeyCursor();r.onerror=()=>fail(r.error);r.onsuccess=()=>{const cursor=r.result;if(!cursor)return ok();count++;total+=cursor.key;cursor.continue();};});
+    if(count>=MAX_SOURCES||total+bytes.length>STORE_BYTES)throw Error('External project source store is full; remove unused local sources.');
+    store.add({bytes:bytes.buffer,size:bytes.length,bundle:record.bundle===true,label:record.label},record.sha256);
+   }
+   await done;
+  }catch(error){try{tx.abort();}catch{}await done.catch(()=>{});throw error;}
+ }
+ async function remove(hash){
+  if(!/^[a-f0-9]{64}$/.test(hash))throw Error('Invalid external source hash.');
+  const tx=db.transaction('sources','readwrite'),done=complete(tx);done.catch(()=>{});tx.objectStore('sources').delete(hash);await done;
+ }
+ return {get,put,remove,close:()=>db.close()};
+}

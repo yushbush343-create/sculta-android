@@ -55,3 +55,12 @@ simulation playback, full per-frame material/UV/custom attribute caching,
 or preserved editable simulation state. Integer samples interpolate linearly
 between original frame times, and source clip range is explicitly user-selected.
 Full Android/Roblox Studio tests remain unavailable.
+
+Independent Godot 4.8 headless runtime also opened the **actual editor-reopened
+GLB**. `godot --headless --path /tmp/empty-godot-project --script
+tests/gap15-alembic-godot.gd -- /tmp/sculta-abc-qa/editor/editor-cache-reopened.glb`
+(passing absolute script path when using another project). It found 32
+triangles, 4 blend shapes, 1 clip of 0.16666667 s and evaluated the five
+animation samples at 24 fps. All four weights matched expected one-hot
+values, maximum weight deviation 1.1921e-7. This is an independent runtime
+animation check, not an Android or Roblox Studio check.

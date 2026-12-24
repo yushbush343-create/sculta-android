@@ -9,6 +9,7 @@ import {base64ToBytes} from './core.mjs';
 import {createSyncSession,hostLocalSync,connectLocalSync} from './gap16-sync.mjs';
 import {packSharedMesh,prepareSharedMesh,installSharedMesh} from './gap16-mesh.mjs';
 import {connectDevSync} from './gap16-http-sync.mjs';
+import {inspectExternalProject,extractExternalMesh,planExternalLink,applyExternalLink,openExternalSourceStore,externalProjectStatus} from './gap16-linked-project.mjs';
 
 const reachable=(view,o)=>Boolean(o&&view.modelRoot?.getObjectById(o.id)===o);
 const own=(o,k)=>Object.hasOwn(o,k);
@@ -133,7 +134,7 @@ function button(id,text,action){
  const b=control('button',{id,textContent:text,type:'button'});b.onclick=action;return b;
 }
 function bar(...children){const d=document.createElement('div');d.className='workbar';d.append(...children);return d;}
-export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=()=>{},checkpoint=()=>{},busy=()=>false,save,chooseImport,validateSources=async()=>{},activateSources=async()=>{}}){
+export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=()=>{},checkpoint=()=>{},busy=()=>false,save,chooseImport,chooseExternalProject,validateSources=async()=>{},activateSources=async()=>{}}){
  const host=document.getElementById('scene-list');
  if(!host)throw Error('Scene hierarchy panel missing.');
  if(document.getElementById('gap16-panel'))throw Error('Scene management already mounted.');
@@ -221,6 +222,75 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
     const states=await Promise.all(links.map(async link=>[link.label,await linkedAssetStatus(link,store.get)]));
     sourceStatus.textContent=states.map(([name,state])=>name+': '+state).join(' · ');
   }))),sourceStatus);
+ // External project pins are independent from script asset imports. Explicit
+ // picker callback never intercepts a normal project open.
+ const external=document.createElement('details');external.id='gap16-external-project';
+ const externalTitle=document.createElement('summary');externalTitle.textContent='Linked external project mesh';externalTitle.style.minHeight='44px';external.append(externalTitle);
+ const explanation=document.createElement('p');explanation.textContent='Choose a saved static Sculta project or bundle; link compatible source mesh positions to your selected existing mesh. Local name, transform, material and UV remain unchanged. Source scripts never run. Refresh is explicit and Undo restores prior geometry and pin.';external.append(explanation);
+ const externalStatus=document.createElement('output');externalStatus.id='gap16-external-status';externalStatus.setAttribute('role','status');
+ const externalSelect=control('select',{id:'gap16-external-object'});externalSelect.setAttribute('aria-label','External saved mesh');
+ let externalCandidate=null,externalStorePromise=null;
+ const externalStore=()=>externalStorePromise??=(openExternalSourceStore().catch(error=>{externalStorePromise=null;throw error;}));
+ function selectedExternalTarget(){
+   validateReady(view());const mesh=view()?.selectedObject;if(!mesh?.isMesh)throw Error('Select a compatible mesh in the ordinary scene list or viewport.');return mesh;
+ }
+ async function stageExternal(bytes,bundle){
+   externalCandidate=null;externalSelect.replaceChildren();
+   const record=await inspectExternalProject(bytes,{bundle});
+   if(record.projectId===projectId())throw Error('Cannot link this project to itself.');
+   externalCandidate=record;externalSelect.replaceChildren(...record.candidates.map(row=>new Option(row.label,row.id)));
+   const link=sceneMetadataFor(view()?.selectedObject)?.linkedProject;
+   if(link?.projectId===record.projectId&&record.candidates.some(row=>row.id===link.objectId))externalSelect.value=link.objectId;
+   externalStatus.textContent='External '+record.label+' · '+record.candidates.length+' compatible source mesh(es). Review before linking.';
+ }
+ async function onExternalProjectImport(name,bytes){
+   if(!/\.(scultaproject|scultabundle)$/i.test(name))throw Error('Select a .scultaproject or .scultabundle source.');
+   await stageExternal(bytes,/\.scultabundle$/i.test(name));return true;
+ }
+ external.append(bar(button('gap16-external-choose','Choose external project',()=>{
+   if(!chooseExternalProject)return notify('External project picker unavailable.',true);
+   if(running||busy())return notify('Wait for current project operation.',true);
+   try{chooseExternalProject();}catch(error){notify(error.message,true);}
+ })),bar(externalSelect),bar(button('gap16-external-link','Link / refresh positions',()=>work(async()=>{
+   const target=selectedExternalTarget(),v=view(),record=externalCandidate,id=externalSelect.value;
+   if(!record||!id)throw Error('Choose an external saved mesh first.');
+   const existing=sceneMetadataFor(target)?.linkedProject;
+   const expected={version:1,projectId:record.projectId,objectId:id,sha256:record.sha256,byteLength:record.byteLength,label:record.label,geometryHash:'0'.repeat(64)};
+   if(!globalThis.confirm('Apply external source mesh positions? Local object transform and material will remain unchanged, position edits may be replaced. Undo is available.'))return;
+   const targetHash=await sha256(await packSharedMesh(v,target));
+   const resource=await extractExternalMesh(record,id);let plan,installed=false;
+   try{
+     if(target!==selectedExternalTarget()||v!==view()||targetHash!==await sha256(await packSharedMesh(v,target)))throw Error('Scene or selection changed before linking.');
+     plan=await planExternalLink(v,target,resource.mesh,expected,{currentProjectId:projectId()});
+     await (await externalStore()).put(record);
+     if(target!==selectedExternalTarget()||v!==view())throw Error('Scene or selection changed before linking.');
+     applyExternalLink(v,target,plan);installed=true;checkpoint();
+     externalStatus.textContent=(existing?'External link refreshed.':'External source linked.')+' Snapshot pinned; local pose/material kept.';
+     refresh();
+   }finally{resource.dispose();if(plan&&!installed)plan.next.dispose();}
+ })),button('gap16-external-check','Check source',()=>work(async()=>{
+   const mesh=selectedExternalTarget(),reference=sceneMetadataFor(mesh)?.linkedProject;
+   if(!reference)throw Error('Selected mesh has no external link.');
+   externalStatus.textContent=reference.label+' · '+await externalProjectStatus(reference,(await externalStore()).get)+'. Baked local mesh remains editable.';
+ }))),bar(button('gap16-external-reload','Load pinned source',()=>work(async()=>{
+   const mesh=selectedExternalTarget(),reference=sceneMetadataFor(mesh)?.linkedProject;
+   if(!reference)throw Error('Selected mesh has no external link.');
+   const store=await externalStore(),entry=await store.get(reference.sha256);
+   if(!entry||await externalProjectStatus(reference,()=>entry)!=='available')throw Error('Pinned source missing or changed. Choose the exact original project file to recover it.');
+   await stageExternal(entry.bytes,entry.bundle);
+ })),button('gap16-external-unlink','Unlink',()=>work(async()=>{
+   const mesh=selectedExternalTarget(),reference=sceneMetadataFor(mesh)?.linkedProject;
+   if(!reference)throw Error('Selected mesh has no external source.');
+   if(!globalThis.confirm('Unlink source? Local baked geometry remains unchanged and Undo can restore the link.'))return;
+   view().swapSurfaces([{mesh,geometry:mesh.geometry,material:mesh.material,linkedProject:null}]);checkpoint();
+   externalStatus.textContent='Source unlinked; baked mesh kept.';
+ }))),bar(button('gap16-external-remove','Forget cached source',()=>work(async()=>{
+   const mesh=selectedExternalTarget(),reference=sceneMetadataFor(mesh)?.linkedProject;
+   if(!reference)throw Error('Selected mesh has no external link.');
+   if(!globalThis.confirm('Forget the cached source bytes? Any other meshes pinned to the same file will report missing, but baked geometry stays intact. Reimport the exact source file to recover it.'))return;
+   await (await externalStore()).remove(reference.sha256);externalStatus.textContent='Cached source removed. Pinned baked geometry remains editable; exact source can be reimported.';
+ }))),externalStatus);
+ panel.append(external);
  const heading=document.createElement('h3');heading.textContent='Project version history';panel.append(heading);
  const description=control('input',{id:'gap16-description',placeholder:'Version note',maxLength:120});description.setAttribute('aria-label','Version note');
  const versions=control('select',{id:'gap16-versions'});versions.setAttribute('aria-label','Stored project versions');
@@ -309,13 +379,14 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
  const syncStatus=document.createElement('output');syncStatus.id='gap16-sync-status';syncStatus.setAttribute('role','status');syncStatus.textContent='Disconnected';
  let connection=null,hosting=null,syncRoot=null,baseSync=null,permission='viewer',pendingOp=null,lastInvitation=null;
  const appliedMeshHashes=new Map();
+ const presenceStatus=document.createElement('output');presenceStatus.id='gap16-presence-status';presenceStatus.setAttribute('role','status');presenceStatus.textContent='Selection presence off; share manually for 30 seconds.';
  const syncWork=fn=>work(async()=>{try{await fn();}catch(error){syncStatus.textContent=error.message;throw error;}});
  function syncNodes(){validateReady(view());return sceneState(view()).graph.snapshot();}
  function checkSession(){if(!connection||syncRoot!==view()?.modelRoot)throw Error('Open the same project and connect before synchronization.');}
  function disconnect(keepInvitation=false){
-   connection?.close();hosting?.transport.close();connection=null;hosting=null;baseSync=null;syncRoot=null;permission='viewer';pendingOp=null;lastInvitation=null;appliedMeshHashes.clear();
+   if(connection&&!hosting){const previous=connection;void previous.setPresence(null).catch(()=>{}).finally(()=>previous.close());}else connection?.close();hosting?.transport.close();connection=null;hosting=null;baseSync=null;syncRoot=null;permission='viewer';pendingOp=null;lastInvitation=null;appliedMeshHashes.clear();
    if(!keepInvitation)invite.value='';
-   syncStatus.textContent='Disconnected. Current local scene is preserved.';
+   syncStatus.textContent='Disconnected. Current local scene is preserved.';presenceStatus.textContent='Selection presence off; share manually for 30 seconds.';
  }
  function applyRemote(remote,before){
    const nodes=syncNodes(),changes=diffManagedMetadata(nodes,remote.nodes);
@@ -389,6 +460,20 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
    if(JSON.stringify(syncNodes())!==JSON.stringify(local))throw Error('Scene changed while pulling. Retry.');
    pendingOp=null;applyRemote(committed,local);
  }))),syncStatus);
+ // Transient selection presence is explicitly opt-in and carries only a
+ // stable scene ID. It never publishes geometry, filenames or project content.
+ async function refreshPresence(action){
+   checkSession();const current=connection,scene=syncRoot,v=view();
+   if(action==='share'){
+     const selection=v.selectedObject,selectedId=selection?sceneMetadataFor(selection)?.id??null:null;
+     await current.setPresence({selected:selectedId});
+   }else if(action==='clear')await current.setPresence(null);
+   const active=await current.listPresence();
+   if(connection!==current||view()?.modelRoot!==scene)return;
+   const nodes=sceneState(v).graph.snapshot(),names=new Map(nodes.map(node=>[node.id,node.name]));
+   presenceStatus.textContent=active.length+' active · '+active.map(({actorId,selected})=>actorId.slice(0,12)+': '+(selected?names.get(selected)??'Unknown object':'No selected object')).join(' · ');
+ }
+ syncPanel.append(bar(button('gap16-presence-share','Share selection (30s)',()=>syncWork(()=>refreshPresence('share'))),button('gap16-presence-refresh','Refresh presence',()=>syncWork(()=>refreshPresence('refresh'))),button('gap16-presence-clear','Clear my presence',()=>syncWork(()=>refreshPresence('clear')))),presenceStatus);
  // Positions are independent of metadata pushes; track only the mesh revisions
  // actually applied on this local copy, never implicitly advance from metadata pulls.
  function sharedSelection(){
@@ -545,5 +630,5 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
  search.oninput=filter.onchange=()=>{offset=0;refresh();};
  panel.ontoggle=()=>{if(panel.open){refresh();work(async()=>{await list();await listSources();});}};
  const observer=new MutationObserver(refresh);observer.observe(host,{childList:true,subtree:true});
- return {refresh,onBundleImport,dispose(){observer.disconnect();disconnect();panel.remove();storePromise?.then(store=>store.close()).catch(()=>{});sourcePromise?.then(store=>store.close()).catch(()=>{});}};
+ return {refresh,onBundleImport,onExternalProjectImport,dispose(){observer.disconnect();disconnect();panel.remove();storePromise?.then(store=>store.close()).catch(()=>{});sourcePromise?.then(store=>store.close()).catch(()=>{});externalStorePromise?.then(store=>store.close()).catch(()=>{});}};
 }

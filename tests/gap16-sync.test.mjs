@@ -55,3 +55,14 @@ test('queued sequential own edits on the same field converge without granting a 
   let first=true;const result=later.flush(op=>{if(!first)server.apply(b,{id:'theirs',baseRevision:3,updates:[{id:'a',changes:{name:'Theirs'}}]});first=false;return server.apply(a,op);});
   assert.equal(result.remaining,1);assert.equal(server.snapshot(a).nodes[0].name,'Theirs');
 });
+test('presence requires exactly a valid selection, prunes expiry and revocation without changing revisions',()=>{
+ let now=100;const {server,ownerToken}=s.createSyncSession(initial,{leaseMs:1000,now:()=>now});
+ const reader=server.grant(ownerToken,'guest','viewer');
+ assert.throws(()=>server.setPresence(ownerToken,{}),/presence/i);
+ assert.throws(()=>server.setPresence(ownerToken,{selected:'a',secret:'ignored'}),/presence/i);
+ server.setPresence(ownerToken,{selected:'a'});server.setPresence(reader,{selected:null});
+ assert.deepEqual(server.listPresence(ownerToken).map(x=>x.selected),['a',null]);
+ server.revoke(ownerToken,reader);assert.equal(server.listPresence(ownerToken).length,1);
+ now=1101;assert.equal(server.listPresence(ownerToken).length,0);
+ assert.equal(server.snapshot(ownerToken).revision,0);
+});
