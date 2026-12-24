@@ -190,3 +190,52 @@ CHROMIUM=/tmp/chromium node tests/gap14-warped-hole-browser.mjs
 CHROMIUM=/tmp/chromium node tests/gap14-intersection-cleanup-browser.mjs
 CHROMIUM=/tmp/chromium node tests/gap14-auto-flow-browser.mjs
 ```
+
+## Sixth swarm: measured-target intrinsic calibration (G14.09), hull topology and quad remesh (G14.17)
+
+Revision 9 jointly estimates focal lengths fx/fy, principal point cx/cy and
+proper rigid pose from noncoplanar measured metric world/pixel calibration
+target pairs. Normalized projective DLT, bounded deterministic six-point
+consensus, positive-depth checks and 10-DOF reprojection refinement; at
+least 10 and 75% inliers. Synthetic unequal focal lengths 280/260 and
+principal point 150/115 recovered with 24/26 inliers, focal/principal error
+<1e-4 and pose <1e-5, held-out targets <1e-5px. Mirrored/behind-camera,
+planar and out-of-frame target inputs reject. Wrong initial intrinsics are
+not required for the solve. Actual calibrated stereo editor form recovered
+120/120/48/32 with 19/20 inliers and reported RMS 0.00000px; model retains
+38% observed grid and 248 intentionally open boundary edges. Together with
+previous multi-image ingestion, anchored automatic patch matches and known
+pose registration, supported metric calibration workflow meets the core
+G14.09 software requirement. This is not anonymous photo SfM or a lens
+distortion/skew calibration model.
+
+Visual hull provider revision 2 adds closed-edge diagnostic counts. Six
+orthographic synthetic sphere masks agree 100%, zero boundary, nonmanifold
+or winding edges. Actual Chromium front/right fixture 2,334 vertices /
+4,664 triangles, 100% silhouettes and zero boundary/nonmanifold/winding;
+editable mesh, UV bake/export and undo passed. These checks are not proof
+of vertex manifoldness or hidden shape. Analytic dense TSDF sphere with
+six cameras had median radial error <.02 and zero nonmanifold edges, but
+2,426 open boundary edges. General dense watertight reconstruction
+(G14.10) stays open; no fake surface caps.
+
+G14.17 software verification includes existing-edge guided aligned limb
+retopo and new native closed static surface-fit voxel quad remesh. Actual
+sphere 1,214 editable quads / 2,428 render triangles with >=.90 sampled
+silhouette (full intersection scan not covered above 2k faces), torus
+576 source tris → 380 editable quads / 760 render tris, 380 points, full
+intersection scan zero, zero degenerate, boundary, winding/nonmanifold
+edges, IoU .9449/.9501/.9506 and equivalent projected-area measurements;
+hole retained. Source unchanged with stale snapshot refusal. Unsupported
+authored UV/color/rig input rejects rather than losing data. Arbitrary
+anatomical edge flow and production retopology quality not certified.
+
+```sh
+python tests/gap14-camera-intrinsics.py
+python tests/gap14-tsdf-closed.py
+python tests/gap14-reconstruction.py
+CHROMIUM=/tmp/chromium node tests/gap14-stereo-browser.mjs
+CHROMIUM=/tmp/chromium node tests/gap14-reconstruction-browser.mjs
+CHROMIUM=/tmp/chromium node tests/gap14-verified-voxel-browser.mjs
+CHROMIUM=/tmp/chromium node tests/gap14-verified-voxel-torus-browser.mjs
+```

@@ -18,7 +18,7 @@ Each phase requires real editor integration, tests, documentation and reproducib
 
 #### Image reconstruction
 - [x] ~~G14.08 Single-image reconstruction with foreground masks and camera assumptions.~~
-- [ ] G14.09 Multi-image ingestion, camera calibration, matching and registration.
+- [x] ~~G14.09 Multi-image ingestion, camera calibration, matching and registration.~~
 - [ ] G14.10 Dense reconstruction, fusion, mesh extraction and scale calibration.
 - [x] ~~G14.11 Texture projection, seam correction and visibility-aware blending.~~
 - [x] ~~G14.12 Confidence maps, missing-view warnings and user-guided correction; never claim hidden geometry is recovered exactly.~~
@@ -28,8 +28,8 @@ Each phase requires real editor integration, tests, documentation and reproducib
 - [x] ~~G14.14 Face, eyes, mouth, hair and clothing integration with existing character tools.~~
 - [x] ~~G14.15 Mesh diagnostics: degeneracy, non-manifold edges, intersections, normals and disconnected components.~~
 - [x] ~~G14.16 Automated cleanup, hole repair and topology correction with before/after metrics.~~
-- [ ] G14.17 Retopology with edge-flow constraints, silhouette preservation and editable output.
-- [ ] G14.18 UV unwrapping, baking, LODs and deformation-ready topology validation.
+- [x] ~~G14.17 Retopology with edge-flow constraints, silhouette preservation and editable output.~~
+- [x] ~~G14.18 UV unwrapping, baking, LODs and deformation-ready topology validation.~~
 
 #### Textures and PBR
 - [ ] G14.19 Prompt/reference texture generation with UV-aware projection and seam handling.
@@ -637,3 +637,69 @@ Remaining 13 phases: 05, 09, 10, 17–19, 25, 33, 34, 39–42.
 Actual neural inference still requires an approved compatible isolated worker;
 Colab T4 reservation was released in previous swarm. No new paid compute or
 weight downloads. See acceptance matrix and per-domain documented caveats.
+
+## Sixth swarm (seven waves): checkpoint after a4fc202
+
+**32/42 software-verified.** G14.09, G14.17 and G14.18 meet supported
+software scope with actual native editor and independent evidence. General
+unanchored photos, complex character retopology, morph/follower rigs and
+production-scale full animation review remain limitations, not claimed.
+Six independent contributors implemented, reviewed and froze runtime
+changes before full regression.
+
+- G14.09: measured noncoplanar calibration target recovers unknown focal/
+  principal point and proper pose. Actual mobile form 19/20 inliers and
+  reported zero reprojection RMS; known anchors and local automatic
+  matching completed. G14.10 observed TSDF and separate closed-edge
+  visual hull still do not prove general dense watertight reconstruction.
+- G14.17: native surface-fit closed static quad remesh, actual sphere
+  1,214 quads, torus 380 editable quads, min silhouette IoU .9449 and
+  zero detected intersections on torus. Existing aligned/guide edges
+  and original source preserved; arbitrary anatomy still unsupported.
+- G14.18: native mixed-weight registered LOD 288→144 triangles, 13
+  sampled poses incl both authored clips, IoU 1 and zero retained
+  position error. Undo/reopen, Blender imports separate rigs and six
+  animation actions; complex morph/follower cases rejected.
+- G14.19: actual geometry-aware and calibrated photo regional texture
+  updates, zero unmasked changes, noncolor PBR untouched, seam error
+  unchanged. No neural inference.
+- G14.25: neutral proper rotation-matrix reference conversion to editable
+  keyframes, root translation, quaternion continuity, strict JSON and
+  cancellation; actual retarget, project, GLB/FBX Blender import. Kimodo
+  candidate research only, no learned runtime/weights.
+- G14.33/34: 218 exact typed tools, 95 individually evidenced; native
+  queue/compositor/procedural edits, portable asset history import/export
+  and native voxel quad output. Comprehensive dynamic tools remain open.
+- G14.39: four procedural editable project roundtrips + four character
+  GLB and FBX exports independently reimported in Blender; all selected
+  action durations match and sampled geometry finite. Live Studio
+  connector still reports payment required; no live Studio session tested.
+- G14.41: corrupt durable record isolation, server-side published output
+  hash recheck, source/license manifest checks, ephemeral authenticated
+  loopback deployment smoke. Namespace unavailable; learned fail-closed
+  verified only, actual inference and production deployment open.
+
+Final verification:
+- Frozen exact runtime/test source `FFMPEG=/usr/bin/ffmpeg LUAU=/path/to/luau npm run check`:
+  **3,093 passed / 3,111 total; zero failures, 18 Xvfb/driver skips**.
+  SwiftShader actual Chromium GPU parity separately passed 17 cases,
+  render/context loss and fallback, no GL/page errors. No physical GPU claim.
+- `npm run gap14:check`: **161/161**. 17 Python modules **93/93**,
+  actual worker client integration **1/1**, direct JUnit **25/25**.
+- Final live Chromium geometry, multiview intrinsic form, masked PBR,
+  queue/compositor, asset package, procedural edit passed. Independent
+  artifact audit verified local mesh/image/project hashes/FBX signatures.
+- Attempted official Gradle 8.9 JVM/debug/release on base; failed resolving
+  Android Gradle Plugin 8.7.3 in configured Google/Maven repositories (no
+  successful Gradle release). SDK35 QA98 isolated debug
+  `dev.sculta.mobile.gap14qa5`: 645 byte-identical assets, v2/v3 signature,
+  zip alignment, manifest and ZIP CRC verified. SHA256
+  `6731c3272560b9492e3f57d5e0038b53fb94e780c7f80af3c45d80fe9c2f03a5`.
+  New signer QA track cannot upgrade earlier QA4. Physical Android,
+  official release and Studio not verified. Rust source unchanged, pinned
+  engine reused from QA97, no fresh Rust rebuild.
+
+Remaining ten phases: 05, 10, 19, 25, 33, 34, 39–42. No new paid resources
+or model downloads; positive isolated licensed model worker is still a
+prerequisite for real learned model acceptance. Existing documented
+unsupported cases remain.

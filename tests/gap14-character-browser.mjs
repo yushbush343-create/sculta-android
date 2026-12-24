@@ -85,6 +85,31 @@ try{
  console.log('NATIVE CORRECTIVE REOPEN', {before:before.compressedFaces,after:after.compressedFaces,reopened:reopened.compressedFaces});
  assert.deepEqual(errors,[]);
  }else{
+ if(process.env.GAP14_MATRIX_JSON_CHECK){
+ await motion.getByLabel('Local motion prompt').fill('wave right quickly');
+ await motion.getByLabel('Root').selectOption('prompt');
+ await motion.getByRole('button',{name:'Apply local motion'}).tap();
+ await page.waitForFunction(()=>window.__gap14.view().riggedMeshes.get(window.__gap14.view().selectedObject)?.tracks.has('shoulder.R')&&!window.__gap14.view().riggedMeshes.get(window.__gap14.view().selectedObject)?.tracks.has('shoulder.L'));
+ const right=await page.evaluate(()=>{const v=window.__gap14.view(),s=v.riggedMeshes.get(v.selectedObject);return {keys:s.tracks.get('shoulder.R').keyframes.length,duration:s.tracks.get('shoulder.R').keyframes.at(-1).time};});assert.ok(right.duration<2);console.log('LOCAL RIGHT WAVE',right);
+ await motion.getByLabel('Reference BVH, GLB, FBX').setInputFiles(process.env.GAP14_MATRIX_JSON_CHECK);
+ await motion.getByLabel('Reference scale').fill('1');
+ await motion.getByRole('button',{name:'Retarget reference motion'}).tap();
+ await page.waitForFunction(()=>[...document.querySelectorAll('#gap14-root pre')].some(p=>p.textContent.includes('Matched')));
+ const result=JSON.parse(await motion.locator('pre').textContent());
+ assert.ok(result.tracks>=10);assert.equal(result.duration,1);
+ const angle=await page.evaluate(()=>{const v=window.__gap14.view();v.applyAnimationPose(.5);return v.riggedMeshes.get(v.selectedObject).bones.get('shoulder.R').quaternion.z;});
+ assert.ok(Math.abs(angle)>.1);console.log('MATRIX REFERENCE',result,angle);
+ await motion.getByRole('button',{name:'Verify current animated rig'}).tap();
+ await page.waitForFunction(()=>[...document.querySelectorAll('#gap14-root pre')].some(p=>p.textContent.includes('maxPosition')));
+ const verify=JSON.parse(await motion.locator('pre').textContent());assert.ok(verify.glb.maxPosition<1e-5);console.log('MATRIX ROUNDTRIP',verify);
+ for(const format of ['glb','fbx']){
+  await page.evaluate(()=>window.lastExport=null);
+  await page.locator('#export-format').selectOption(format==='fbx'?'binaryfbx':format);await page.locator('#export-button').evaluate(e=>e.click());
+  await page.waitForFunction(format=>window.lastExport?.name.endsWith('.'+format),format,{timeout:120000});
+  const exported=await page.evaluate(()=>window.lastExport);await writeFile(out+'/matrix-motion.'+format,Buffer.from(exported.data,'base64'));
+ }
+
+ }
  await motion.getByLabel('Reference BVH, GLB, FBX').setInputFiles(resolve('tests/fixtures/gap6-ik-stride.bvh'));
  await motion.getByLabel('Reference scale').fill('0.01');await motion.getByLabel('Root').selectOption('in-place');await motion.getByLabel('Lock feet during walk/reference').check();
  if(process.env.GAP14_LIMIT_CHECK){

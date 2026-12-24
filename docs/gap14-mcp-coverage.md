@@ -170,3 +170,26 @@ CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/ai-mcp-weight.py
 CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/ai-mcp-sfx-cue.py
 CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/ai-mcp-uv.py
 ```
+
+## Sixth swarm: 218 typed operations
+
+Actual phone/relay parity and mobile editor inventory: 218 tools (91
+read-only, 127 reviewed), 95 individually evidenced, 123 not individually
+tested. Mounted controls 1,678, 77 direct mappings, 1,601 unmapped or
+unsupported (navigation/forms included). Ten new operations:
+ai_reconstruct_voxel_quad_copy; ai_render_queue_plan/apply,
+ai_asset_package_export/plan/import, ai_compositor_plan/apply and
+ai_procedural_node_plan/apply. Actual editor review, stale/deny, native
+render queue bounded settings (without starting render), compositor native
+undo/redo, portable immutable IndexedDB revisions and exact package
+bytes/dependencies with preserve-head atomic import, actual generated
+box bounds/native procedural graph undo/redo passed. Portable export
+returns bounded bytes, does not upload or write; import explicit reviewed.
+All named domains now have supported typed workflows; full dynamic tool
+coverage remains open under G14.33/34.
+
+```sh
+CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/ai-mcp-render-queue.py
+CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/ai-mcp-asset-package.py
+CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/ai-mcp-procedural-node.py
+```

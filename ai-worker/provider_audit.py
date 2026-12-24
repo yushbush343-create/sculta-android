@@ -18,6 +18,11 @@ def audit_manifest(manifest=MANIFEST):
         weights=p.get('modelWeights') or {}
         if weights.get('revision')!=module.REVISION:errors.append(ident+':revision')
         if weights.get('bundled') is not False:errors.append(ident+':bundled')
+        adapter=module.PROVIDERS[0]
+        if weights.get('license')!=adapter.license:errors.append(ident+':license')
+        if weights.get('source')!='https://huggingface.co/'+adapter.model:errors.append(ident+':model-source')
+        # The audited local manifest has not established training data rights.
+        if weights.get('trainingDataRightsVerified') is not False:errors.append(ident+':training-data')
         rows=weights.get('files',[])+weights.get('configFiles',[])
         actual={r['path']:(r['bytes'],r.get('sha256',r.get('gitBlobSha1'))) for r in rows}
         if actual!=artifact_pins(module) or len(rows)!=len(actual):errors.append(ident+':pins')

@@ -952,7 +952,7 @@ function importMesh() {
 
 
 const mcpContext = {
-  aiAssetHost:()=>assetHost, aiProcedural:()=>pgEditor, aiMediaHost:()=>productionHost, aiVfxEditor:vfxReviewedEditor,
+  aiAssetHost:()=>assetHost, aiProcedural:()=>pgEditor, aiMediaHost:()=>productionHost, aiRenderPanel:()=>productionRender, aiVfxEditor:vfxReviewedEditor,
   aiLoadProcedural:graph=>{if(!pgEditor)throw Error("Procedural editor unavailable.");pgDraft=graph;pgEditor.loadGraph(graph);clearPgPreview();scheduleCheckpoint();},
   checkpoint:()=>scheduleCheckpoint(),
   // The phone review dialog replaces the usual overwrite prompt.

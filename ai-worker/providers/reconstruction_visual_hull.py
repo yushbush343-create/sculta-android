@@ -145,11 +145,26 @@ def _surface_mesh(occupied, bounds, images, cancelled, progress):
     return {"version":1, "name":"Visual hull", "positions":np.asarray(points).ravel().tolist(),
             "indices":indices, "colors":np.asarray(colors).ravel().tolist()}, observed_area / surface_area, [w/t for w,t in zip(weights,total_weights)]
 
+def surface_topology(mesh):
+    """Audit actual indexed triangles; edge manifoldness is not vertex-manifold proof."""
+    import numpy as np
+    tri=np.asarray(mesh["indices"],dtype=np.int64).reshape(-1,3)
+    p=np.asarray(mesh["positions"],dtype=float).reshape(-1,3)
+    directed=np.concatenate((tri[:,[0,1]],tri[:,[1,2]],tri[:,[2,0]]))
+    undirected=np.sort(directed,axis=1)
+    _,inv,counts=np.unique(undirected,axis=0,return_inverse=True,return_counts=True)
+    signs=np.where(directed[:,0]<directed[:,1],1,-1)
+    winding=np.bincount(inv,weights=signs,minlength=len(counts))
+    bounds=int(np.sum(counts==1));nonmanifold=int(np.sum(counts>2));inconsistent=int(np.sum((counts==2)&(winding!=0)))
+    degenerate=int(np.sum(np.linalg.norm(np.cross(p[tri[:,1]]-p[tri[:,0]],p[tri[:,2]]-p[tri[:,0]]),axis=1)<=1e-15))
+    return {"boundaryEdges":bounds,"nonManifoldEdges":nonmanifold,"inconsistentWindingEdges":inconsistent,"degenerateTriangles":degenerate,
+            "closedConsistentEdges":bounds==0 and nonmanifold==0 and inconsistent==0 and degenerate==0}
+
 class VisualHull:
     id = "local-visual-hull"
     operations = ["image-to-3d", "multiview-to-3d"]
     model = "Calibrated orthographic silhouette carving (non-neural)"
-    revision = "1"
+    revision = "2"
     license = "Sculta original implementation; NumPy BSD-3-Clause; Pillow HPND"
     hardware = "CPU; requires NumPy and Pillow; bounded 48³ voxel grid"
     def available(self):
@@ -199,6 +214,8 @@ class VisualHull:
         missing = [d for d in DIRECTIONS if d not in images]
         warnings = ["Visual hull only: calibrated orthographic silhouettes, not recovered hidden geometry or concavities. Enter accurate dimensions and align all views to the same frame.",
                     "Unobserved surfaces are neutral gray; projected vertex colors approximate visible appearance, not UV-baked textures."]
+        topology=surface_topology(mesh)
+        if not topology["closedConsistentEdges"]:warnings.append("Extracted visual hull contains topology defects; inspect measured silhouette geometry before production.")
         if missing: warnings.append("Missing calibrated views: " + ", ".join(missing))
         if min(ious.values()) < .9: warnings.append("Low silhouette agreement: check foreground masks or adjust frame calibration.")
         if cancelled(): raise InterruptedError("Cancelled")
@@ -211,7 +228,7 @@ class VisualHull:
         return {"assets":[{"name":"asset.mesh.json","kind":"mesh","mime":"application/json"},
                           {"name":"confidence.json","kind":"report","mime":"application/json"}],
                 "metrics":{"calibration":registered,"silhouetteIoU":ious,"observedSurfaceFraction":fraction,"missingViews":missing,
-                           "occupiedVoxels":int(occupied.sum()),"triangles":len(mesh["indices"])//3},
+                           "occupiedVoxels":int(occupied.sum()),"triangles":len(mesh["indices"])//3,"topology":topology},
                 "warnings":warnings,"settings":{"method":"orthographic-visual-hull","bounds":bounds,"resolution":n,"views":views}}
 
 PROVIDERS = [VisualHull()]

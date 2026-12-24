@@ -200,10 +200,10 @@ function library(adapter,initialQuota){
   const prepared=await prepare(manifest,blobs);
   const [result]=await commit([{...prepared,hasExpected:own(options,'expectedHead'),expectedHead:options.expectedHead}],{granted:options.granted});return result;
  }
- async function importRevisions(entries,{preserveHeads=false,repairBlobs=false}={}){
+ async function importRevisions(entries,{preserveHeads=false,repairBlobs=false,granted}={}){
   check(Array.isArray(entries)&&entries.length>0&&entries.length<=1024,'Invalid revision import batch.');
   const items=[];for(const e of entries)items.push({...await prepare(e.manifest,e.blobs??new Map()),hasExpected:own(e,'expectedHead'),expectedHead:e.expectedHead});
-  return commit(items,{allowBranches:true,preserveHeads,repairBlobs});
+  return commit(items,{allowBranches:true,preserveHeads,repairBlobs,granted});
  }
  async function getAsset(id){return (await transaction(['assets'],'readonly',({assets})=>assets.get(id)))??null;}
  async function getRevision(id){const data=await transaction(['revisions'],'readonly',({revisions})=>revisions.get(id));return data?verifyRevision(data):null;}

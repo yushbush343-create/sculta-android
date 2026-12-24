@@ -124,6 +124,13 @@ class WorkerTest(unittest.TestCase):
         (self.w.files/'p'/sha).write_bytes(b'modified asset')
         self.assertEqual(self.call('POST',f"/v1/jobs/{j['id']}/resume?project=p",{})[0],422)
         self.assertEqual(self.call('POST','/v1/jobs',self.job(key='new',files={'ref':sha}))[0],422)
+    def test_corrupted_published_asset_not_served(self):
+        j=self.submit(key='published');result=self.wait(j['id'])
+        asset=result['manifest']['assets'][0]
+        file=self.w.jobs/j['id']/'out'/asset['name']
+        original=file.read_bytes()
+        file.write_bytes(b'x'*len(original))
+        self.assertEqual(self.call('GET',f"/v1/jobs/{j['id']}/files/{asset['name']}?project=p")[0],409)
     def test_concurrent_duplicate_upload_and_submit_are_idempotent(self):
         data=b'parallel upload';sha=hashlib.sha256(data).hexdigest()
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as e:
@@ -159,6 +166,20 @@ class WorkerTest(unittest.TestCase):
             self.assertEqual(self.call('GET',f"/v1/jobs/{j['id']}/files/mesh.json?project=p")[0],409)
             self.assertFalse((self.w.jobs/j['id']/'out').exists())
 
+
+    def test_corrupt_durable_record_does_not_prevent_recovery_of_valid_jobs(self):
+        j=self.submit(key='valid'); self.wait(j['id'])
+        corrupt=self.root/'jobs'/'bad-json';corrupt.mkdir()
+        (corrupt/'state.json').write_text('{truncated')
+        mismatched=self.root/'jobs'/'wrong-id';mismatched.mkdir()
+        valid=json.loads((self.root/'jobs'/j['id']/'state.json').read_text())
+        (mismatched/'state.json').write_text(json.dumps(valid))
+        recovered=Worker(self.root,TOKEN,[Fixture()])
+        try:
+            self.assertEqual(recovered.status(j['id'],'p')['state'],'succeeded')
+            self.assertEqual(set(recovered.states),{j['id']})
+            self.assertEqual(recovered.health()['ignoredJobRecords'],2)
+        finally:recovered.close()
 
     def test_provider_discovery_isolates_import_and_registration_failures(self):
         import types,io,contextlib

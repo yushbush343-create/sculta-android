@@ -62,3 +62,12 @@ test('anchored registration references an uploaded calibration image',()=>{
  assert.equal(stereoGroupRequest(args).files.anchor,'d'.repeat(64));
  assert.throws(()=>stereoGroupRequest({...args,groups:[groups[0],{...groups[1],landmarks:{...lm,referenceFile:'missing'}}]}),/missing/i);
 });
+
+test('metric target can estimate missing intrinsics rather than trusting placeholder optics',()=>{
+ const t={rotation:[1,0,0,0,1,0,0,0,1],translation:[0,0,0]};
+ const landmarks={imagePoints:Array.from({length:10},(_,i)=>[20+i,30+i]),worldPoints:Array.from({length:10},(_,i)=>[i%2,Math.floor(i/2)%2,-1-Math.floor(i/4)]),threshold:.5,estimateIntrinsics:true};
+ const groups=[{stereo:opts.stereo,cameraToWorld:t},{stereo:{left:'l',right:'r2',baseline:.1,minDisparity:2,maxDisparity:18},landmarks}];
+ const args={...opts,groups,voxelSize:.01,files:{...opts.files,r2:'c'.repeat(64)}};
+ assert.equal(stereoGroupRequest(args).input.groups[1].landmarks.estimateIntrinsics,true);
+ assert.throws(()=>stereoGroupRequest({...args,groups:[groups[0],{...groups[1],landmarks:{...landmarks,imagePoints:landmarks.imagePoints.slice(0,8)}}]}),/finite calibrated/i);
+});

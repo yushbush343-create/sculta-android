@@ -1,6 +1,6 @@
 // Calibrated foreground reconstruction. No external uploads without explicit consent.
 import {jobRequest} from './ai-contract.mjs';
-import {diagnoseMesh,intersectingComponents,removeIntersectingComponent,diagnoseRigPose,auditRigLodCandidate,repairMesh,repairWinding,selectedMeshData,fillPlanarHoles,makeLodCopy} from './ai-geometry.mjs';
+import {diagnoseMesh,intersectingComponents,removeIntersectingComponent,diagnoseRigPose,auditRigLodCandidate,repairMesh,repairWinding,selectedMeshData,fillPlanarHoles,makeLodCopy,makeVerifiedQuadCage} from './ai-geometry.mjs';
 const CAMERAS=['front','back','right','left','top','bottom'];
 const ID=/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const SHA=/^[0-9a-f]{64}$/;
@@ -78,15 +78,16 @@ export function stereoGroupRequest({groups,voxelSize,volume,seed=0,files,project
 
       const pixel=lm?.imagePoints!==undefined;
       check(!(pixel&&lm?.cameraPoints!==undefined),'Provide pixel landmarks or metric camera points, not both.');
-      const key=pixel?'imagePoints':'cameraPoints',min=pixel?8:4,max=pixel?32:24;
+      const key=pixel?'imagePoints':'cameraPoints',min=lm.estimateIntrinsics===true?10:pixel?8:4,max=pixel?32:24;
+      check(lm.estimateIntrinsics===undefined||lm.estimateIntrinsics===false||pixel&&lm.estimateIntrinsics===true,'Intrinsic calibration requires pixel/world target points.');
       check(lm&&[key,'worldPoints'].every(k=>Array.isArray(lm[k])&&lm[k].length>=min&&lm[k].length<=max&&lm[k].every(p=>Array.isArray(p)&&p.length===(k==='imagePoints'?2:3)&&p.every(v=>Number.isFinite(v)&&Math.abs(v)<=1e5&&(k!=='imagePoints'||v>=0&&v<=383))))&&lm[key].length===lm.worldPoints.length,'Provide finite calibrated image/world or metric landmark pairs.');
       check(Number.isFinite(lm.threshold)&&lm.threshold>=(pixel?.05:1e-6)&&lm.threshold<=(pixel?5:10),'Invalid landmark residual threshold.');
       for(const cloud of [lm[key],lm.worldPoints]){
         const distinct=cloud.every((p,i)=>cloud.slice(i+1).every(q=>Math.hypot(...p.map((x,k)=>x-q[k]))>=Math.max(1e-8,pixel?0:lm.threshold*.01)));
         check(distinct,'Provide distinct landmark locations; repeated points cannot inflate consensus.');
       }
-      const pair=stereoRequest({stereo:g.stereo,seed,files,project,idempotencyKey,consent});Object.assign(mergedFiles,pair.files);
-      return {stereo:pair.input.stereo,landmarks:{[key]:lm[key].map(p=>[...p]),worldPoints:lm.worldPoints.map(p=>[...p]),threshold:lm.threshold}};
+      const pair=stereoRequest({stereo:lm.estimateIntrinsics===true?{fx:120,fy:120,cx:0,cy:0,...g.stereo}:g.stereo,seed,files,project,idempotencyKey,consent});Object.assign(mergedFiles,pair.files);
+      return {stereo:pair.input.stereo,landmarks:{...(lm.estimateIntrinsics===true?{estimateIntrinsics:true}:{}),[key]:lm[key].map(p=>[...p]),worldPoints:lm.worldPoints.map(p=>[...p]),threshold:lm.threshold}};
     }
     const t=g?.cameraToWorld;
     check(t&&Array.isArray(t.rotation)&&t.rotation.length===9&&Array.isArray(t.translation)&&t.translation.length===3&&[...t.rotation,...t.translation].every(v=>Number.isFinite(v)&&Math.abs(v)<=1e5),'Invalid camera-to-world extrinsics.');
@@ -159,7 +160,7 @@ export const tools=[{
 },{
   name:'ai_rig_lod_audit',description:'Audit read-only decimated rig candidate on current and two isolated sampled joint poses. Does not insert a mesh or modify live rig.',
   properties:{ratio:{type:'number',minimum:.2,maximum:.9},maxError:{type:'number',minimum:.00001,maximum:.1}},required:[],read:true,
-  async run(host,args){const v=host.view(),source=v?.selectedObject;const report=await auditRigLodCandidate(source,args);check(source===v.selectedObject&&v===host.view(),'Selection changed during inspection.');return report;}
+  async run(host,args){const v=host.view(),source=v?.selectedObject;const report=await auditRigLodCandidate(source,args,{clips:v?.importedClips??[]});check(source===v.selectedObject&&v===host.view(),'Selection changed during inspection.');return report;}
 },{
   name:'ai_rig_lod_copy',description:'Create verified reduced copy of a registered simple rig, preserving retained weights and native bone animation. Refuses morph/follower rigs and unsupported source state.',
   properties:{ratio:{type:'number',minimum:.2,maximum:.9},maxError:{type:'number',minimum:.00001,maximum:.1}},required:[],read:false,
@@ -182,7 +183,7 @@ export const tools=[{
       for(let o=source;o;o=o.parent)check(!organization.get(o)?.locked&&!sceneMetadataFor(o)?.locked,'Unlock this rig first.');
       check(idx.length===g.index.count&&idx.every((x,i)=>x===g.index.getX(i))&&buffers.length===Object.keys(g.attributes).length&&buffers.every(([name,attr,values])=>g.attributes[name]===attr&&values.length===attr.count*attr.itemSize&&values.every((x,i)=>x===attr.getComponent(Math.floor(i/attr.itemSize),i%attr.itemSize))),'Rig geometry changed.');
     };
-    exact();const result=await auditRigLodCandidate(source,args,{forCopy:true});check(result.acceptable&&result.candidateGeometry,'LOD candidate failed sampled deformation checks.');
+    exact();const result=await auditRigLodCandidate(source,args,{forCopy:true,clips:v.importedClips??[]});check(result.acceptable&&result.candidateGeometry,'LOD candidate failed sampled deformation checks.');
     const {candidateGeometry:geometry,retainedVertices:ids,...report}=result;
     let copy=null;
     try{
@@ -356,6 +357,31 @@ export const tools=[{
     host.checkpoint?.();return result;
   }
 },{
+  name:'ai_reconstruct_voxel_quad_copy',description:'Create a native editable quad remesh of a closed static untextured shape with verified topology and sampled silhouette. Refuses authored UV/color/rig data.',
+  properties:{cells:{type:'integer',enum:[12,16,24,36,64]},maxFaces:{type:'integer',minimum:1,maximum:2500},minSilhouette:{type:'number',minimum:.9,maximum:1}},required:[],read:false,
+  async run(host,{cells=16,maxFaces=2500,minSilhouette=.9},granted){
+    const v=host.view(),source=v?.selectedObject,g=source?.geometry,project=projectId(host);
+    check(source?.isMesh&&v.modelRoot&&typeof v.placeRetopoCopy==='function','Select an editable static mesh.');
+    check(!host.busy?.()&&v.componentMode==='object'&&!v.sculptMode&&!v.paint&&!v.weights&&!v.retopo&&!v.animationPlaying,'Finish active editor tools first.');
+    check(g.attributes.position.count<=30000&&(g.index?.count??g.attributes.position.count)<=30000,'Use up to 10,000 triangles and 30,000 render vertices.');
+    const snapshot=selectedMeshData(source,{repair:true});check(!snapshot.uvs&&!snapshot.colors,'Authored UV or color data requires native cage projection.');
+    const [T,{cages},{levelsFor},{layersFor},{regions},{organization},{sceneMetadataFor}]=await Promise.all([
+      import('../vendor/three/build/three.module.js'),import('./retopo.mjs'),import('./multires.mjs'),import('./sculpt-layers.mjs'),import('./regions.mjs'),import('./outliner.mjs'),import('./gap16-scene.mjs')]);
+    const exact=()=>{
+      check(v===host.view()&&project===projectId(host)&&source===v.selectedObject&&g===source.geometry,'Selection or project changed.');
+      check(!levelsFor.has(source)&&!layersFor.has(source)&&!regions.has(g)&&!v.modifierStacks?.get(source.uuid)?.length,'Protected geometry requires native tools.');
+      for(let o=source;o;o=o.parent){const id=o.userData?.scultaAnimationId;check(!organization.get(o)?.locked&&!sceneMetadataFor(o)?.locked&&!v.animationTracks?.get(id)?.keyframes?.length,'Unlock or use native authored animation workflow.');}
+      const current=selectedMeshData(source,{repair:true});check(JSON.stringify(snapshot)===JSON.stringify(current),'Geometry or material changed.');
+    };
+    exact();const result=await makeVerifiedQuadCage(g,{cells,maxFaces,minSilhouette});exact();
+    const geometry=new T.BufferGeometry();geometry.setAttribute('position',new T.Float32BufferAttribute(result.positions,3));geometry.setIndex(result.indices);geometry.computeVertexNormals();
+    const copy=new T.Mesh(geometry,source.material.clone());copy.name=(source.name||'Mesh').slice(0,90)+' verified voxel quads';copy.userData.scultaQuadPanels=true;
+    cages.set(copy,result.cage);
+    try{granted();exact();v.placeRetopoCopy(source,copy);const uuid=host.insertMesh(copy,source.userData.scultaProvenance);
+      const {cage,positions,indices,...report}=result;return {uuid,...report};
+    }catch(e){geometry.dispose();copy.material.dispose();throw e;}
+  }
+},{
   name:'ai_reconstruct_quad_copy',description:'Pair all compatible source triangles into a native editable quad-panel copy preserving positions, UVs and face attributes. Optional guideEdges JSON array of source vertex-ID pairs and autoFlowAxis (0=X,1=Y,2=Z) preserve existing aligned limb edge flow. Refuses incomplete pairing.',
   properties:{guideEdges:{type:'string'},autoFlowAxis:{type:'integer',enum:[0,1,2]}},required:[],read:false,
   async run(host,args,granted){
@@ -427,7 +453,7 @@ export function mount(root,host){
   const group2Rotation=el('input');group2Rotation.type='text';group2Rotation.value='[1,0,0,0,1,0,0,0,1]';label(volumeBox,'Group 2 rotation JSON',group2Rotation);
   const group2Translation=['X','Y','Z'].map((axis,i)=>number(volumeBox,'Group 2 translation '+axis,i===0?.1:0,-1e5,1e5,.01));
   const group2Landmarks=el('textarea');group2Landmarks.placeholder='Optional {imagePoints:[[u,v],...],worldPoints:[[x,y,z],...],threshold:0.5} or {cameraPoints:[[x,y,z],...],worldPoints:...,threshold:0.005}';label(volumeBox,'Group 2 matching 3D or image-pixel landmarks JSON (optional)',group2Landmarks);
-  volumeBox.append(el('p','If supplied, metric 3D landmark pairs estimate group 2 rigid pose and override rotation/translation. Use 4+ metric 3D pairs, 8+ noncoplanar pixel/world pairs, or referenceFile (front or uploaded top), referencePoints, worldPoints, optional targetHints, radius (4–64px) and threshold (0.05–5px) for local reciprocal matching. Not arbitrary-photo matching.'));
+  volumeBox.append(el('p','If supplied, metric 3D landmark pairs estimate group 2 rigid pose and override rotation/translation. Use estimateIntrinsics:true with 10+ pixel/world calibration-target pairs to solve pinhole optics; 4+ metric 3D pairs, 8+ noncoplanar pixel/world pairs, or referenceFile (front or uploaded top), referencePoints, worldPoints, optional targetHints, radius (4–64px) and threshold (0.05–5px) for local reciprocal matching. Not arbitrary-photo matching.'));
   volumeMode.onchange=()=>{volumeBox.hidden=!volumeMode.checked;};
   provider.onchange=()=>{frame.disabled=provider.value!=='local-visual-hull';if(frame.disabled)frame.checked=false;stereoBox.hidden=provider.value!=='local-calibrated-stereo';};
   const bounds=['Width X','Height Y','Depth Z'].map((s,i)=>number(root,s,i===1?2:1,.001,1000,.01));
@@ -461,16 +487,19 @@ export function mount(root,host){
   const lod=el('button','Create 50% LOD copy');lod.type='button';
   const bake=el('button','Bake selected colors to UV atlas');bake.type='button';
   const quad=el('button','Create paired quad copy');quad.type='button';
+  const voxelQuad=el('button','Create verified voxel quad copy');voxelQuad.type='button';
+  const voxelQuadDensity=el('select');voxelQuadDensity.setAttribute('aria-label','Verified voxel quad density');for(const density of [12,16,24,36,64]){const option=el('option',String(density));option.value=String(density);voxelQuadDensity.append(option);}voxelQuadDensity.value='16';
   const axisFlow=el('select');axisFlow.setAttribute('aria-label','Automatic aligned limb flow axis');for(const [value,labelText] of [['','Off'],['0','X'],['1','Y'],['2','Z']]){const option=el('option',labelText);option.value=value;axisFlow.append(option);}
   const guideEdges=el('input');guideEdges.placeholder='[[0,1],[1,2]]';guideEdges.setAttribute('aria-label','Protected source edge vertex IDs (JSON)');
   const quality=el('pre');quality.setAttribute('aria-live','polite');
-  root.append(el('p','Mesh diagnostics and conservative repair. Texture, rig and editor-specific data are not modified; use native tools for those objects.'),diagnosis,rigDiagnosis,rigLod,rigCopy,repair,winding,hole,holes,warpedHole,componentScan,componentId,componentRemove,bake,el('p','Optional protected source edges by vertex ID (JSON pairs). Existing edges only.'),guideEdges,axisFlow,quad,lod,quality);
+  root.append(el('p','Mesh diagnostics and conservative repair. Texture, rig and editor-specific data are not modified; use native tools for those objects.'),diagnosis,rigDiagnosis,rigLod,rigCopy,repair,winding,hole,holes,warpedHole,componentScan,componentId,componentRemove,bake,el('p','Optional protected source edges by vertex ID (JSON pairs). Existing edges only.'),guideEdges,axisFlow,quad,voxelQuadDensity,voxelQuad,lod,quality);
   const diagTool=tools.find(t=>t.name==='ai_mesh_diagnose'),repairTool=tools.find(t=>t.name==='ai_mesh_repair_copy');
   diagnosis.onclick=()=>{try{quality.textContent=JSON.stringify(diagTool.run(host),null,2);}catch(e){quality.textContent=e.message;}};
   rigDiagnosis.onclick=async()=>{rigDiagnosis.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_rig_pose_diagnose').run(host,{},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{rigDiagnosis.disabled=false;}};
   rigLod.onclick=async()=>{rigLod.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_rig_lod_audit').run(host,{ratio:.5,maxError:.01}),null,2);}catch(e){quality.textContent=e.message;}finally{rigLod.disabled=false;}};
   rigCopy.onclick=async()=>{rigCopy.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_rig_lod_copy').run(host,{ratio:.5,maxError:.01},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{rigCopy.disabled=false;}};
   bake.onclick=async()=>{bake.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_reconstruct_bake_uv').run(host,{size:512},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{bake.disabled=false;}};
+  voxelQuad.onclick=async()=>{voxelQuad.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_reconstruct_voxel_quad_copy').run(host,{cells:Number(voxelQuadDensity.value),maxFaces:2500,minSilhouette:.9},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{voxelQuad.disabled=false;}};
   quad.onclick=async()=>{quad.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_reconstruct_quad_copy').run(host,{guideEdges:guideEdges.value.trim()||'[]',...(axisFlow.value!==''?{autoFlowAxis:Number(axisFlow.value)}:{})},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{quad.disabled=false;}};
   winding.onclick=async()=>{winding.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_mesh_winding_copy').run(host,{},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{winding.disabled=false;}};
   hole.onclick=async()=>{if(!globalThis.confirm('Close one unintended planar opening in a separate mesh copy? This cannot identify artist-intended openings.'))return;hole.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_mesh_fill_hole_copy').run(host,{confirmHole:true},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{hole.disabled=false;}};
@@ -506,7 +535,7 @@ export function mount(root,host){
     const metrics=result.metrics??{};
     const iou=Object.entries(metrics.silhouetteIoU??{}).map(([d,v])=>d+' '+Math.round(v*100)+'%').join(', ');
     const reg=Object.entries(metrics.calibration??{}).filter(([,x])=>x.method==='color-frame').map(([d,x])=>d+' '+x.residualPixels.toFixed(2)+'px marker residual').join(', ');
-    report.textContent=(iou?'Silhouette agreement: '+iou+'. Observed surface: '+Math.round((metrics.observedSurfaceFraction??0)*100)+'%. ':metrics.observedGridFraction!==undefined?'Observed TSDF: '+metrics.groups+' groups, '+Math.round(metrics.observedGridFraction*100)+'% observed grid; '+metrics.boundaryEdges+' boundary edges. ':metrics.groups!==undefined?'Calibrated group fusion: '+metrics.groups+' groups, '+metrics.mergedVertices+' vertices welded. ':metrics.consistentMatchFraction!==undefined?'Consistent stereo matches: '+Math.round(metrics.consistentMatchFraction*100)+'%. Depth range: '+metrics.depthRange.map(x=>x.toFixed(3)).join(' – ')+' scene units. ':'Learned reconstruction: no measured hidden geometry or silhouette agreement. ')+(reg?'Registered frames: '+reg+'. ':'')+(metrics.landmarkRegistration?.length?' Landmark pose estimates: '+metrics.landmarkRegistration.map(x=>x.inliers+'/'+x.totalLandmarks+' inliers, RMS '+(x.rmsResidualPixels!==undefined?x.rmsResidualPixels.toFixed(5)+' px':x.rmsResidual.toFixed(5))+(x.anchorMatches?' ('+x.anchorMatches.matches+'/'+x.anchorMatches.totalAnchors+' anchored matches)':'')).join('; ')+'. ':'')+(metrics.verticalRegistration?' Stereo row offset: '+metrics.verticalRegistration.offsetPixels+'px. ':'')+(metrics.cameraCount>2?' Fused '+metrics.cameraCount+' cameras; shared support '+Math.round(metrics.fusedOverlapFraction*100)+'%. ':'')+(result.warnings??[]).join(' ');
+    report.textContent=(iou?'Silhouette agreement: '+iou+'. Observed surface: '+Math.round((metrics.observedSurfaceFraction??0)*100)+'%. ':metrics.observedGridFraction!==undefined?'Observed TSDF: '+metrics.groups+' groups, '+Math.round(metrics.observedGridFraction*100)+'% observed grid; '+metrics.boundaryEdges+' boundary edges. ':metrics.groups!==undefined?'Calibrated group fusion: '+metrics.groups+' groups, '+metrics.mergedVertices+' vertices welded. ':metrics.consistentMatchFraction!==undefined?'Consistent stereo matches: '+Math.round(metrics.consistentMatchFraction*100)+'%. Depth range: '+metrics.depthRange.map(x=>x.toFixed(3)).join(' – ')+' scene units. ':'Learned reconstruction: no measured hidden geometry or silhouette agreement. ')+(reg?'Registered frames: '+reg+'. ':'')+(metrics.topology?' Hull edge audit: '+metrics.topology.boundaryEdges+' boundary, '+metrics.topology.nonManifoldEdges+' non-manifold, '+metrics.topology.inconsistentWindingEdges+' winding errors. ':'')+(metrics.landmarkRegistration?.length?' Landmark pose estimates: '+metrics.landmarkRegistration.map(x=>x.inliers+'/'+x.totalLandmarks+' inliers, RMS '+(x.rmsResidualPixels!==undefined?x.rmsResidualPixels.toFixed(5)+' px':x.rmsResidual.toFixed(5))+(x.intrinsics?' (fx '+x.intrinsics.fx.toFixed(2)+', fy '+x.intrinsics.fy.toFixed(2)+', cx '+x.intrinsics.cx.toFixed(2)+', cy '+x.intrinsics.cy.toFixed(2)+')':x.anchorMatches?' ('+x.anchorMatches.matches+'/'+x.anchorMatches.totalAnchors+' anchored matches)':'')).join('; ')+'. ':'')+(metrics.verticalRegistration?' Stereo row offset: '+metrics.verticalRegistration.offsetPixels+'px. ':'')+(metrics.cameraCount>2?' Fused '+metrics.cameraCount+' cameras; shared support '+Math.round(metrics.fusedOverlapFraction*100)+'%. ':'')+(result.warnings??[]).join(' ');
     apply.disabled=false;
   }
   async function waitFor(status){

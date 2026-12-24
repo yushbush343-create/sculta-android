@@ -146,6 +146,17 @@ class StereoTest(unittest.TestCase):
         self.assertEqual(proof["method"],"anchored-calibrated-pnp")
         self.assertEqual(proof["anchorMatches"]["matches"],16);self.assertGreater(proof["anchorMatches"]["meanCorrelation"],.99)
         self.assertLess(proof["rmsResidualPixels"],1e-5)
+        # Unknown intrinsics from measured noncoplanar target points.
+        camera=np.random.default_rng(17).uniform([-.3,-.2,-2.4],[.35,.2,-1.6],size=(20,3))
+        world=camera+[.1,0,0];pixels=np.column_stack((120*camera[:,0]/-camera[:,2]+48,32-120*camera[:,1]/-camera[:,2]))
+        pixels[2]+=[20,-12]
+        group["landmarks"]={"imagePoints":pixels.tolist(),"worldPoints":world.tolist(),"threshold":.5,"estimateIntrinsics":True}
+        group["stereo"]={**group["stereo"],"fx":95,"fy":88,"cx":40,"cy":28}
+        calibrated=self.runjob();proof=calibrated["metrics"]["landmarkRegistration"][0]
+        self.assertEqual(proof["method"],"metric-target-intrinsics");self.assertEqual(proof["inliers"],19)
+        self.assertLess(abs(proof["intrinsics"]["fx"]-120),1e-6)
+        self.assertLess(proof["rmsResidualPixels"],1e-5)
+        self.assertEqual(calibrated["metrics"]["nonManifoldEdges"],0)
         self.input["volume"]["resolution"]=1000
         with self.assertRaisesRegex(ValueError,"resolution"):self.runjob()
     def test_observed_tsdf_two_depth_surfaces_no_fake_bridge(self):

@@ -5,7 +5,7 @@ import {sceneMetadataFor} from './gap16-scene.mjs';
 import {paintings} from './uv.mjs';
 import {PHOTO_AXES,projectPhotographs} from './ai-texture-projection.mjs';
 import {pairedSeamMetrics,periodicRegionMask} from './ai-texture-seams.mjs';
-import {generateSurfaceTexture} from './ai-texture-surface.mjs';
+import {generateSurfaceTexture,blendSurfaceRegion} from './ai-texture-surface.mjs';
 import {bakeSelectedMaterial} from './ai-texture-bake.mjs';
 import {compareETCPreview} from './ai-texture-etc-preview.mjs';
 import {requestETC} from './surface-cache.mjs';
@@ -130,6 +130,7 @@ export function mount(root,host){
  const calibration=element('textarea');calibration.maxLength=12000;calibration.setAttribute('aria-label','Optional photo camera JSON');calibration.placeholder='{"+Z":{"position":[0,0,3],"right":[1,0,0],"up":[0,1,0],"forward":[0,0,-1],"fx":1,"fy":1,"cx":0.5,"cy":0.5}}' ;
  photos.append(element('p','Optional camera calibration JSON keyed by photo side. Use mesh-local camera position/basis and normalized pinhole intrinsics fx/fy/cx/cy; omit a side for orthographic projection.'),calibration);
  const equalize=element('input');equalize.type='checkbox';equalize.setAttribute('aria-label','Equalize visible smooth UV seams');const seamLabel=element('label',' Equalize mutually observed smooth UV seams');seamLabel.prepend(equalize);photos.append(seamLabel);
+ const photoRegion=element('input');photoRegion.type='checkbox';photoRegion.setAttribute('aria-label','Preserve prepared PBR and project masked color only');const photoRegionLabel=element('label',' Preserve prepared PBR; project selected color region only');photoRegionLabel.prepend(photoRegion);photos.append(photoRegionLabel);
  const photoButton=element('button','Preview projected photos');photoButton.type='button';photos.append(photoButton);const photoReport=element('div');photoReport.setAttribute('aria-label','Photo projection metrics');photos.append(photoReport);
  const etc=element('input');etc.type='checkbox';etc.setAttribute('aria-label','Save native ETC color preview');const etcLabel=element('label',' Save optional native ETC color preview (128/256 only; source PNGs always retained)');etcLabel.prepend(etc);
  const compare=element('button','Compare ETC color fidelity');compare.type='button';compare.disabled=true;const compareReport=element('div');compareReport.setAttribute('aria-label','ETC fidelity report');
@@ -159,7 +160,9 @@ export function mount(root,host){
    try{
     const chosen=slotValue(),selected=textureTarget(host,undefined,chosen),original=selected.mesh.material;
     const ref=reference.files[0]?await decodeTextureImage(reference.files[0]):undefined;
-    let next=generateTextureSet({prompt:prompt.value,size:+size.value,seed:+seed.value},{reference:ref});
+    const surfaceRegion=regional&&prepared?.method?.startsWith('surface-');
+    const request={prompt:prompt.value,size:+size.value,seed:+seed.value};
+    let next=surfaceRegion?generateSurfaceTexture(selected.mesh.geometry,request,{reference:ref}):generateTextureSet(request,{reference:ref});
     if(regional){
       if(!prepared||target!==selected.mesh||preparedSlot!==slotValue()||prepared.size!==next.size)fail('Preview a material at matching resolution first.');
       if(photoGeometry&&!stampMatches(selected.mesh.geometry,photoGeometry))fail('UV geometry changed; project photos again.');
@@ -170,10 +173,10 @@ export function mount(root,host){
       const pixels=ctx.getImageData(0,0,next.size,next.size).data;
       let weights=Uint8ClampedArray.from({length:next.size**2},(_,i)=>pixels[i*4]*pixels[i*4+3]/255);
       if(safeTile.checked)weights=periodicRegionMask(weights,next.size);
-      next=blendTextureRegion(prepared,next,weights);
+      next=surfaceRegion?blendSurfaceRegion(selected.mesh.geometry,prepared,next,weights):blendTextureRegion(prepared,next,weights);
     }
     textureTarget(host,selected.mesh,chosen);if(chosen!==slotValue()||selected.mesh.material!==original||((Array.isArray(original)?original[chosen]:original)!==selected.material))fail('Material changed. Preview again.');
-    preparedSlot=chosen;prepared=next;target=selected.mesh;before=original;installed=null;if(!regional)photoGeometry=null;show(next);
+    preparedSlot=chosen;prepared=next;target=selected.mesh;before=original;installed=null;if(!regional)photoGeometry=null;show(next);if(surfaceRegion)surfaceReport.textContent=JSON.stringify(next.surfaceMetrics);
    }catch(e){failUI(e);}finally{working=false;generate.disabled=remote.disabled=false;region.disabled=apply.disabled=!prepared;}
  };
  generate.onclick=()=>produce(false);region.onclick=()=>produce(true);
@@ -203,10 +206,20 @@ export function mount(root,host){
    if(!cameras||typeof cameras!=='object'||Array.isArray(cameras)||Object.keys(cameras).some(k=>!PHOTO_AXES.includes(k)))fail('Invalid camera JSON; keys must be photo sides.');
    for(const {axis,input} of photoInputs)if(input.files[0])views.push({axis,image:await decodeTextureImage(input.files[0],512),calibration:cameras[axis]});
    textureTarget(host,mesh,chosen);if(chosen!==slotValue()||mesh.material!==original||!stampMatches(mesh.geometry,stamp))fail('Mesh or material changed. Preview again.');
-   const base=generateTextureSet({prompt:prompt.value,size:+size.value,seed:+seed.value});
-   const projection=projectPhotographs(mesh.geometry,base.size,base.maps.map,views,{equalizeSeams:equalize.checked});
+   let base=generateTextureSet({prompt:prompt.value,size:+size.value,seed:+seed.value}),photoMask;
+   if(photoRegion.checked){
+    if(!prepared||target!==mesh||preparedSlot!==chosen||prepared.size!==+size.value||before!==original)fail('Preview or bake the selected PBR at matching size before masked photo projection.');
+    if(photoGeometry&&!stampMatches(mesh.geometry,photoGeometry))fail('Prepared UV geometry changed; preview again.');
+    base=prepared;
+    const im=await decodeTextureImage(mask.files[0],base.size),c=document.createElement('canvas');c.width=c.height=base.size;const ctx=c.getContext('2d');
+    const src=document.createElement('canvas');src.width=im.width;src.height=im.height;src.getContext('2d').putImageData(im,0,0);ctx.drawImage(src,0,0,base.size,base.size);
+    const data=ctx.getImageData(0,0,base.size,base.size).data;photoMask=Uint8ClampedArray.from({length:base.size**2},(_,i)=>data[i*4]*data[i*4+3]/255);
+    if(safeTile.checked)photoMask=periodicRegionMask(photoMask,base.size);
+    textureTarget(host,mesh,chosen);if(chosen!==slotValue()||mesh.material!==original||!stampMatches(mesh.geometry,stamp)||prepared!==base)fail('Prepared PBR changed during photo mask loading.');
+   }
+   const projection=projectPhotographs(mesh.geometry,base.size,base.maps.map,views,{equalizeSeams:equalize.checked,mask:photoMask});
    if(!projection.metrics.projectedTexels)fail('No visible UV texels matched these photos.');
-   const next={...base,maps:{...base.maps,map:projection.data},method:projection.metrics.calibratedViews?'calibrated-photo-projection':'orthographic-photo-projection',warnings:[...base.warnings,'Photo base color only; matching orthographic framing or calibrated pinhole inputs required. Lighting and material properties are not recovered. Unobserved and ambiguous UVs retain estimated color.']};
+   const {etcPreview:discardedPreview,...sourceBase}=base;const next={...sourceBase,maps:{...base.maps,map:projection.data},method:photoMask?'masked-photo-projection':projection.metrics.calibratedViews?'calibrated-photo-projection':'orthographic-photo-projection',warnings:[...base.warnings,'Photo base color only; matching orthographic framing or calibrated pinhole inputs required. Lighting and material properties are not recovered. Unobserved and ambiguous UVs retain original or estimated color.',...(photoMask?['Masked color projection preserves all other PBR maps and source pixels outside the common chart mask.']:[])]};
    photoGeometry=stamp;preparedSlot=chosen;prepared=next;target=mesh;before=original;installed=null;show(next);
    photoReport.textContent=JSON.stringify({projection:projection.metrics,seamsBefore:pairedSeamMetrics(mesh.geometry,base).channels.map,seamsAfter:pairedSeamMetrics(mesh.geometry,next).channels.map},null,2);
   }catch(e){failUI(e);}finally{working=false;photoButton.disabled=generate.disabled=remote.disabled=false;region.disabled=apply.disabled=!prepared;}

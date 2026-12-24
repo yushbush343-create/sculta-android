@@ -22,11 +22,16 @@ const finite=(v,min,max)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=ma
 const MAX_KEYS=100000,MAX_BONES=128;
 export function motionIntent(prompt){
  need(typeof prompt==='string'&&prompt.length<=300,'Give a motion prompt (at most 300 characters).');
- const p=prompt.trim().toLowerCase();
- const match=p.match(/^(walk|wave|idle|breathe|breathing idle)(?: (slowly|quickly|in place)){0,2}$/);
- need(match,'Supported local prompts: walk, wave, idle, breathe, optionally slowly, quickly or in place. Arbitrary neural text-to-motion needs a configured worker.');
+ const p=prompt.trim().toLowerCase().replace(/\s+/g,' ');
+ const match=p.match(/^(walk|wave|idle|breathe|breathing idle)((?: (?:slowly|quickly|in place|left|right)){0,3})$/);
+ need(match,'Supported local prompts: walk, wave, idle, breathe; slowly or quickly; walk in place; wave left or right. Arbitrary neural text-to-motion needs a verified learned provider.');
  const preset=['idle','breathe','breathing idle'].includes(match[1])?'idle':match[1];
- return {preset,speed:p.includes('slowly')?.7:p.includes('quickly')?1.3:1,root:p.includes('in place')?'in-place':'keep'};
+ const modifiers=match[2].trim().match(/in place|slowly|quickly|left|right/g)??[];
+ need(new Set(modifiers).size===modifiers.length,'Duplicate motion modifier.');
+ need(!(modifiers.includes('slowly')&&modifiers.includes('quickly'))&&!(modifiers.includes('left')&&modifiers.includes('right')),'Conflicting motion modifiers.');
+ need(!modifiers.includes('in place')||preset==='walk','In place only modifies walk.');
+ need(!modifiers.some(v=>v==='left'||v==='right')||preset==='wave','Left or right only modifies wave.');
+ return {preset,speed:modifiers.includes('slowly')?.7:modifiers.includes('quickly')?1.3:1,root:modifiers.includes('in place')?'in-place':'keep',...(preset==='wave'?{side:modifiers.includes('right')?'R':'L'}:{})};
 }
 export function validateMotionPayload(data){
  need(data&&data.version===1&&data.rig&&Array.isArray(data.rig.bones)&&data.rig.bones.length<=MAX_BONES,'Invalid motion rig or version.');
@@ -64,9 +69,10 @@ function generated(rig,intent){
  const w=(u,phase=0)=>Math.sin(2*Math.PI*(u+phase));
  if(preset==='wave'){
   const envelope=u=>Math.sin(Math.PI*u)**2;
-  channel('upperarm.L',[0,0,1],u=>1.05*envelope(u),true);
-  channel('forearm.L',[0,0,1],u=>.5*w(3*u)*envelope(u),true);
-  channel('head',[0,1,0],u=>.08*envelope(u));
+  const side=intent.side??'L',sign=side==='R'?-1:1;
+  channel('upperarm.'+side,[0,0,1],u=>sign*1.05*envelope(u),true);
+  channel('forearm.'+side,[0,0,1],u=>sign*.5*w(3*u)*envelope(u),true);
+  channel('head',[0,1,0],u=>sign*.08*envelope(u));
  }else if(preset==='idle'){
   channel('chest',[1,0,0],u=>-.025*(1-Math.cos(2*Math.PI*u))/2,true);
   channel('head',[0,1,0],u=>.015*w(u),true);
@@ -358,20 +364,24 @@ function field(root,label,tag='input',values={}){const l=document.createElement(
 function action(root,title,fn,status){const b=document.createElement('button');b.type='button';b.textContent=title;root.append(b);b.onclick=async()=>{b.disabled=true;try{status.textContent=JSON.stringify(await fn(),null,2);}catch(e){status.textContent=e.message;}finally{b.disabled=false;}};}
 export function mount(root,host){
  const prompt=field(root,'Local motion prompt','input',{value:'wave',maxLength:300}),feet=field(root,'Lock feet during walk/reference','input',{type:'checkbox'}),mode=field(root,'Root','select');
- for(const x of ['keep','in-place','bone']){const o=document.createElement('option');o.value=o.textContent=x;mode.append(o);}
- const file=field(root,'Reference BVH, GLB, FBX','input',{type:'file',accept:'.bvh,.glb,.fbx,.gltf'}),scale=field(root,'Reference scale','input',{type:'number',min:'0.0001',max:'1000',step:'any',value:'1'}),overrides=field(root,'Manual bone map (JSON)','textarea',{value:'{}',rows:3}),status=document.createElement('pre');status.style.whiteSpace='pre-wrap';
+ for(const x of ['prompt','keep','in-place','bone']){const o=document.createElement('option');o.value=o.textContent=x;mode.append(o);}
+ const file=field(root,'Reference BVH, GLB, FBX','input',{type:'file',accept:'.bvh,.glb,.fbx,.gltf,.json'}),scale=field(root,'Reference scale','input',{type:'number',min:'0.0001',max:'1000',step:'any',value:'1'}),overrides=field(root,'Manual bone map (JSON)','textarea',{value:'{}',rows:3}),status=document.createElement('pre');status.style.whiteSpace='pre-wrap';
  const drift=field(root,'Maximum planted drift (optional rig units)','input',{type:'number',min:'0',max:'1000',step:'any'}),penetration=field(root,'Maximum floor proxy penetration (optional rig units)','input',{type:'number',min:'0',max:'1000',step:'any'});
  const collision=field(root,'Check static physics boxes (skeletal proxy)','input',{type:'checkbox'}),margin=field(root,'Static collision margin (world units)','input',{type:'number',min:'0',max:'1',step:'any',value:'.02'});
  const relocate=field(root,'Maximum horizontal whole-clip relocation (world units; 0 disables)','input',{type:'number',min:'0',max:'2',step:'any',value:'0'});
- const options=()=>({maxRootShift:relocate.valueAsNumber,checkStaticCollision:collision.checked,collisionMargin:margin.valueAsNumber,prompt:prompt.value,root:mode.value,footLock:feet.checked,maxFootDrift:drift.value===''?undefined:drift.valueAsNumber,maxFootPenetration:penetration.value===''?undefined:penetration.valueAsNumber});
+ const options=()=>({maxRootShift:relocate.valueAsNumber,checkStaticCollision:collision.checked,collisionMargin:margin.valueAsNumber,prompt:prompt.value,root:mode.value==='prompt'?undefined:mode.value,footLock:feet.checked,maxFootDrift:drift.value===''?undefined:drift.valueAsNumber,maxFootPenetration:penetration.value===''?undefined:penetration.valueAsNumber});
  const confirmKeys=()=>{need(window.confirm('Replace currently authored bone keys? '+(collision.checked&&relocate.valueAsNumber>0?'Allow whole-clip horizontal root relocation up to '+relocate.valueAsNumber+' world units. ':'')+'Main Undo will restore them.'),'Cancelled.');};
  action(root,'Preview local motion',()=>prepareSelected(host,{...options(),preview:true},()=>{}),status);
  action(root,'Apply local motion',()=>{confirmKeys();return prepareSelected(host,{...options(),replace:true},()=>{});},status);
+ root.append(document.createTextNode(' Reference input also accepts normalized editable motion JSON (scale 1).'));
  action(root,'Retarget reference motion',async()=>{
   const f=file.files[0];need(f&&f.size<=25*1024*1024,'Choose a reference motion file up to 25 MiB.');
   const mapping=JSON.parse(overrides.value);need(mapping&&typeof mapping==='object'&&!Array.isArray(mapping)&&Object.entries(mapping).length<=128&&Object.entries(mapping).every(([k,v])=>k.length<=128&&(v===null||typeof v==='string'&&v.length<=128)),'Invalid manual bone map.');
   need(finite(scale.valueAsNumber,.0001,1000),'Reference scale must be .0001–1000.');
-  const before=selected(host),keys=keyStamp(before.state.tracks),reference=await loadMotion(f.name,new Uint8Array(await f.arrayBuffer()),{fps:30,scale:scale.valueAsNumber});
+  const before=selected(host),keys=keyStamp(before.state.tracks);
+  const bytes=new Uint8Array(await f.arrayBuffer());
+  if(/\.json$/i.test(f.name))need(bytes.length<=8*1024*1024&&scale.valueAsNumber===1,'Editable motion JSON requires at most 8 MiB and reference scale 1.');
+  const reference=/\.json$/i.test(f.name)?validateMotionPayload(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes))):await loadMotion(f.name,bytes,{fps:30,scale:scale.valueAsNumber});
   need(selected(host).state===before.state&&keyStamp(before.state.tracks)===keys,'Selection changed while reading reference.');
   confirmKeys();return prepareSelected(host,{...options(),replace:true,overrides:mapping},()=>{},reference);
  },status);

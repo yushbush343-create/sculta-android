@@ -229,3 +229,33 @@ test('automatic limb-axis flow protects longitudinal and circumferential edges a
  assert.ok(cage.autoFlowProtectedEdges>=n*rows+n*(rows-1));
  for(const f of cage.faces){const heights=f.map(id=>cage.points[id][1]);assert.equal(new Set(heights).size,2);assert.equal(heights.filter(y=>y===Math.min(...heights)).length,2);}
 });
+test('closed irregular sphere receives real voxel quad topology with bounded silhouette and editable cage',async()=>{
+ const T=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const g=new T.IcosahedronGeometry(1,2);
+ // Non-indexed render geometry intentionally has no existing quad pairs.
+ const result=await geo.makeVerifiedQuadCage(g,{cells:16,maxFaces:2500,minSilhouette:.90});
+ assert.ok(result.quads>0);assert.equal(result.cage.faces.length,result.quads);
+ assert.ok(result.cage.faces.every(f=>f.length===4));assert.ok(Math.min(...result.silhouetteIoU)>=.90);
+ assert.equal(result.after.nonManifoldEdges,0);assert.equal(result.after.boundaryEdges,0);
+});
+
+test('non-round torus remesh has closed topology, full intersection scan and bounded projected area',async()=>{
+ const T=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const g=new T.TorusGeometry(1,.4,12,24),r=await geo.makeVerifiedQuadCage(g,{cells:12,maxFaces:1500,minSilhouette:.9});
+ assert.equal(r.after.intersectionsChecked,true);assert.equal(r.after.intersectionPairs,0);
+ assert.ok(r.projectedAreaRatio.every(x=>x>=.9&&x<=1.1));
+ assert.ok(r.silhouetteIoU.every(x=>x>=.9));assert.equal(r.after.boundaryEdges,0);
+});
+test('rig LOD audit samples actual authored bone clips without mutating live bones',async()=>{
+ const T=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const n=8,p=[],ix=[],si=[],sw=[];
+ for(let y=0;y<=n;y++)for(let x=0;x<=n;x++){p.push(x/n,y/n,0);si.push(0,0,0,0);sw.push(1,0,0,0);}
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){const a=y*(n+1)+x,b=a+1,c=a+n+2,d=a+n+1;ix.push(a,b,c,a,c,d);}
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setIndex(ix);g.setAttribute('skinIndex',new T.Uint16BufferAttribute(si,4));g.setAttribute('skinWeight',new T.Float32BufferAttribute(sw,4));
+ const mesh=new T.SkinnedMesh(g),bone=new T.Bone();mesh.add(bone);mesh.updateMatrixWorld(true);mesh.bind(new T.Skeleton([bone]));
+ const track=(name,axis)=>new T.AnimationClip(name,1,[new T.VectorKeyframeTrack(bone.uuid+'.position',[0,1],[0,0,0,...axis])]);
+ const clips=[track('slide right',[.2,0,0]),track('slide up',[0,.2,0])];
+ const r=await geo.auditRigLodCandidate(mesh,{ratio:.5,maxError:.01},{clips});
+ assert.equal(r.acceptable,true);assert.equal(r.authoredClips.length,2);assert.ok(r.authoredClips.every(c=>c.samples===5));
+ assert.equal(r.poses.length,13);assert.deepEqual(bone.position.toArray(),[0,0,0]);
+});

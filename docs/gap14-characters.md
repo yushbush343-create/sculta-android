@@ -122,3 +122,43 @@ quality remain limitations. G14.25 learned motion inference remains open.
 node --test tests/gap14-creature-fit.test.mjs tests/gap14-creature-weight-repair.test.mjs
 CHROMIUM=/tmp/chromium GAP14_CREATURE_REFINE_CHECK=1 GAP14_CREATURE_DEFORM_CHECK=1 node tests/gap14-creature-fit-browser.mjs
 ```
+
+## Sixth swarm: sampled multi-clip editable rig LOD (G14.18)
+
+Detached registered rig LOD audits sample up to 16 authored clips, 5 samples
+per clip plus three independent poses, bounded 4,096 keys; actual native
+TRS channels only, unsupported bound channels refuse. Real mixed-weight
+two-bone native LOD 288→144 triangles, 2 authored clips sampled (13 poses
+total), minimum silhouette 1.0, retained position error 0, no sampled
+strain. Original and output preserve two native timeline keyframes, undo/
+redo and Sculta project reopen. Independent Blender import: two separate
+2-bone armatures, 288/144 triangle skinned meshes, six actions (right/up
+clips for both; two native timelines). Explicit unsupported morph and
+follower guards verified. Existing native UV unwrap/baking, static LOD
+and actual registered-rig LOD/deformation checks meet supported software
+scope. Complex morph/follower topology, production dense rigged reduction
+and exhaustive continuous animation sampling remain unsupported.
+
+## Sixth swarm: neutral matrix motion and explicit text grammar (G14.25)
+
+Existing reference-motion worker accepts versioned local-rotation-matrices
+format with ordered skeleton, proper row-major orthonormal rotations,
+Y-up metric root translations, 2–7,201 frames and <=100k keys. Strict JSON,
+finite values, determinant +1, sign-continuous quaternion conversion,
+periodic cancellation. Synthetic 14-bone 31-frame motion converted 434
+keys, .36m root translation; 170→179→181→190-degree rotations preserve
+continuity. Actual mobile editor imported and mapped 14/17 bones, 527→47
+editable keys, GLB roundtrip max position 3.527e-7m, angle 0, project tracks
+exact. Real 2.5MiB GLB and 7.2MiB binary FBX imported in Blender 4.3.2
+with 18-bone armature and Timeline/walk actions, 170 curves each. Existing
+BVH workflow passed. Grammar adds explicit right/left wave, rejects
+contradictory modifiers and honors in-place root semantics.
+
+Potential learned candidate (research only): NVIDIA Kimodo
+https://github.com/nv-tlabs/kimodo (source Apache-2.0), model card
+https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.2 separately under
+https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/.
+No model weights downloaded, exact dependencies/checkpoint format and
+redistribution/training-data requirements remain to be audited; no actual
+adapter inference or integration claimed. The neutral format is independent
+of any model. G14.25 learned generation remains open.

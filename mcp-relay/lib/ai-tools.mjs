@@ -412,6 +412,38 @@ export const AI_TOOL_DEFINITIONS=[
   }
  },
  {
+  "name": "sculta_ai_reconstruct_voxel_quad_copy",
+  "description": "Create a native editable quad remesh of a closed static untextured shape with verified topology and sampled silhouette. Refuses authored UV/color/rig data.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "cells": {
+     "type": "integer",
+     "enum": [
+      12,
+      16,
+      24,
+      36,
+      64
+     ]
+    },
+    "maxFaces": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 2500
+    },
+    "minSilhouette": {
+     "type": "number",
+     "minimum": 0.9,
+     "maximum": 1
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
   "name": "sculta_ai_reconstruct_quad_copy",
   "description": "Pair all compatible source triangles into a native editable quad-panel copy preserving positions, UVs and face attributes. Optional guideEdges JSON array of source vertex-ID pairs and autoFlowAxis (0=X,1=Y,2=Z) preserve existing aligned limb edge flow. Refuses incomplete pairing.",
   "read": false,
@@ -1054,6 +1086,337 @@ export const AI_TOOL_DEFINITIONS=[
    },
    "required": [
     "id"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_procedural_node_plan",
+  "description": "Preview typed parameter edits to one exact node of the current complete procedural graph; native graph validation, no geometry mutation.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "params": {
+     "type": "string",
+     "maxLength": 8192,
+     "minLength": 1
+    }
+   },
+   "required": [
+    "id",
+    "params"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_procedural_node_apply",
+  "description": "Apply reviewed exact procedural node parameter changes via native editor undo, retaining all other nodes and connections.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "params": {
+     "type": "string",
+     "maxLength": 8192,
+     "minLength": 1
+    },
+    "token": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    }
+   },
+   "required": [
+    "id",
+    "params",
+    "token"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_compositor_plan",
+  "description": "Validate full typed compositor graph against native node socket types, budgets and cycles without editing the workspace.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "graph": {
+     "type": "string",
+     "maxLength": 65536,
+     "minLength": 1
+    }
+   },
+   "required": [
+    "graph"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_compositor_apply",
+  "description": "Install exact reviewed compositor graph via native graph undo/redo history; does not trigger rendering.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "graph": {
+     "type": "string",
+     "maxLength": 65536,
+     "minLength": 1
+    },
+    "token": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    }
+   },
+   "required": [
+    "graph",
+    "token"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_asset_package_export",
+  "description": "Export exact local immutable portable asset package with pinned dependencies as bounded base64 bytes. No file write or upload.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "assetId": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "revisionId": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    }
+   },
+   "required": [
+    "assetId",
+    "revisionId"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_asset_package_plan",
+  "description": "Inspect bounded provided portable asset package with hash and dependency validation, no file access or library mutation.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "data": {
+     "type": "string",
+     "maxLength": 524288,
+     "minLength": 1
+    }
+   },
+   "required": [
+    "data"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_asset_package_import",
+  "description": "Import exact reviewed portable package in a native atomic local library transaction, preserving existing heads and verifying content. No scene replacement.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "data": {
+     "type": "string",
+     "maxLength": 524288,
+     "minLength": 1
+    },
+    "token": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    }
+   },
+   "required": [
+    "data",
+    "token"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_render_queue_plan",
+  "description": "Preview native production render queue addition with bounded job settings or removal of a specific queued job. Does not start rendering.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "action": {
+     "type": "string",
+     "enum": [
+      "add",
+      "remove"
+     ]
+    },
+    "jobId": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 2147483647
+    },
+    "mode": {
+     "type": "string",
+     "enum": [
+      "still",
+      "animation"
+     ]
+    },
+    "width": {
+     "type": "integer",
+     "minimum": 16,
+     "maximum": 1024
+    },
+    "height": {
+     "type": "integer",
+     "minimum": 16,
+     "maximum": 1024
+    },
+    "samples": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 4096
+    },
+    "bounces": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 32
+    },
+    "seed": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 2147483647
+    },
+    "backend": {
+     "type": "string",
+     "enum": [
+      "cpu",
+      "raster"
+     ]
+    },
+    "tone": {
+     "type": "string",
+     "enum": [
+      "aces",
+      "reinhard",
+      "linear"
+     ]
+    },
+    "exposure": {
+     "type": "number",
+     "minimum": -16,
+     "maximum": 16
+    }
+   },
+   "required": [
+    "action"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_render_queue_apply",
+  "description": "Apply exact reviewed production render queue changes to the live panel and persisted project settings. Never starts the queue.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "action": {
+     "type": "string",
+     "enum": [
+      "add",
+      "remove"
+     ]
+    },
+    "jobId": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 2147483647
+    },
+    "mode": {
+     "type": "string",
+     "enum": [
+      "still",
+      "animation"
+     ]
+    },
+    "width": {
+     "type": "integer",
+     "minimum": 16,
+     "maximum": 1024
+    },
+    "height": {
+     "type": "integer",
+     "minimum": 16,
+     "maximum": 1024
+    },
+    "samples": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 4096
+    },
+    "bounces": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 32
+    },
+    "seed": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 2147483647
+    },
+    "backend": {
+     "type": "string",
+     "enum": [
+      "cpu",
+      "raster"
+     ]
+    },
+    "tone": {
+     "type": "string",
+     "enum": [
+      "aces",
+      "reinhard",
+      "linear"
+     ]
+    },
+    "exposure": {
+     "type": "number",
+     "minimum": -16,
+     "maximum": 16
+    },
+    "token": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    }
+   },
+   "required": [
+    "action",
+    "token"
    ],
    "additionalProperties": false
   }

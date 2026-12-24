@@ -180,3 +180,25 @@ learned texture inference; G14.19 remains open.
 node --test tests/gap14-surface-texture.test.mjs
 CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/gap14-surface-texture-touch.py
 ```
+
+## Sixth swarm: geometry-aware and calibrated-photo masked generation
+
+Actual curved surface prompt/reference regional update preserves every
+protected texel in all six PBR maps. Restrictive corresponding-chart seam
+mask never expands the authored selection. Mobile Chromium: 53,536 channel
+changes inside, zero outside, 18,409 changed texels, 691 restricted seam
+samples, same seam RGB mean .055827 and max .22656; normal length error
+max .00468, project reopen and GLB passed. Real calibrated two-view
+photo mask: 9,599 projected +382 gutter, 9,981 changed texels, 29,943 RGB
+channel changes inside, zero outside and zero differences across all
+five noncolor maps, seam mean .062826/max .199222 unchanged. Stale
+geometry/material/camera and invalid mask dimensions reject; ETC sidecar
+invalidated after changed source pixels. Real GLB 318,532 bytes. These
+are bounded real procedural and photo workflows; SDXL not configured,
+no learned inference; G14.19 remains open.
+
+```sh
+CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/gap14-surface-mask-touch.py
+CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/gap14-photo-mask-touch.py
+node --test tests/gap14-surface-mask.test.mjs tests/gap14-photo-mask.test.mjs
+```

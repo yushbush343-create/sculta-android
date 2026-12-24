@@ -45,6 +45,16 @@ class TestProviderAudit(unittest.TestCase):
             self.assertFalse(entry['inferenceVerified'])
         self.assertIn('operator-license-consent-missing',entries['sdxl-material']['blockers'])
         self.assertIn('source-checkout-not-configured',entries['triposr']['blockers'])
+    def test_license_provenance_drift_is_not_silently_accepted(self):
+        import json
+        with tempfile.TemporaryDirectory() as folder:
+            path=pathlib.Path(folder)/'manifest.json';data=json.loads(provider_audit.MANIFEST.read_text())
+            entry=next(p for p in data['providers'] if p['id']=='shap-e')
+            entry['modelWeights']['license']='unknown';entry['modelWeights']['source']='https://example.invalid';entry['modelWeights']['trainingDataRightsVerified']=True
+            path.write_text(json.dumps(data))
+            errors=provider_audit.audit_manifest(path)
+            for label in ('shap-e:license','shap-e:model-source','shap-e:training-data'):
+                self.assertIn(label,errors)
     def test_default_report_never_checks_weights(self):
         with patch.object(provider_audit,'verify_snapshot',side_effect=AssertionError('Unexpected file verification')):
             report=provider_audit.local_report()

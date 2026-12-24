@@ -13,6 +13,23 @@ from providers import reconstruction_visual_hull as rvh
 
 
 class ReconstructionTests(unittest.TestCase):
+    def test_full_exterior_sphere_reports_closed_measured_hull(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp);n=32
+            coords=(np.indices((n,n,n))+.5)/n*2-1
+            truth=np.sum(coords**2,axis=0)<.65**2
+            files={}
+            for d in rvh.DIRECTIONS:
+                row,col=rvh._get_pixel(np.argwhere(truth).T,d,n)
+                img=np.zeros((n,n,4),np.uint8);img[row,col]=[100,160,80,255]
+                files[d]=base/(d+".png");Image.fromarray(img).save(files[d])
+            r=rvh.PROVIDERS[0].run("multiview-to-3d",{"views":[{"file":d,"direction":d} for d in files],"bounds":[2,2,2],"resolution":32},files,7,base,lambda *_:None,lambda:False)
+            metric=r["metrics"]["topology"]
+            self.assertEqual(metric["boundaryEdges"],0);self.assertEqual(metric["nonManifoldEdges"],0)
+            self.assertTrue(metric["closedConsistentEdges"])
+            self.assertEqual(metric["inconsistentWindingEdges"],0)
+            self.assertEqual(r["metrics"]["missingViews"],[])
+            self.assertGreater(min(r["metrics"]["silhouetteIoU"].values()),.99)
     def test_single_image_preserves_silhouette_and_reports_hidden_geometry(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

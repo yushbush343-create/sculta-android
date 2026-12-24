@@ -1,5 +1,6 @@
 // Bounded orthographic photo projection in mesh-local coordinates. Images must
 // already match the specified side and tightly framed silhouette (no calibration).
+import {restrictSurfaceMask} from './ai-texture-surface.mjs';
 import {photoCamera,photoOcclusion} from './ai-texture-camera.mjs';
 const axes={'+Z':[0,1,2,1,1,1],'-Z':[0,1,2,-1,1,-1],'+X':[2,1,0,-1,1,1],'-X':[2,1,0,1,1,-1],'+Y':[0,2,1,1,-1,1],'-Y':[0,2,1,1,1,-1]};
 export const PHOTO_AXES=Object.keys(axes);
@@ -22,10 +23,11 @@ function sample(im,x,y,k){
  const i=Math.floor(x),j=Math.floor(y),u=x-i,v=y-j,r=(a,b)=>im.data[(clamp(a,0,im.width-1)+clamp(b,0,im.height-1)*im.width)*4+k];
  return (1-v)*((1-u)*r(i,j)+u*r(i+1,j))+v*((1-u)*r(i,j+1)+u*r(i+1,j+1));
 }
-export function projectPhotographs(g,size,base,views,{padding=2,equalizeSeams=false}={}){
+export function projectPhotographs(g,size,base,views,{padding=2,equalizeSeams=false,mask}={}){
  const {position:p,uv}=g?.attributes??{},idx=g?.index,n=idx?.count??p?.count;
  if(![128,256,512].includes(size)||base?.length!==size*size*4||!p||!uv||p.itemSize!==3||uv.itemSize!==2||!Number.isInteger(p.count)||p.count<3||p.count>90000||p.count!==uv.count||!Number.isInteger(n)||n<3||n%3||n>90000||!Number.isInteger(padding)||padding<0||padding>8)throw Error('Use bounded triangle geometry, UV atlas and base map.');
  if(!Array.isArray(views)||views.length<1||views.length>6||new Set(views.map(v=>v.axis)).size!==views.length)throw Error('Use 1–6 distinct orthographic photo sides.');
+ const restriction=mask===undefined?null:restrictSurfaceMask(g,size,mask),weights=restriction?.weights;
  const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity],verts=[],coords=[];
  for(let i=0;i<p.count;i++){
   const a=[p.getX(i),p.getY(i),p.getZ(i)],b=[uv.getX(i),uv.getY(i)];
@@ -79,6 +81,8 @@ export function projectPhotographs(g,size,base,views,{padding=2,equalizeSeams=fa
   },budget);
  }
  const data=new Uint8ClampedArray(base);let projectedTexels=0,unobservedTexels=0,paddedTexels=0;
+
+ if(weights)for(let i=0;i<owner.length;i++)if(!weights[i])observed[i]=0;
  for(let i=0;i<owner.length;i++){if(owner[i]>=0&&!observed[i])unobservedTexels++;if(observed[i]){projectedTexels++;for(let k=0;k<3;k++)data[i*4+k]=rgb[i*3+k];data[i*4+3]=255;}}
  // Equalize geometrically paired UV edge samples only where both charts
  // have observed color, avoiding any propagation into occluded surfaces.
@@ -121,12 +125,17 @@ export function projectPhotographs(g,size,base,views,{padding=2,equalizeSeams=fa
  // surface colors or overwrite ambiguous overlapping charts.
  for(let step=0;step<padding;step++){
   const next=observed.slice();
-  for(let i=0;i<owner.length;i++)if(owner[i]===-1&&!observed[i]){
+  for(let i=0;i<owner.length;i++)if(owner[i]===-1&&!observed[i]&&(!weights||weights[i])){
    const x=i%size,y=Math.floor(i/size),neighbors=[x>0?i-1:-1,x<size-1?i+1:-1,y>0?i-size:-1,y<size-1?i+size:-1];
    const q=neighbors.find(j=>j>=0&&observed[j]);if(q===undefined)continue;
    data.set(data.subarray(q*4,q*4+4),i*4);next[i]=1;paddedTexels++;
   }
   observed.set(next);
  }
- return {data,metrics:{projectedTexels,unobservedTexels,overlapTexels:overlaps,paddedTexels,seamPairs,seamTexels,seamMeasurements,seamMeanDeltaBefore:seamDeltaBefore/(seamMeasurements||1),seamMeanDeltaAfter:seamDeltaAfter/(seamMeasurements||1),calibratedViews:views.filter(v=>v.calibration).length,views:views.length}};
+ let changedTexels=0;
+ for(let i=0;i<owner.length;i++){
+  if(weights){const w=weights[i]/255;for(let k=0;k<4;k++)data[i*4+k]=base[i*4+k]+(data[i*4+k]-base[i*4+k])*w;}
+  if(data.subarray(i*4,i*4+4).some((v,k)=>v!==base[i*4+k]))changedTexels++;
+ }
+ return {data,metrics:{changedTexels,seamRestricted:restriction?.seamRestricted??0,projectedTexels,unobservedTexels,overlapTexels:overlaps,paddedTexels,seamPairs,seamTexels,seamMeasurements,seamMeanDeltaBefore:seamDeltaBefore/(seamMeasurements||1),seamMeanDeltaAfter:seamDeltaAfter/(seamMeasurements||1),calibratedViews:views.filter(v=>v.calibration).length,views:views.length}};
 }

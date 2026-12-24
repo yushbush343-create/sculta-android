@@ -38,7 +38,7 @@
       "source": {
         "repository": "https://github.com/yushbush343-create/sculta-android",
         "path": "ai-worker/providers/reconstruction_visual_hull.py",
-        "revision": "1"
+        "revision": "2"
       },
       "codeLicense": "GPL-3.0",
       "modelWeights": null,
@@ -56,7 +56,7 @@
           "source": "https://github.com/python-pillow/Pillow"
         }
       ],
-      "status": "Actual loopback HTTP and Chromium, synthetic registered calibrated foregrounds; optional axis-aligned four-marker registration with scale/offset and residual. No arbitrary SfM.",
+      "status": "Actual editor and synthetic reference tests; bounded silhouette carving with closed-edge/winding topology diagnostics, not dense photogrammetry or hidden surface inference.",
       "verification": [
         "python tests/gap14-reconstruction.py",
         "node --test tests/ai-worker-integration.qa.mjs"
@@ -357,11 +357,11 @@
       "source": {
         "repository": "https://github.com/yushbush343-create/sculta-android",
         "path": "ai-worker/providers/motion_reference.py",
-        "revision": "Gap14 in-tree implementation v1"
+        "revision": "gap14-motion-v1 (extended neutral matrix input format)"
       },
       "codeLicense": "GPL-3.0",
       "modelWeights": null,
-      "status": "3/3 provider tests; actual local BVH editor retarget; worker provider normalizes validated reference motion only"
+      "status": "Actual local BVH and proper row-major rotation matrix normalized reference import/retarget, editable browser keys, GLB/FBX export and independent Blender verification. No neural inference."
     },
     {
       "id": "triposr",
@@ -466,15 +466,15 @@
       "source": {
         "repository": "https://github.com/yushbush343-create/sculta-android",
         "path": "ai-worker/providers/reconstruction_stereo.py",
-        "revision": "Gap14 in-tree implementation, provider revision 8"
+        "revision": "Gap14 in-tree implementation, provider revision 9"
       },
       "codeLicense": "GPL-3.0",
       "modelWeights": null,
-      "status": "Revision 8 actual local worker and Chromium editor tested; bounded observed TSDF, robust calibrated pixel-to-world PnP and reciprocal anchored image patch matching.",
+      "status": "Revision 9 actual editor and worker tested; bounded image patch matching, calibrated PnP and joint focal/principal point+pose calibration from measured noncoplanar targets.",
       "limitations": [
-        "Requires known pinhole intrinsics and calibrated/rectified stereo baselines. PnP uses 8\u201332 measured noncoplanar metric world anchors, known 2D correspondences or local reciprocal reference-patch search. No unanchored wide-baseline feature/SfM or intrinsic calibration.",
-        "Max four groups; observed TSDF with explicit bounds and resolution 8\u201348 per axis, 350k vertices/500k triangles. Unknown grid nodes not extrapolated.",
-        "Ambiguous, occluded and insufficient texture matches rejected; no hidden-surface or general watertight guarantee."
+        "Requires measured metric target pairs or anchors, rectified stereo baseline, bounded local patch matching; estimates fx/fy/cx/cy and rigid pose for zero-skew zero-distortion pinhole target. No general unanchored SfM or lens distortion model.",
+        "Max four groups, explicit bounds, observed TSDF 8\u201348 per axis. Unknown grid nodes not extrapolated.",
+        "Ambiguous/occluded matches reject; open dense surfaces, no hidden-surface or watertight guarantee."
       ]
     }
   ]

@@ -198,3 +198,15 @@ test('static collision audit refuses animated root ancestors instead of checking
   const result=await preview.run(host,{prompt:'wave',checkStaticCollision:true});assert.equal(result.collisionAudit.hits,0);
  }finally{globalThis.__gap7Physics=previous;}
 });
+
+test('local grammar rejects conflicting modifiers and keeps in-place intent explicit',async()=>{
+ assert.throws(()=>motionIntent('walk slowly quickly'),/conflict|duplicate/i);
+ assert.throws(()=>motionIntent('walk in place in place'),/duplicate/i);
+ assert.throws(()=>motionIntent('wave in place'),/walk/i);
+ const draft=characterRecipe({type:'human',controls:'{"surface":"0","rig":"light","detail":"light","hair":"","top":"","bottom":"","shoes":""}'});
+ const made=await buildAiCharacter(draft,{prepare,textures:async()=>({})});
+ const target=createRig(made.root.getObjectByName('Body').userData.scultaOriginalRig);
+ const out=await prepareMotion(target,{prompt:'wave right quickly'});
+ assert.ok(out.tracks.some(t=>t.objectId==='shoulder.R'));assert.ok(!out.tracks.some(t=>t.objectId==='shoulder.L'));
+ assert.ok(out.duration<2);
+});

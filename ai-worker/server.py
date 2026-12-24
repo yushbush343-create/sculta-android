@@ -115,13 +115,24 @@ class Worker:
                 self.providers[p.id]=p
             except Exception:
                 self.unavailable_modules.append({'module':'registry','reason':'Invalid or duplicate provider registration.'})
+        self.ignored_job_records=0
+        # A malformed or truncated durable record cannot deny service to all
+        # other jobs; leave corrupt records on disk for operator investigation.
         for state in self.jobs.glob('*/state.json'):
-            if not ident(state.parent.name) or not safe_folder(state.parent) or not safe_file(state):continue
-            record=json.loads(state.read_text());jid=state.parent.name
-            if record['status']['state'] in ('queued','running'):
-                record['status'].update(state='interrupted',message='Worker restarted. Resume to rerun from the saved request.')
-                atomic_json(state,record)
-            self.states[jid]=record
+            try:
+                jid=state.parent.name
+                require(ident(jid) and safe_folder(state.parent) and safe_file(state) and state.stat().st_size<=MAX_JSON,400,'Unsafe job state.')
+                require(len(self.states)<MAX_JOBS,400,'Retained job limit.')
+                record=json.loads(state.read_text(),object_pairs_hook=unique_dict,parse_constant=lambda _: (_ for _ in ()).throw(ValueError('Nonfinite JSON')))
+                require(isinstance(record,dict) and set(record)=={'request','status'},400,'Invalid job state.')
+                request=request_contract(record['request']);status=record['status']
+                require(request==record['request'] and isinstance(status,dict) and bounded_json(status) and status.get('id')==jid and status.get('state') in ('queued','running','interrupted','cancelled','failed','succeeded'),400,'Invalid job state.')
+                if status['state'] in ('queued','running'):
+                    status.update(state='interrupted',message='Worker restarted. Resume to rerun from the saved request.',manifest=None)
+                    atomic_json(state,record)
+                self.states[jid]=record
+            except (ApiError,OSError,ValueError,TypeError,KeyError,RecursionError):
+                self.ignored_job_records+=1
         self.pending=set();self.queue=queue.Queue(maxsize=MAX_JOBS+1); self.thread=threading.Thread(target=self.run,daemon=True);self.thread.start()
     def available(self,p):
         try:
@@ -149,7 +160,7 @@ class Worker:
                                   available=available,reason=reason,hardware=requirements,declaredRequirements=requirements,
                                   preflightOnly=True,inferenceVerified=False,learned=p.id in LEARNED_PROVIDERS,
                                   executionBoundary='linux-namespace-required' if p.id in LEARNED_PROVIDERS else 'trusted-local-provider'))
-        return dict(version=1,providers=providers,unavailableModules=self.unavailable_modules,
+        return dict(version=1,providers=providers,unavailableModules=self.unavailable_modules,ignoredJobRecords=self.ignored_job_records,
                     host={'architecture':platform.machine(),'logicalCpuCount':os.cpu_count(),'pythonVersion':platform.python_version()},
                     readiness='Availability is current local preflight, not model inference or production verification.')
     def size(self):
@@ -344,6 +355,7 @@ class Worker:
             require(a is not None,404,'Asset not found.')
             path=self.jobs/jid/'out'/name
             require(safe_folder(path.parent) and safe_folder(path.parent.parent) and safe_file(path) and path.stat().st_size==a['bytes'],404,'Asset missing.')
+            require(path.stat().st_size<=MAX_FILE and hmac.compare_digest(hash_file(path),a['sha256']),409,'Asset integrity check failed.')
             return path,a
 
 class Handler(BaseHTTPRequestHandler):

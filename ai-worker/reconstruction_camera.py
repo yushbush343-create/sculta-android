@@ -208,3 +208,104 @@ def match_anchor_landmarks(reference,target,anchors,cancelled):
     if len(pixels)<8 or len(pixels)<math.ceil(len(ref)*.65):raise ValueError("Insufficient unambiguous reciprocal anchor patches.")
     return {"matches":len(pixels),"totalAnchors":len(ref),"meanCorrelation":float(np.mean(corr)),
             "landmarks":{"imagePoints":pixels,"worldPoints":points,"threshold":threshold}}
+
+def calibrate_camera(landmarks,image_size,cancelled):
+    """Estimate zero-skew pinhole optics/pose from measured noncoplanar target.
+    Deterministic normalized projective DLT consensus and joint reprojection
+    refinement. No lens distortion, planar checkerboard, or target discovery.
+    """
+    if not isinstance(landmarks,dict):raise ValueError("Invalid calibration target.")
+    w,h=image_size
+    if not 16<=w<=384 or not 16<=h<=384:raise ValueError("Calibration image size must be 16–384 pixels.")
+    th=landmarks.get("threshold")
+    if type(th) not in (int,float) or not math.isfinite(th) or not .05<=th<=5:raise ValueError("Invalid calibration residual threshold.")
+    def points(k,dim):
+        v=landmarks.get(k)
+        if not isinstance(v,list) or not 10<=len(v)<=32 or not all(isinstance(p,list) and len(p)==dim and all(type(x) in (int,float) and math.isfinite(x) and abs(x)<=1e5 for x in p) for p in v):raise ValueError("Provide 10–32 measured calibration target pairs.")
+        return np.asarray(v,float)
+    uv,world=points("imagePoints",2),points("worldPoints",3)
+    n=len(uv)
+    if len(world)!=n or np.any(uv<0) or np.any(uv[:,0]>=w) or np.any(uv[:,1]>=h):raise ValueError("Calibration pixels must lie inside the frame.")
+    for cloud in (uv,world):
+        if len(np.unique(cloud,axis=0))!=n:raise ValueError("Calibration points must be distinct.")
+    center=world.mean(0);scale=np.sqrt(np.mean(np.sum((world-center)**2,axis=1)))
+    sv=np.linalg.svd(world-center,compute_uv=False)
+    if scale<1e-5 or sv[-1]<sv[0]*1e-3:raise ValueError("Calibration target must span noncoplanar metric coordinates.")
+    center2=uv.mean(0);scale2=np.sqrt(np.mean(np.sum((uv-center2)**2,axis=1)))
+    if scale2<4:raise ValueError("Calibration pixels must span image area.")
+    xy=(uv-center2)/scale2
+    convert=np.array([[scale2,0,center2[0]],[0,scale2,center2[1]],[0,0,1.]])
+    def dlt(ids):
+        p=(world[ids]-center)/scale;q=xy[ids]
+        s=np.linalg.svd(p-p.mean(0),compute_uv=False)
+        if s[-1]<s[0]*1e-3:return None
+        hp=np.column_stack((p,np.ones(len(p))));a=np.zeros((2*len(p),12))
+        a[::2,:4]=hp;a[1::2,4:8]=hp;a[::2,8:]=-q[:,0,None]*hp;a[1::2,8:]=-q[:,1,None]*hp
+        _,s,vt=np.linalg.svd(a,full_matrices=False)
+        if s[-2]<s[0]*1e-7:return None
+        p=convert@vt[-1].reshape(3,4);m=p[:,:3]
+        if np.linalg.det(m)<0:p=-p;m=-m
+        norm=np.linalg.norm(m[2])
+        if norm<1e-10:return None
+        m=m/norm;v=p[:,3]/norm
+        # Orthogonal row decomposition equivalent to RQ with zero skew.
+        r3=m[2];cx=float(m[0]@r3);cy=float(m[1]@r3)
+        v2=m[1]-cy*r3;fy=np.linalg.norm(v2)
+        if fy<1:return None
+        r2=v2/fy;v1=m[0]-cx*r3;skew=float(v1@r2);v1-=skew*r2;fx=np.linalg.norm(v1)
+        if fx<1 or abs(skew)>.05*max(fx,fy):return None
+        r=np.stack((v1/fx,r2,r3))
+        if np.linalg.det(r)<0:return None
+        k=np.array([fx,fy,cx,cy]);K=np.array([[fx,skew,cx],[0,fy,cy],[0,0,1.]])
+        t=np.linalg.solve(K,v)*scale-r@center
+        if not valid(k):return None
+        return r,t,k
+    def valid(k):return 1<=k[0]<=1e5 and 1<=k[1]<=1e5 and 0<=k[2]<w and 0<=k[3]<h
+    def residual(r,t,k):
+        p=world@r.T+t;z=p[:,2]
+        pr=np.column_stack((k[0]*p[:,0]/np.maximum(z,1e-10)+k[2],k[1]*p[:,1]/np.maximum(z,1e-10)+k[3]))
+        err=np.linalg.norm(pr-uv,axis=1);err[z<=1e-8]=np.inf
+        return err,p,pr
+    rng=np.random.default_rng(1410);choices=[np.arange(n)]
+    choices.extend(rng.choice(n,6,replace=False) for _ in range(768))
+    best=None
+    for i,ids in enumerate(choices):
+        if i%32==0 and cancelled():raise InterruptedError("Cancelled")
+        model=dlt(ids)
+        if model is None:continue
+        r,t,k=model;err,_,_=residual(r,t,k);mask=err<=th;score=(int(mask.sum()),-float(np.sum(err[mask]**2)))
+        if best is None or score>best[0]:best=(score,mask,r,t,k)
+    minimum=max(10,math.ceil(n*.75))
+    if best is None or best[0][0]<minimum:raise ValueError("Unable to calibrate pinhole target with reliable consensus.")
+    _,mask,r,t,k=best
+    model=dlt(np.flatnonzero(mask))
+    if model is not None:
+        q,v,kk=model
+        e,_,_=residual(q,v,kk)
+        if int((e<=th).sum())>=minimum:r,t,k=q,v,kk
+    for _ in range(20):
+        if cancelled():raise InterruptedError("Cancelled")
+        err,p,pr=residual(r,t,k);mask=err<=th
+        if int(mask.sum())<minimum:break
+        pp=p[mask];x,y,z=pp.T;fx,fy,cx,cy=k
+        J=np.zeros((len(pp),2,3));J[:,0,0]=fx/z;J[:,0,2]=-fx*x/z**2;J[:,1,1]=fy/z;J[:,1,2]=-fy*y/z**2
+        A=np.zeros((len(pp),3,6));A[:,0,1]=z;A[:,0,2]=-y;A[:,1,0]=-z;A[:,1,2]=x;A[:,2,0]=y;A[:,2,1]=-x;A[:,:,3:]=np.eye(3)
+        optics=np.zeros((len(pp),2,4));optics[:,0,0]=x/z;optics[:,1,1]=y/z;optics[:,0,2]=1;optics[:,1,3]=1
+        design=np.concatenate((J@A,optics),axis=2).reshape(-1,10)
+        delta=np.linalg.lstsq(design,-(pr[mask]-uv[mask]).ravel(),rcond=None)[0]
+        if not np.isfinite(delta).all() or np.linalg.norm(delta)<1e-9:break
+        vv=delta[:3];angle=np.linalg.norm(vv)
+        if angle>1:break
+        cross=np.array([[0,-vv[2],vv[1]],[vv[2],0,-vv[0]],[-vv[1],vv[0],0]])
+        rot=np.eye(3)+np.sin(angle)/angle*cross+(1-np.cos(angle))/angle**2*(cross@cross) if angle>1e-10 else np.eye(3)+cross
+        nr=rot@r;nt=rot@t+delta[3:6];nk=k+delta[6:]
+        if not valid(nk):break
+        e,_,_=residual(nr,nt,nk)
+        if np.sum(e[mask]**2)>np.sum(err[mask]**2):break
+        r,t,k=nr,nt,nk
+    err,_,_=residual(r,t,k);mask=err<=th;count=int(mask.sum())
+    if count<minimum:raise ValueError("Camera calibration refinement lost consensus.")
+    flip=np.diag([1.,-1.,-1.]);translation=-r.T@t
+    if np.max(abs(translation))>1e5:raise ValueError("Camera translation out of bounds.")
+    return {"intrinsics":dict(zip(("fx","fy","cx","cy"),map(float,k))),"rotation":(r.T@flip).ravel().tolist(),"translation":translation.tolist(),
+            "inliers":count,"totalLandmarks":n,"rmsResidualPixels":float(np.sqrt(np.mean(err[mask]**2))),"maxInlierResidualPixels":float(np.max(err[mask]))}

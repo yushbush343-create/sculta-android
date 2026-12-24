@@ -31,8 +31,9 @@ import {applyManagedSceneEdit} from './gap16-panel.mjs';
 import {isAssetId,isHash} from './asset-library-contract.mjs';
 import {validateRenderProductionSettings,restoreRenderQueue} from './render-production-ui.mjs';
 import {renderCapabilities,renderProduction} from './render-production-host.mjs';
-import {displayRGBA} from './render-compositor.mjs';
-import {bytesToBase64} from './core.mjs';
+import {displayRGBA,validateCompositorGraph} from './render-compositor.mjs';
+import {parseAssetPackage} from './asset-library-package.mjs';
+import {bytesToBase64,base64ToBytes} from './core.mjs';
 
 const MAX_STEPS=64, MAX_COORD=1e6, DEG=Math.PI/180;
 const text=(maxLength=128)=>({type:'string',maxLength,minLength:1});
@@ -604,8 +605,88 @@ function uvStage(host,a){
 async function uvPlan(host,a){const s=uvStage(host,a),r=nativeAtlas([s.mesh]),token=await tokenOf(s);require(uvStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Mesh changed during atlas preview.');return {islands:r.islands,coverage:Math.round(r.coverage*100),size:a.size,token};}
 async function uvApply(host,a,granted){const s=uvStage(host,a);require(await tokenOf(s)===a.token&&uvStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Mesh or material changed; preview again.');require(host.context?.unwrap,'AI_UNAVAILABLE','Native atlas editor unavailable.');granted();const result=host.context.unwrap({target:'selected',size:a.size});return {...result,undo:'native surface history'};}
 const uvArgs={id:text(),size:{type:'integer',enum:[256,512,1024]}};
+// Queue edits use the mounted render panel, never synthetic button clicks or
+// background rendering. Each queued job snapshots validated native settings.
+function renderQueueStage(host,a){
+ const v=idlePreview(host),api=host.context?.aiRenderPanel?.();
+ require(api?.getSettings&&api.applyQueue&&!api.busy,'AI_BLOCKED','Pause the native render workspace first.');
+ const current=api.getSettings(),before=restoreRenderQueue(current.queue??[]);
+ require(!(current.queue??[]).some(q=>q.status==='rendering'),'AI_BLOCKED','An active render cannot be modified.');
+ const after=structuredClone(before),fields=['width','height','samples','bounces','seed','backend','tone','exposure'];
+ if(a.action==='add'){
+  require(after.length<16&&!Object.hasOwn(a,'jobId'),'AI_INVALID','Queue full or unexpected job ID.');
+  const mode=a.mode??'still';require(['still','animation'].includes(mode),'AI_INVALID','Unknown render mode.');
+  const overrides=Object.fromEntries(fields.filter(k=>Object.hasOwn(a,k)).map(k=>[k,a[k]]));
+  const settings=validateRenderProductionSettings({...current,...overrides});
+  require(settings.width*settings.height<=1024*1024&&settings.width*settings.height*settings.samples<=67108864,'AI_INVALID','Reviewed render job exceeds safe pixel/sample budget.');
+  if(mode==='animation')require((settings.frameEnd-settings.frameStart+1)*settings.width*settings.height*settings.samples*settings.subframes<=134217728,'AI_INVALID','Reviewed animation job exceeds total frame/sample budget.');
+  const id=Math.max(0,...after.map(q=>q.id))+1;require(id<=2147483647,'AI_INVALID','Job ID space exhausted.');
+  after.push({id,mode,settings,status:'queued'});
+ }else if(a.action==='remove'){
+  require(Number.isSafeInteger(a.jobId)&&!Object.hasOwn(a,'mode')&&!fields.some(k=>Object.hasOwn(a,k)),'AI_INVALID','Remove only one explicit job ID.');
+  const i=after.findIndex(q=>q.id===a.jobId);require(i>=0&&after[i].status==='queued','AI_INVALID','Only a queued job may be removed.');after.splice(i,1);
+ }else fail('AI_INVALID','Choose add or remove.');
+ const fingerprint=JSON.stringify([v.modelRoot.uuid,current,a]);require(fingerprint.length<=1048576,'AI_BLOCKED','Queue settings exceed preview budget.');
+ // token is not part of the authored plan
+ const {token,...request}=a;
+ return {api,before,after,fingerprint:JSON.stringify([v.modelRoot.uuid,current,request])};
+}
+async function renderQueuePlan(host,a){const s=renderQueueStage(host,a),token=await tokenOf(s);require(renderQueueStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Render queue changed during preview.');return {before:s.before,after:s.after,token};}
+async function renderQueueApply(host,a,granted){const s=renderQueueStage(host,a);require(await tokenOf(s)===a.token&&renderQueueStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Render queue or authored settings changed; preview again.');granted();s.api.applyQueue(s.after);return {queue:s.after.length,changed:true,scheduled:false};}
+const queueArgs={action:{type:'string',enum:['add','remove']},jobId:int(1,2147483647),mode:{type:'string',enum:['still','animation']},width:int(16,1024),height:int(16,1024),samples:int(1,4096),bounces:int(1,32),seed:int(0,2147483647),backend:{type:'string',enum:['cpu','raster']},tone:{type:'string',enum:['aces','reinhard','linear']},exposure:{type:'number',minimum:-16,maximum:16}};
+const MAX_PACKAGE=384*1024,MAX_PACKAGE_TEXT=MAX_PACKAGE/3*4;
+async function packageExport(host,a,granted){
+ const api=assetHost(host);require(isAssetId(a.assetId)&&isHash(a.revisionId),'AI_INVALID','Specify exact local asset and immutable revision.');
+ // Export this exact revision only, not the head or a file path.
+ const bytes=await api.exportPackage({assetId:a.assetId,revisionId:a.revisionId},{save:false,granted});
+ require(bytes instanceof Uint8Array&&bytes.length<=MAX_PACKAGE,'AI_INVALID','Package exceeds bounded MCP response; use local export instead.');
+ granted?.();return {assetId:a.assetId,revisionId:a.revisionId,mimeType:'application/octet-stream',encoding:'base64',bytes:bytes.length,data:bytesToBase64(bytes)};
+}
+async function packageStage(host,a){
+ const api=assetHost(host);require(typeof a.data==='string'&&a.data.length<=MAX_PACKAGE_TEXT&&/^[A-Za-z0-9+/]+={0,2}$/.test(a.data),'AI_INVALID','Supply a bounded base64 portable asset package.');
+ const bytes=base64ToBytes(a.data);require(bytes.length<=MAX_PACKAGE,'AI_INVALID','Package exceeds MCP budget.');
+ const result=await parseAssetPackage(bytes);
+ return {api,bytes,result,fingerprint:a.data};
+}
+async function packagePlan(host,a){const s=await packageStage(host,a),token=await tokenOf(s);return {assetId:s.result.root.assetId,revisionId:s.result.root.revisionId,revisions:s.result.manifests.length,blobs:s.result.blobs.size,bytes:s.bytes.length,token};}
+async function packageImport(host,a,granted){const s=await packageStage(host,a);require(await tokenOf(s)===a.token,'AI_STALE','Portable package changed; preview again.');granted();const result=await s.api.importBytes(s.bytes,{granted});return {assetId:result.root.assetId,revisionId:result.root.revisionId,revisions:result.manifests.length,preservedHeads:true};}
+function compositorStage(host,a){
+ const v=idlePreview(host),api=host.context?.aiRenderPanel?.();
+ require(api?.getSettings&&api.applyGraph&&!api.busy,'AI_BLOCKED','Pause native render workspace before editing the graph.');
+ require(typeof a.graph==='string'&&a.graph.length<=65536,'AI_INVALID','Supply bounded compositor graph JSON.');
+ let raw;try{raw=JSON.parse(a.graph);}catch{fail('AI_INVALID','Invalid compositor graph JSON.');}
+ const next=validateCompositorGraph(raw).graph,current=api.getSettings();
+ return {api,next,prior:current.graph,fingerprint:JSON.stringify([v.modelRoot.uuid,current,next])};
+}
+async function compositorPlan(host,a){const s=compositorStage(host,a),token=await tokenOf(s);require(compositorStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Compositor changed during preview.');return {beforeNodes:s.prior?.nodes?.length??0,afterNodes:s.next.nodes.length,output:s.next.output,token};}
+async function compositorApply(host,a,granted){const s=compositorStage(host,a);require(await tokenOf(s)===a.token&&compositorStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Compositor or render settings changed; preview again.');granted();const graph=s.api.applyGraph(s.next);return {nodes:graph.nodes.length,output:graph.output,undo:'native compositor graph history'};}
+function pgNodeStage(host,a){
+ const v=idlePreview(host),api=host.context?.aiProcedural?.();
+ require(api?.getGraph&&api.commitReviewed&&!api.reviewBusy,'AI_BLOCKED','Finish procedural editor jobs and modal edits.');
+ require(typeof a.params==='string'&&a.params.length<=8192,'AI_INVALID','Supply bounded node parameter JSON.');
+ let params;try{params=JSON.parse(a.params);}catch{fail('AI_INVALID','Invalid parameter JSON.');}
+ require(params&&typeof params==='object'&&!Array.isArray(params),'AI_INVALID','Parameters must be an object.');
+ const graph=api.getGraph(),before=graph.nodes.find(n=>n.id===a.id);
+ require(before,'AI_INVALID','No matching procedural node ID.');
+ const draft=structuredClone(graph),node=draft.nodes.find(n=>n.id===a.id);
+ node.params={...node.params,...params};const next=normalizeGraph(draft,pgRegistry,{allowIncomplete:false});
+ const selected=next.nodes.find(n=>n.id===a.id);
+ return {api,next,before:before.params,after:selected.params,fingerprint:JSON.stringify([v.modelRoot.uuid,graph,a.id,params])};
+}
+async function pgNodePlan(host,a){const s=pgNodeStage(host,a),token=await tokenOf(s);require(pgNodeStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Procedural node changed during preview.');return {before:s.before,after:s.after,token};}
+async function pgNodeApply(host,a,granted){const s=pgNodeStage(host,a);require(await tokenOf(s)===a.token&&pgNodeStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Procedural graph changed; preview again.');granted();s.api.commitReviewed(s.next);return {id:a.id,params:s.after,undo:'native procedural history'};}
+const pgArgs={id:text(),params:text(8192)};
 const tool=(name,description,read,properties,required,run)=>({name,description,read,properties,required,run});
 export const tools=[
+ tool('ai_procedural_node_plan','Preview typed parameter edits to one exact node of the current complete procedural graph; native graph validation, no geometry mutation.',true,pgArgs,['id','params'],pgNodePlan),
+ tool('ai_procedural_node_apply','Apply reviewed exact procedural node parameter changes via native editor undo, retaining all other nodes and connections.',false,{...pgArgs,token:digest},['id','params','token'],pgNodeApply),
+ tool('ai_compositor_plan','Validate full typed compositor graph against native node socket types, budgets and cycles without editing the workspace.',true,{graph:text(65536)},['graph'],compositorPlan),
+ tool('ai_compositor_apply','Install exact reviewed compositor graph via native graph undo/redo history; does not trigger rendering.',false,{graph:text(65536),token:digest},['graph','token'],compositorApply),
+ tool('ai_asset_package_export','Export exact local immutable portable asset package with pinned dependencies as bounded base64 bytes. No file write or upload.',false,{assetId:text(),revisionId:digest},['assetId','revisionId'],packageExport),
+ tool('ai_asset_package_plan','Inspect bounded provided portable asset package with hash and dependency validation, no file access or library mutation.',true,{data:text(MAX_PACKAGE_TEXT)},['data'],packagePlan),
+ tool('ai_asset_package_import','Import exact reviewed portable package in a native atomic local library transaction, preserving existing heads and verifying content. No scene replacement.',false,{data:text(MAX_PACKAGE_TEXT),token:digest},['data','token'],packageImport),
+ tool('ai_render_queue_plan','Preview native production render queue addition with bounded job settings or removal of a specific queued job. Does not start rendering.',true,queueArgs,['action'],renderQueuePlan),
+ tool('ai_render_queue_apply','Apply exact reviewed production render queue changes to the live panel and persisted project settings. Never starts the queue.',false,{...queueArgs,token:digest},['action','token'],renderQueueApply),
  tool('ai_uv_atlas_plan','Preview real native UV atlas island layout and coverage on explicit untextured selected static mesh; no mutation.',true,uvArgs,['id','size'],uvPlan),
  tool('ai_uv_atlas_apply','Bake native UV atlas and existing base color on reviewed explicit unchanged untextured static mesh, preserving native surface undo.',false,{...uvArgs,token:digest},['id','size','token'],uvApply),
  tool('ai_sfx_cue_plan','Preview existing authored sound cue gain, pitch, time, priority or enabled setting; no sound generation, playback or source replacement.',true,sfxCueArgs,['id'],sfxCuePlan),

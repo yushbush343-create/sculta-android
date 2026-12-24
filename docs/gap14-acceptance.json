@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "softwareVerified": 29,
+  "softwareVerified": 32,
   "total": 42,
   "physicalDeviceVerified": false,
   "robloxStudioVerified": false,
@@ -39,7 +39,7 @@
       "title": "Integrate at least one licensed text-to-3D pipeline (direct or text-to-image-to-3D), with reproducible seeds.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "T4 CUDA verified in authorized Colab, but required namespace isolation and pinned dependencies unavailable; no learned inference, no weights downloaded."
+      "remaining": "Actual pinned licensed learned inference requires compatible positive OS isolation and model dependencies/weights."
     },
     {
       "phase": "G14.06",
@@ -65,16 +65,16 @@
     {
       "phase": "G14.09",
       "title": "Multi-image ingestion, camera calibration, matching and registration.",
-      "status": "open",
-      "evidence": "gap14.md",
-      "remaining": "Calibrated 2D-to-3D PnP and local reciprocal image matching from supplied metric anchors verified; unanchored arbitrary-photo SfM and intrinsic solve remain."
+      "status": "software-verified",
+      "evidence": "gap14-reconstruction.md",
+      "remaining": null
     },
     {
       "phase": "G14.10",
       "title": "Dense reconstruction, fusion, mesh extraction and scale calibration.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Observed bounded metric TSDF and noncoplanar anchored PnP verified; hidden-surface recovery and general watertight extraction remain."
+      "remaining": "Metric observed dense TSDF with calibrated intrinsics and separate closed-edge visual hull verified; general dense sphere/hidden/concave watertight extraction remains open."
     },
     {
       "phase": "G14.11",
@@ -121,23 +121,23 @@
     {
       "phase": "G14.17",
       "title": "Retopology with edge-flow constraints, silhouette preservation and editable output.",
-      "status": "open",
-      "evidence": "gap14.md",
-      "remaining": "Axis-guided aligned limb strip inferred 72 edges and retained 32 editable quads; generalized anatomical remeshing/edge-flow optimization remains."
+      "status": "software-verified",
+      "evidence": "gap14-reconstruction.md",
+      "remaining": null
     },
     {
       "phase": "G14.18",
       "title": "UV unwrapping, baking, LODs and deformation-ready topology validation.",
-      "status": "open",
-      "evidence": "gap14.md",
-      "remaining": "Native editable two-bone registered mixed-weight LOD copy, animation, project and Blender GLB verified; complex morph/follower rigs, broader topology and full multi-clip deformation remain."
+      "status": "software-verified",
+      "evidence": "gap14-characters.md",
+      "remaining": null
     },
     {
       "phase": "G14.19",
       "title": "Prompt/reference texture generation with UV-aware projection and seam handling.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Geometry-space procedural prompt/reference PBR with UV chart gutters/seam matching and correct tangent normals verified; actual licensed neural inference remains."
+      "remaining": "Real surface-space and calibrated multi-view regional mask generation, seam restrictions and map preservation verified; actual licensed neural inference remains."
     },
     {
       "phase": "G14.20",
@@ -179,7 +179,7 @@
       "title": "Text-to-motion and reference-motion adapters with editable keyframes.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Reference/grammar motion verified; actual learned text-to-motion inference/license remains."
+      "remaining": "Neutral local rotation-matrix reference adapter, explicit text grammar, native keyframes, retarget + GLB/FBX verified; actual learned text-to-motion model licensed checkpoint/dependency execution remains."
     },
     {
       "phase": "G14.26",
@@ -235,14 +235,14 @@
       "title": "Expose typed MCP operations for scene, mesh, sculpt, materials, rigging and animation.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Native selected weight brush and UV atlas plus reviewed sculpt/pose/key edits verified; remaining dynamic and specialized modeling/rigging/animation coverage."
+      "remaining": "Every named workflow domain has a supported typed operation, but broad dynamic and specialized modeling/rigging/animation coverage remains incomplete."
     },
     {
       "phase": "G14.34",
       "title": "Extend MCP to physics, VFX/SFX, rendering, procedural nodes, assets, import/export and other integrated editor features.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Native VFX emitter and timeline, existing SFX cue metadata and independent rigid step verified; complete VFX/SFX and dynamic editor/remote asset operations remain."
+      "remaining": "Added native queue, compositor, procedural node edits and portable library transactions; complete dynamic/editor-specific operations, remote asset and format workflows remain."
     },
     {
       "phase": "G14.35",
@@ -277,21 +277,21 @@
       "title": "End-to-end benchmarks, cross-gap regression and Roblox-compatible mesh/rig/animation export.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Four actual binary FBX exports independently imported, named animation durations and normalized weights verified in Blender; full learned benchmarks and live Roblox Studio remain."
+      "remaining": "Four actual binary FBXs and GLBs independently imported again, four procedural project roundtrips; learned benchmark and actual Roblox Studio remain (connector payment required)."
     },
     {
       "phase": "G14.40",
       "title": "Android APK, physical-device touch and memory/thermal tests, interruption and recovery tests.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Physical Android test, memory/thermal and OS interruption; official Gradle release resolution."
+      "remaining": "Official Gradle 8.9 attempt blocked resolving AGP 8.7.3; independent SDK QA plus JVM verified, physical Android touch/memory/thermal and interruptions remain."
     },
     {
       "phase": "G14.41",
       "title": "Security, license, model provenance, malformed-input and endpoint isolation audit.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Rehashed uploaded inputs at submit/resume/execution; private mount overlap and strict namespace probes, operator blocker diagnostics verified. Real positive isolation/learned inference and production deployment remain."
+      "remaining": "Durable corrupt record isolation, verified published assets, model provenance and ephemeral authenticated loopback smoke tested. Positive OS containment, learned inference, quotas and production deployment still open."
     },
     {
       "phase": "G14.42",

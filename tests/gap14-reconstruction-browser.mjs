@@ -66,7 +66,7 @@ try{
  await c.getByLabel('Allow these specific files').check();
  await c.getByRole('button',{name:'Reconstruct',exact:true}).tap();
  await page.waitForFunction(()=>[...document.querySelectorAll('#gap14-root [role=status]')].some(e=>e.textContent.includes('Silhouette agreement:')),{},{timeout:120000});
- const report=await c.locator('[role=status]').textContent();console.log('REPORT',report);
+ const report=await c.locator('[role=status]').textContent();console.log('REPORT',report);assert.match(report,/Hull edge audit:/);
  assert.match(report,/front 100%/);assert.match(report,/front 0.00px marker residual/);assert.match(report,/right 100%/);assert.match(report,/not recovered hidden geometry/);
  const canvas=c.locator('canvas');const png=await canvas.evaluate(e=>e.toDataURL('image/png'));await writeFile(join(out,'reconstruction-preview.png'),Buffer.from(png.split(',')[1],'base64'));
  const confidenceToggle=c.getByLabel('Show observed-surface map');await confidenceToggle.check({force:true,timeout:60000});

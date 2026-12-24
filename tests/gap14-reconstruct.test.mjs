@@ -147,3 +147,15 @@ test('registered rig LOD validates limits before reading untrusted attribute pay
  const tool=reconstruction.tools.find(t=>t.name==='ai_rig_lod_copy');
  await assert.rejects(()=>tool.run({view:()=>v,project:()=> 'test'},{},()=>{}),/10,000|bounds/i);
 });
+test('registered rig LOD fails closed on authored morph and follower rigs before insertion',async()=>{
+ const T=await import('../app/src/main/assets/vendor/three/build/three.module.js'),g=new T.BufferGeometry();
+ g.setAttribute('position',new T.Float32BufferAttribute([0,0,0,1,0,0,0,1,0],3));g.setIndex([0,1,2]);
+ const m=new T.SkinnedMesh(g,new T.MeshStandardMaterial()),root=new T.Group();root.add(m);
+ const v={modelRoot:root,selectedObject:m,componentMode:'object',riggedMeshes:new Map([[m,{}]]),captureRetopoRig(){assert.fail('unsafe rig capture');},insertLibraryMesh(){assert.fail('unsafe rig insertion');}};
+ const tool=reconstruction.tools.find(t=>t.name==='ai_rig_lod_copy'),host={view:()=>v,project:()=> 'test'};
+ m.userData.scultaFollowers=[{id:'f'}];await assert.rejects(()=>tool.run(host,{},()=>{}),/Morph or follower rigs/i);
+ delete m.userData.scultaFollowers;
+ g.morphAttributes.position=[new T.Float32BufferAttribute(Array(9).fill(0),3)];
+ await assert.rejects(()=>tool.run(host,{},()=>{}),/Morph or follower rigs/i);
+ assert.equal(root.children.length,1);
+});

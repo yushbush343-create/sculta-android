@@ -125,7 +125,7 @@ class Stereo:
     operations=["multiview-to-3d"]
     license="Sculta original algorithm; NumPy BSD-3-Clause; Pillow HPND"
     model="Rectified stereo dense block correspondence (non-neural)"
-    revision="8"
+    revision="9"
     hardware="CPU; NumPy/Pillow, up to 384x384 pixels, 64 disparity hypotheses"
     def available(self):
         ok=all(importlib.util.find_spec(m) is not None for m in ("numpy","PIL"))
@@ -140,14 +140,22 @@ class Stereo:
         if "groups" in input:
             groups=input.get("groups")
             require(isinstance(groups,list) and 2<=len(groups)<=4 and all(isinstance(g,dict) for g in groups),"Provide 2–4 calibrated stereo groups.")
-            from reconstruction_camera import estimate_camera_transform,estimate_image_pose,match_anchor_landmarks
+            from reconstruction_camera import estimate_camera_transform,estimate_image_pose,match_anchor_landmarks,calibrate_camera
             calibrated=[]
             for j,group in enumerate(groups):
                 if "landmarks" in group:
                     require("cameraToWorld" not in group,"Provide explicit extrinsics or landmarks, not both.")
                     lm=group["landmarks"]
                     require(isinstance(lm,dict),"Invalid landmark data.")
-                    if "referencePoints" in lm:
+                    if lm.get("estimateIntrinsics") is True:
+                        from PIL import Image
+                        require("referencePoints" not in lm and "cameraPoints" not in lm,"Intrinsic calibration needs measured pixel/world target points.")
+                        target=group.get("stereo",{}).get("left")
+                        require(isinstance(target,str) and target in files,"Missing calibration target image.")
+                        with Image.open(files[target]) as im:image_size=im.size
+                        proof=calibrate_camera(lm,image_size,cancelled)
+                        proof["method"]="metric-target-intrinsics"
+                    elif "referencePoints" in lm:
                         from PIL import Image
                         reference=lm.get("referenceFile")
                         target=group.get("stereo",{}).get("left")
@@ -174,10 +182,10 @@ class Stereo:
                         proof=estimate_camera_transform(lm,cancelled)
                         proof["method"]="metric-rigid-registration"
                     registration.append({"group":j,**proof})
-                    calibrated.append({"stereo":group.get("stereo"),"cameraToWorld":{k:proof[k] for k in ("rotation","translation")}})
+                    calibrated.append({"stereo":{**group.get("stereo",{}),**proof.get("intrinsics",{})},"cameraToWorld":{k:proof[k] for k in ("rotation","translation")}})
                 else:calibrated.append(group)
             input={**input,"groups":calibrated}
-            if registration:warnings.append("Camera-to-world estimates use supplied corresponding metric 3D or calibrated image-pixel/world landmarks, not unanchored general image feature discovery or intrinsic calibration.")
+            if registration:warnings.append("Camera-to-world estimates use supplied corresponding metric 3D or calibrated image-pixel/world landmarks, not unanchored general image feature discovery. Optional measured noncoplanar calibration targets estimate zero-skew pinhole intrinsics; no lens distortion estimate.")
         if "volume" in input:
             mesh,metrics=self._volume_groups(input,files,progress,cancelled)
             settings.update(method="observed-tsdf",groups=input["groups"],volume=input["volume"])

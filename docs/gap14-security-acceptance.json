@@ -51,8 +51,10 @@
       "evidence": [
         "node --test tests/ai-jobs.test.mjs tests/ai-worker-integration.qa.mjs tests/gap14-generation.test.mjs",
         "python tests/gap14-artifact-audit.py",
-        "python scripts/gap14-artifact-audit.py /path/to/local/benchmark"
-      ]
+        "python scripts/gap14-artifact-audit.py /path/to/local/benchmark",
+        "python tests/ai-worker-test.py"
+      ],
+      "limitation": "Published output hash rechecked on server download; corrupt durable records isolated during recovery."
     },
     {
       "id": "NET-01",
@@ -88,7 +90,7 @@
         "python tests/gap14-provider-audit.py",
         "python tests/gap14-generation-worker.py"
       ],
-      "limitation": "Learned pipelines unavailable for actual inference; model dependency/transitive reviews and verified complete snapshots required."
+      "limitation": "Learned pipelines unavailable for actual inference; model dependency/transitive reviews and verified complete snapshots required. Model source and declared license compared to adapter manifest; unsubstantiated training-rights claims refused."
     },
     {
       "id": "MODEL-02",
@@ -109,9 +111,11 @@
       "status": "open",
       "rule": "Production deployment/physical-device verification with operator-controlled certificates, secret store, backups, retention and service quotas",
       "evidence": [
-        "ai-worker/README.md"
+        "ai-worker/README.md",
+        "python tests/gap14-deployment-smoke.py",
+        "python ai-worker/deployment_audit.py"
       ],
-      "limitation": "Private local reference implementation only; no public deployment or paid resource used."
+      "limitation": "Ephemeral authenticated loopback control plane passed; namespace preflight false and learned providers fail closed. No real production deployment, learned inference or paid service."
     }
   ]
 }

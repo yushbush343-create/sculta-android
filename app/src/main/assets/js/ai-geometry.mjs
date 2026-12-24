@@ -425,7 +425,7 @@ export async function diagnoseRigPose(mesh){
 // Read-only LOD candidate assessment in detached geometry. A clone preserves
 // original skeleton matrices and remaps every retained source attribute;
 // neither candidate nor clone registers in live editor history.
-export async function auditRigLodCandidate(mesh,options={}, {forCopy=false}={}){
+export async function auditRigLodCandidate(mesh,options={}, {forCopy=false,clips=[]}={}){
  const [{inspectSkinnedPose,poseSnapshot},T,{measurePoseGeometry}]=await Promise.all([
    import('./skinned-pose-diagnostic.mjs'),import('../vendor/three/build/three.module.js'),import('./character.mjs')]);
  const diagnosis=await diagnoseRigPose(mesh);
@@ -461,9 +461,10 @@ export async function auditRigLodCandidate(mesh,options={}, {forCopy=false}={}){
  candidate.morphTargetInfluences=clone.morphTargetInfluences?.slice();
  const current=inspectSkinnedPose(clone),expected=inspectSkinnedPose(mesh);
  check(current.positions.every((p,i)=>Math.abs(p-expected.positions[i])<=1e-6),'Detached rig differs from source pose.');
- const poses=[],joint=bones.find(b=>b.parent?.isBone)??bones[0],original=joint.quaternion.clone();
-  for(const [name,angle] of [['current',0],['joint +30°',Math.PI/6],['joint -30°',-Math.PI/6]]){
-   joint.quaternion.copy(original).multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,0,1),angle));
+ const poses=[],authoredClips=[],joint=bones.find(b=>b.parent?.isBone)??bones[0],original=joint.quaternion.clone();
+  const baseline=bones.map(b=>({position:b.position.clone(),quaternion:b.quaternion.clone(),scale:b.scale.clone()}));
+  const reset=()=>bones.forEach((bone,i)=>{bone.position.copy(baseline[i].position);bone.quaternion.copy(baseline[i].quaternion);bone.scale.copy(baseline[i].scale);});
+  function capture(name){
    clone.updateMatrixWorld(true);candidate.bindMatrixInverse.copy(clone.bindMatrixInverse);
    const {positions:posed,...base}=inspectSkinnedPose(clone);
    const reduced=new Float64Array(ids.length*3),v=new T.Vector3();
@@ -477,8 +478,60 @@ export async function auditRigLodCandidate(mesh,options={}, {forCopy=false}={}){
    const {riskVertices,...metrics}=candidateMetrics;
    poses.push({name,maxRetainedPositionError,silhouetteIoU,candidate:metrics,source:{collapsedFaces:base.collapsedFaces,stretchedEdges:base.stretchedEdges,compressedEdges:base.compressedEdges}});
   }
+  for(const [name,angle] of [['current',0],['joint +30°',Math.PI/6],['joint -30°',-Math.PI/6]]){
+   reset();joint.quaternion.copy(original).multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,0,1),angle));capture(name);
+  }
+  check(Array.isArray(clips)&&clips.length<=16,'Rig LOD supports at most 16 authored clips.');
+  let keys=0;
+  for(const clip of clips){
+   const supported=[];
+   for(const track of clip.tracks??[]){
+    const dot=track.name.lastIndexOf('.'),sourceId=track.name.slice(0,dot),property=track.name.slice(dot+1);
+    const id=originalSkeleton.bones.findIndex(b=>sourceId===b.uuid||sourceId===b.name);
+    if(id<0)continue;
+    check(['position','quaternion','scale'].includes(property),'Unsupported authored rig LOD channel.');
+    check(track.times.length>0&&(keys+=track.times.length)<=4096&&Array.from(track.times).every(Number.isFinite)&&Array.from(track.values).every(Number.isFinite),'Invalid or oversized authored rig LOD track.');
+    const copy=track.clone();copy.name=bones[id].uuid+'.'+property;supported.push(copy);
+   }
+   if(!supported.length)continue;
+   check(Number.isFinite(clip.duration)&&clip.duration>0&&clip.duration<=120,'Invalid authored rig LOD clip duration.');
+   reset();const mixer=new T.AnimationMixer(clone),action=mixer.clipAction(new T.AnimationClip(clip.name,clip.duration,supported)).setLoop(T.LoopOnce,1);action.clampWhenFinished=true;
+   try{
+    for(let sample=0;sample<5;sample++){const time=clip.duration*sample/4;action.reset().play();mixer.setTime(time);capture(clip.name+' @ '+time.toFixed(3)+'s');}
+    authoredClips.push({name:clip.name,samples:5,channels:supported.length});
+   }finally{mixer.stopAllAction();mixer.uncacheRoot(clone);}
+  }
   const acceptable=poses.every(p=>p.maxRetainedPositionError<=1e-6&&Math.min(...p.silhouetteIoU)>=.98&&p.candidate.collapsedFaces<=p.source.collapsedFaces&&p.candidate.stretchedEdges<=p.source.stretchedEdges&&p.candidate.compressedEdges<=p.source.compressedEdges);
   retain=forCopy&&acceptable;
-  return {before:lod.before,after:lod.after,actualRatio:lod.actualRatio,poses,acceptable,...(retain?{candidateGeometry,retainedVertices:ids}:{}),limitations:'Three isolated sampled joint poses, not full animation validation.'};
+  return {before:lod.before,after:lod.after,actualRatio:lod.actualRatio,poses,authoredClips,acceptable,...(retain?{candidateGeometry,retainedVertices:ids}:{}),limitations:'Three isolated sampled joint poses, not full animation validation.'};
  }finally{clone.geometry.dispose();if(!retain)candidateGeometry.dispose();}
+}
+
+// Reuse the native closed-surface voxel quad generator rather than pairing
+// existing triangles. Reject output that changes sampled silhouette or fails
+// manifold checks; the caller may then choose another density.
+export async function makeVerifiedQuadCage(geometry,{cells=16,maxFaces=2500,minSilhouette=.90}={}){
+ check(Number.isFinite(minSilhouette)&&minSilhouette>=.9&&minSilhouette<=1,'Choose silhouette acceptance between 90% and 100%.');
+ const position=geometry?.attributes?.position,n=position?.count;
+ check(position?.itemSize===3&&n>=3&&n<=30000,'Use a source mesh with up to 30,000 render vertices.');
+ const count=geometry.index?.count??n;check(count%3===0&&count<=30000,'Use up to 10,000 source triangles.');
+ const positions=Array.from({length:n*3},(_,i)=>position.getComponent(Math.floor(i/3),i%3));
+ const indices=Array.from({length:count},(_,i)=>geometry.index?.getX(i)??i);
+ verify({positions,indices});
+ const [{voxelQuadCage},{quadPanels,inspect},T]=await Promise.all([import('./voxel-quad-cage.mjs'),import('./retopo.mjs'),import('../vendor/three/build/three.module.js')]);
+ const detached=new T.BufferGeometry();
+ detached.setAttribute('position',new T.Float32BufferAttribute(positions,3));detached.setIndex(indices);
+ let cage;
+ try{cage=voxelQuadCage(detached,{cells,maxFaces,surfaceFit:true});}finally{detached.dispose();}
+ const ix=quadPanels(cage),p=cage.points.flat();
+ const m=inspect(cage),after=diagnoseMesh({positions:p,indices:ix});
+ check(m.quads===cage.faces.length&&!after.boundaryEdges&&!after.nonManifoldEdges&&!after.windingEdges&&!after.disconnectedVertexFans&&!after.degenerateTriangles&&!after.duplicateTriangles&&after.connectedComponents===1,'Quad cage failed topology verification.');
+ check(!after.intersectionsChecked||after.intersectionPairs===0,'Quad cage has detectable intersections.');
+ const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+ for(const coords of [positions,p])for(let i=0;i<coords.length;i++){const k=i%3;lo[k]=Math.min(lo[k],coords[i]);hi[k]=Math.max(hi[k],coords[i]);}
+ const before=silhouettes(positions,indices,lo,hi),next=silhouettes(p,ix,lo,hi);
+ const silhouetteIoU=before.map((a,k)=>{let both=0,either=0;for(let i=0;i<a.length;i++){both+=a[i]&next[k][i];either+=a[i]|next[k][i];}return either?both/either:1;});
+ check(Math.min(...silhouetteIoU)>=minSilhouette,'Quad remesh changed sampled silhouette; choose a higher density.');
+ const projectedAreaRatio=before.map((mask,k)=>{const a=mask.reduce((sum,v)=>sum+v,0),b=next[k].reduce((sum,v)=>sum+v,0);return a?b/a:b?null:1;});
+ return {cage,positions:p,indices:ix,quads:m.quads,after,silhouetteIoU,projectedAreaRatio,sourceTriangles:count/3,limitations:'Closed static surface only, three axis silhouettes at 64². No authored UV or rig transfer.'};
 }

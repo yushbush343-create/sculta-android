@@ -167,6 +167,17 @@ try{
  const anchorReport=await c.locator('[role=status]').textContent();assert.match(anchorReport,/16\/16 inliers, RMS 0.00000 px/);
  await page.screenshot({path:join(out,'stereo-anchored-panel.png'),timeout:90000});
  assert.deepEqual(errors,[]);console.log('ANCHOR FORM PASS',anchorReport);
+ // Infer group-2 intrinsics from noncoplanar metric calibration target pixel pairs.
+ const targetCam=[];for(let j=0;j<20;j++)targetCam.push([-.3+.15*(j%5),-.2+.13*(Math.floor(j/5)%4),-1.7-.2*(j%3)]);
+ const targetWorld=targetCam.map(([x,y,z])=>[x+.1,y,z]);const targetPixels=targetCam.map(([x,y,z])=>[120*x/-z+48,32-120*y/-z]);targetPixels[2]=[targetPixels[2][0]+15,targetPixels[2][1]-8];
+ await c.getByLabel('Group 2 matching 3D or image-pixel landmarks JSON (optional)').fill(JSON.stringify({imagePoints:targetPixels,worldPoints:targetWorld,threshold:.5,estimateIntrinsics:true}));
+ await c.getByLabel('Allow these specific files').check();
+ await c.getByRole('button',{name:'Reconstruct',exact:true}).tap({force:true,timeout:60000});
+ await page.waitForFunction(()=>[...document.querySelectorAll('#gap14-root [role=status]')].some(e=>e.textContent.includes('fx 120.00')),{},{timeout:120000});
+ const calibReport=await c.locator('[role=status]').textContent();assert.match(calibReport,/19\/20 inliers, RMS 0.00000 px/);assert.match(calibReport,/fy 120.00, cx 48.00, cy 32.00/);
+ await page.screenshot({path:join(out,'stereo-intrinsics-panel.png'),timeout:90000});assert.deepEqual(errors,[]);
+ console.log('INTRINSICS FORM PASS',calibReport);
+
 
 
 

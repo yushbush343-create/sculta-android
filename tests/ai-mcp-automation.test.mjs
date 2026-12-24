@@ -288,3 +288,45 @@ test('reviewed native UV atlas preview is read-only and rejects stale source',as
  b.position.x+=1;await assert.rejects(run('ai_uv_atlas_apply',{...a,token:p.token}),e=>e.code==='AI_STALE');b.position.x-=1;
  await run('ai_uv_atlas_apply',{...a,token:p.token});assert.equal(calls,1);
 });
+test('reviewed production render queue changes preserve settings, graph and other jobs',async()=>{
+ const {host}=fixture();let saved={queue:[]};
+ host.context={aiRenderPanel:()=>({getSettings:()=>saved,applyQueue:next=>{saved={...saved,queue:next};}})};
+ const run=(n,a,g=()=>{})=>tools.find(t=>t.name===n).run(host,a,g);
+ const a={action:'add',mode:'still',width:128,height:96,samples:4},p=await run('ai_render_queue_plan',a);
+ assert.equal(p.after.length,1);assert.equal(saved.queue.length,0);assert.equal(p.after[0].settings.width,128);
+ await run('ai_render_queue_apply',{...a,token:p.token});assert.equal(saved.queue.length,1);
+ await assert.rejects(run('ai_render_queue_apply',{...a,token:p.token}),e=>e.code==='AI_STALE');
+ const b={action:'remove',jobId:saved.queue[0].id},q=await run('ai_render_queue_plan',b);
+ await run('ai_render_queue_apply',{...b,token:q.token});assert.equal(saved.queue.length,0);
+});
+test('portable asset MCP export and import preserve exact package data without arbitrary files',async()=>{
+ const {host}=fixture(),{createMemoryAssetLibrary}=await import('../app/src/main/assets/js/asset-library-store.mjs'),{createRevision,hashBytes}=await import('../app/src/main/assets/js/asset-library-contract.mjs'),{createAssetHost}=await import('../app/src/main/assets/js/asset-library-host.mjs');
+ const source=createMemoryAssetLibrary(),target=createMemoryAssetLibrary(),payload=Uint8Array.of(1,2,3),hash=await hashBytes(payload);
+ const m=await createRevision({assetId:'portable-fixture',name:'Portable fixture',kind:'assembly',createdAt:'2026-01-01T00:00:00.000Z',blobs:[{hash,size:payload.length,mime:'application/octet-stream',role:'scene'}],dependencies:[],metadata:{},license:'unknown',provenance:{},parentRevisionId:null});
+ await source.saveRevision(m,new Map([[hash,payload]]),{expectedHead:null});
+ host.context={aiAssetHost:()=>createAssetHost({openStore:async()=>source})};
+ const run=(n,a,g=()=>{})=>tools.find(t=>t.name===n).run(host,a,g);
+ const pack=await run('ai_asset_package_export',{assetId:m.assetId,revisionId:m.revisionId});assert.ok(pack.data.length>0);
+ host.context.aiAssetHost=()=>createAssetHost({openStore:async()=>target});
+ const p=await run('ai_asset_package_plan',{data:pack.data});assert.equal(p.assetId,m.assetId);
+ await assert.rejects(run('ai_asset_package_import',{data:pack.data,token:p.token},()=>{throw Error('revoked')}),/revoked/);
+ assert.equal(await target.getAsset(m.assetId),null);
+ await run('ai_asset_package_import',{data:pack.data,token:p.token});assert.equal((await target.getAsset(m.assetId)).headRevisionId,m.revisionId);
+});
+test('reviewed compositor graph edits validate actual graph and preserve history',async()=>{
+ const {host}=fixture(),{defaultCompositorGraph,createCompositorHistory}=await import('../app/src/main/assets/js/render-compositor.mjs');const h=createCompositorHistory();
+ host.context={aiRenderPanel:()=>({getSettings:()=>({graph:h.value,queue:[]}),applyGraph:next=>h.set(next)})};
+ const run=(n,a,g=()=>{})=>tools.find(t=>t.name===n).run(host,a,g),original=defaultCompositorGraph(),next={...original,nodes:[...original.nodes,{id:'grade',type:'grade',inputs:{image:'beauty'},params:{exposure:1}}],output:'grade'},a={graph:JSON.stringify(next)};
+ const p=await run('ai_compositor_plan',a);assert.equal(p.afterNodes,2);assert.deepEqual(h.value,original);
+ await run('ai_compositor_apply',{...a,token:p.token});assert.equal(h.value.output,'grade');
+ await assert.rejects(run('ai_compositor_apply',{...a,token:p.token}),e=>e.code==='AI_STALE');
+ h.undo();assert.deepEqual(h.value,original);
+});
+test('reviewed procedural graph mutation preserves editor-native history commit',async()=>{
+ const {host}=fixture();let graph={version:1,seed:5,nodes:[{id:'b',type:'box',params:{width:2,height:4,depth:6}}],edges:[],output:['b','geometry']};
+ host.context={aiProcedural:()=>({getGraph:()=>graph,commitReviewed:next=>{graph=next;return graph;}})};
+ const a={id:'b',params:'{"width":3,"height":4,"depth":6}'},run=(n,x,g=()=>{})=>tools.find(t=>t.name===n).run(host,x,g);
+ const p=await run('ai_procedural_node_plan',a);assert.equal(p.after.width,3);assert.equal(graph.nodes[0].params.width,2);
+ await run('ai_procedural_node_apply',{...a,token:p.token});assert.equal(graph.nodes[0].params.width,3);
+ await assert.rejects(run('ai_procedural_node_apply',{...a,token:p.token}),e=>e.code==='AI_STALE');
+});

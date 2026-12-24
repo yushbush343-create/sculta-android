@@ -58,9 +58,9 @@ export async function parseAssetPackage(input){
  if(at!==input.length||blobs.size!==specs.size)throw Error('Missing or trailing package content');
  return{root:header.root,manifests,blobs};
 }
-export async function importAssetPackage(store,bytes){
+export async function importAssetPackage(store,bytes,{granted}={}){
  const result=await parseAssetPackage(bytes),entries=[];
  for(const manifest of result.manifests){const blobs=new Map(manifest.blobs.map(spec=>[spec.hash,result.blobs.get(spec.hash)]));entries.push({manifest,blobs});}
- if(entries.length){if(typeof store.importRevisions!=='function')throw Error('Atomic import unavailable');await store.importRevisions(entries,{preserveHeads:true,repairBlobs:true});}
+ if(entries.length){if(typeof store.importRevisions!=='function')throw Error('Atomic import unavailable');await store.importRevisions(entries,{preserveHeads:true,repairBlobs:true,granted});}
  return result;
 }

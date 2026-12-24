@@ -1,7 +1,7 @@
 // Surface-space triplanar recipes baked into a bounded existing UV atlas.
 // Geometry stays unmodified; scalar material fields are mapped from object
 // coordinates and tangent normals are derived from the resulting height field.
-import {generateTextureSet} from './ai-texture-core.mjs';
+import {generateTextureSet,blendTextureRegion} from './ai-texture-core.mjs';
 import {pairedSeamMetrics} from './ai-texture-seams.mjs';
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
@@ -102,4 +102,37 @@ export function generateSurfaceTexture(geometry,input,{reference,padding=2}={}){
  }
  meanNormalLengthError/=covered;
  return {...set,surfaceMetrics:{covered,overlap,padded,seamPixels,maxNormalLengthError,meanNormalLengthError,seamMeasurements:seam.measurements,meanSeamDelta:seam.channels.map.meanDelta,maxSeamDelta:seam.channels.map.maxDelta}};
+}
+
+// Region editing uses the most restrictive mask at paired geometric chart
+// edges. Never expands a user mask; protected original pixels remain exact.
+export function restrictSurfaceMask(geometry,size,mask){
+ const p=geometry?.attributes?.position,uv=geometry?.attributes?.uv,index=geometry?.index,n=index?.count??p?.count;
+ if(![128,256,512].includes(size)||!(mask instanceof Uint8Array||mask instanceof Uint8ClampedArray)||mask.length!==size*size||!p||!uv||p.itemSize!==3||uv.itemSize!==2||!Number.isInteger(p.count)||p.count<3||p.count!==uv.count||p.count>90000||!Number.isInteger(n)||n<3||n>90000||n%3)throw Error('Use bounded surface region mask and geometry.');
+ const weights=new Uint8ClampedArray(mask),edges=new Map(),id=i=>index?index.getX(i):i;
+ for(let f=0;f<n;f+=3)for(let e=0;e<3;e++){
+  const a=id(f+e),b=id(f+(e+1)%3);if([a,b].some(i=>!Number.isInteger(i)||i<0||i>=p.count))throw Error('Invalid surface mask index.');const xyz=i=>[p.getX(i),p.getY(i),p.getZ(i)].join(','),A=xyz(a),B=xyz(b);if(A===B)continue;
+  const key=[A,B].sort().join('|'),coord=i=>[uv.getX(i),uv.getY(i)].map(x=>x*(size-1)),pair=A<B?[coord(a),coord(b)]:[coord(b),coord(a)];
+  if(!pair.flat().every(x=>Number.isFinite(x)&&x>=0&&x<=size-1))throw Error('Invalid surface UV region.');
+  if(!edges.has(key))edges.set(key,[]);const row=edges.get(key);if(row.length<3)row.push(pair);
+ }
+ let budget=size*size*8,seamRestricted=0;
+ const near=(pair,t)=>{
+  const [a,b]=pair,x=Math.round(a[0]+(b[0]-a[0])*t),y=Math.round(a[1]+(b[1]-a[1])*t),pixels=[];
+  for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++)if(x+i>=0&&x+i<size&&y+j>=0&&y+j<size)pixels.push((y+j)*size+x+i);return pixels;
+ };
+ // Conservative minimum from original mask, applied to both seam sides.
+ // Multiple sample bands can only further reduce the effective mask.
+ for(const row of edges.values()){
+  if(row.length!==2)continue;const [a,b]=row;if(a.every((v,k)=>v.every((x,j)=>Math.abs(x-b[k][j])<1e-6)))continue;
+  const samples=Math.ceil(Math.max(...row.map(p=>Math.hypot(p[0][0]-p[1][0],p[0][1]-p[1][1]))));
+  for(let j=0;j<=samples;j++){if(--budget<0)throw Error('Surface region seam budget exceeded.');const t=j/(samples||1),indices=[...near(a,t),...near(b,t)],minimum=Math.min(...indices.map(i=>mask[i]));for(const i of indices)if(weights[i]>minimum){weights[i]=minimum;seamRestricted++;}}
+ }
+ return {weights,seamRestricted};
+}
+export function blendSurfaceRegion(geometry,base,next,mask){
+ const {weights,seamRestricted}=restrictSurfaceMask(geometry,base.size,mask);
+ const set=blendTextureRegion(base,next,weights),seam=pairedSeamMetrics(geometry,set);let changed=0;
+ for(let i=0;i<weights.length;i++)if(weights[i]&&Object.keys(set.maps).some(k=>set.maps[k].subarray(i*4,i*4+4).some((v,j)=>v!==base.maps[k][i*4+j])))changed++;
+ return {...set,method:'surface-regional-blend',surfaceMetrics:{changed,seamRestricted,seamMeasurements:seam.measurements,meanSeamDelta:seam.channels.map.meanDelta,maxSeamDelta:seam.channels.map.maxDelta},warnings:[...set.warnings,'Paired chart masks restricted to their common editable seam bands; protected pixels unchanged.']};
 }
