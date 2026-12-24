@@ -80,3 +80,5 @@ Focused Node suite 10/10, including forced bad-render rejection, cancellation pr
 node --test tests/gap14-materials.test.mjs
 CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/gap14-inspect-cleanup-touch.py
 ```
+
+Actual editor test passed with a six-triangle tetrahedral fixture including one duplicate and one repeated-index degenerate face: corrected copy has four triangles, zero duplicate/degenerate/non-manifold defects, and all seven silhouette deviations are exactly **0** (5% rejection threshold unchanged). The original six-triangle mesh remained intact; the clean-copy review stopped without creating another edit, Undo removed the new copy, and cancellation after an actual original render preserved source geometry. Two defects surfaced in live QA and were corrected: native surface-swap Undo cannot rebuild corrupted repeated-index topology, so the approved action now inserts a separate corrected copy; the adaptive viewport pixel ratio incorrectly scaled a manually set offscreen viewport, so the fixed-size physical viewport provided by the render target is now used. The final actual Chromium run passes both improvements.

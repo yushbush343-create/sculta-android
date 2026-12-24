@@ -158,7 +158,9 @@ function shot(v,mesh,camera,target,mode,geometry){
   if(geometry)mesh.geometry=geometry;
   if(override){replaced.push([mesh,mesh.material]);mesh.material=override;}
   scene.background=new T.Color(0x19232b);
-  renderer.setRenderTarget(target);renderer.setViewport(0,0,target.width,target.height);renderer.setScissorTest(false);renderer.clear();
+  // Render-target viewport is already in physical pixels. setViewport()
+  // multiplies by the changing desktop/Android preview pixel ratio.
+  renderer.setRenderTarget(target);renderer.setScissorTest(false);renderer.clear();
   const draw=()=>renderer.render(scene,camera);if(studio?.reflect)studio.reflect(draw);else draw();
   if(renderer.getContext().isContextLost())fallback('Graphics context lost.');
   renderer.readRenderTargetPixels(target,0,0,target.width,target.height,pixels);

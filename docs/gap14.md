@@ -47,7 +47,7 @@ Each phase requires real editor integration, tests, documentation and reproducib
 #### Autonomous visual inspection
 - [x] ~~G14.28 Render deterministic multi-view turntables, wireframes and material diagnostics.~~
 - [x] ~~G14.29 Combine geometric metrics and optional vision-language critique against explicit user intent.~~
-- [ ] G14.30 Implement bounded inspect–plan–edit–render loops with rollback and measurable improvement criteria.
+- [x] ~~G14.30 Implement bounded inspect–plan–edit–render loops with rollback and measurable improvement criteria.~~
 - [x] ~~G14.31 Provide comparison views, user approval for destructive changes and stop conditions for stalled quality.~~
 
 #### MCP and automation
@@ -78,7 +78,7 @@ Chromium touch, Blender imports, SDK APK packaging, and physical testing.
 
 ### Evidence and open requirements
 
-23/42 phases software-verified within documented supported scope. Every broader
+24/42 phases software-verified within documented supported scope. Every broader
 model-inference, production or physical-device gate remains open. The model
 adapters are not evidence of learned inference.
 - **01–04, 06–07:** real mobile Chromium workflow for prompt preview,
@@ -308,6 +308,36 @@ Provider setup: [worker README](../ai-worker/README.md); benchmarking details: [
 - Bounded inspect/plan/render now compares seven flat silhouette views with same
   framing; candidate geometric regression/nonimprovement/cancel refused. Copy
   insertion path preserves invalid source and uses native insert/undo rather
-  than restoring invalid topology. Actual accepted render comparison passed
-  before a root-caused native undo issue; updated detached-copy integration test
-  still being verified. G14.30 stays open until that check concludes.
+  than restoring invalid topology. Actual mobile editor accepted corrected tetra fixture with six→four triangles;
+  duplicate/degenerate defects removed, nonmanifold 3→0, all seven silhouette
+  deviations exactly zero. Detached copy inserted after explicit approval,
+  undo removed only copy, no-improvement and in-flight cancellation preserved
+  the original. Fixed adaptive renderer pixel ratio mismatch via physical
+  offscreen target viewport and unsafe in-place undo for invalid source.
+
+### Wave 7 final acceptance audit
+Latest status: 24/42 software-verified within documented supported scope.
+18 phases remain open. A GPU worker with reviewed pinned local model weights
+and explicit consent is required for actual learned inference. This environment
+has no qualified CUDA and Colab connector requires reconnect; no download,
+deployment or paid service was performed. Physical Android, production hosted
+service and live Roblox Studio remain unverified. See the
+[phase acceptance matrix](gap14-acceptance.json) for specific remaining tasks.
+- Six-worker wave-7 independent review completed without new broad code
+  changes. Final frozen focused suite: **107/107 passed**, zero skipped.
+  Independent reviews: 26/26 generation/setup, 47/47 worker/provider, 20/20
+  geometry/reconstruction +5 Python +8 HTTP exact benchmark digests, 28/28
+  character continuity, 11/11 material/library +4 provider, 41/41 MCP/relay
+  (overlapping suites, do not sum). G14.24/25/26 remain partial because
+  compressed faces and sleeve clipping, no licensed motion model inference,
+  and generalized collision-aware motion cleanup remain.
+- Next authorized development pass: provision a private CUDA worker or reconnect
+  Colab, review licenses/transitive dependencies, install exact owner-approved
+  model files using offline verification, run reproducibly seeded actual model
+  inference and integrate outputs. Separately target automatic camera matching,
+  hard geometry/UV/retopo, complete typed MCP coverage and physical/Studio gates.
+- Final isolated QA93 SDK debug APK, package dev.sculta.mobile.gap14qa,
+  version 93, 13,307,118 bytes, **639 exact asset files**, signature v2/v3,
+  zipalign, ZIP CRC, manifest and launcher independently verified.
+  SHA-256 `9ddc3f4e77d43e6bc4ead7fc36bd3fc920ade628b330de14b9e5a66759c28c44`.
+  Supersedes QA92; physical testing and release Gradle verification still open.

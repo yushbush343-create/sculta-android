@@ -16,8 +16,9 @@ with sync_playwright() as p:
  inspect=panel.locator("details").filter(has=page.get_by_text("Inspect & improve",exact=True));inspect.locator(":scope > summary").tap()
  prior=page.evaluate("()=>window.__gap14.view().editHistory.length")
  preview=inspect.get_by_role("button",name="Preview safe cleanup");preview.tap()
- expect(inspect.get_by_role("status")).to_contain_text("An improvement was measured",timeout=90000)
- report=json.loads(inspect.locator("pre").inner_text())
+ page.wait_for_function("""()=>{const root=document.querySelector('#gap14-root > details:nth-child(6)'),p=root?.querySelector('[role=status]');return /An improvement was measured|Stopped:/.test(p?.textContent||'');}""",timeout=90000)
+ report=json.loads(inspect.locator("pre").inner_text());print("Candidate comparison:",report,flush=True)
+ assert report["improved"]
  assert report["before"]["triangles"]==6 and report["after"]["triangles"]==4
  assert report["renderComparison"]["pass"] and len(report["renderComparison"]["views"])==7
  assert inspect.locator("canvas").count()==2 and page.evaluate("()=>window.fixture.geometry===window.oldGeometry")

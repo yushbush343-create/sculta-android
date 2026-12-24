@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "softwareVerified": 23,
+  "softwareVerified": 24,
   "total": 42,
   "physicalDeviceVerified": false,
   "robloxStudioVerified": false,
@@ -212,9 +212,9 @@
     {
       "phase": "G14.30",
       "title": "Implement bounded inspect\u2013plan\u2013edit\u2013render loops with rollback and measurable improvement criteria.",
-      "status": "open",
+      "status": "software-verified",
       "evidence": "gap14.md",
-      "remaining": "Generalized edit/render/rollback beyond bounded repairs, as supported."
+      "remaining": null
     },
     {
       "phase": "G14.31",
