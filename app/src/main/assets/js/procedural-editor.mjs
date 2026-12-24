@@ -1,7 +1,8 @@
 // The Procedural motion panel: a behaviour is a list of steps plus settings; baking turns it into ordinary keys on the
 // selected rig. The last bake and the behaviours saved by name belong to the project.
 import {Matrix4,Vector3} from '../vendor/three/build/three.module.js';
-import {proceduralMotion} from './procedural-motion.mjs';
+import {proceduralMotion,findLegs,gaitNames} from './procedural-motion.mjs';
+import {pawSoles} from './procedural-feet.mjs';
 import {secondaryMotion} from './procedural-secondary.mjs';
 import {heightField} from './procedural-terrain.mjs';
 import {proceduralData} from './procedural-project.mjs';
@@ -69,6 +70,7 @@ export function installProceduralPanel({view,save,panel=document.querySelector('
     <div class="graph-fields"><label>Events<input name="events" maxlength="400" placeholder="hit@2.5, noise@6"></label><label>Clip length (s)<input name="length" type="number" min="0.1" max="60" step="0.5" placeholder="10"></label></div>
     <p class="graph-help">To branch or react, name steps. Then picks what follows, by weight (end stops, back resumes what was interrupted). On event jumps when an event above happens during the step.</p>
     <div class="graph-fields">
+      ${select('gait','Gait',[...gaitNames,'slither'].map(g=>[g,g[0].toUpperCase()+g.slice(1)]))}
       ${select('terrain','Ground',[['flat','Flat'],['slope','Slope 10°'],['stairs','Stairs'],['scene','Scene meshes']])}
       ${number('seed','Seed',1,0,999999,1)}
       ${number('variation','Variation (0–1)',.3,0,1,.1)}
@@ -109,8 +111,8 @@ export function installProceduralPanel({view,save,panel=document.querySelector('
   }
   // Puts settings into the form. What the form has no field for (legs, constraints, several targets …) is kept as it is.
   function show(settings){
-    const {segments,seed=1,variation=0,balance=0,terrain,avoid,events='',length='',...rest}=settings;
-    steps=segments.map(s=>({...s}));extra=rest;drawSteps();
+    const {segments,seed=1,variation=0,balance=0,terrain,avoid,events='',length='',gait='auto',...rest}=settings;
+    steps=segments.map(s=>({...s}));extra=rest;drawSteps();field('gait').value=gait;
     Object.assign(field('seed'),{value:seed});field('variation').value=variation;field('balance').value=balance;field('terrain').value=terrain?.kind??'flat';
     field('avoid').value=avoid?'yes':'';field('events').value=events;field('length').value=length;
     if(terrain&&JSON.stringify(terrain)!==JSON.stringify(TERRAIN[terrain.kind])) extra.terrain=terrain;
@@ -138,6 +140,7 @@ export function installProceduralPanel({view,save,panel=document.querySelector('
   function spec(state){
     const n=name=>field(name).valueAsNumber,kind=field('terrain').value;
     const out={...extra,segments:steps.map(s=>({...s})),seed:n('seed'),variation:n('variation'),balance:n('balance'),terrain:extra.terrain?.kind===kind?extra.terrain:TERRAIN[kind]};
+    if(field('gait').value!=='auto') out.gait=field('gait').value;
     if(field('avoid').value) out.avoid=true;
     if(field('events').value.trim()) out.events=field('events').value.trim();
     if(field('length').value) out.length=n('length');
@@ -189,7 +192,8 @@ export function installProceduralPanel({view,save,panel=document.querySelector('
       const {v,mesh,state}=rigged();settings??=spec(state);
       const height=settings.terrain?.kind==='scene'?sceneGround(v.modelRoot,mesh,state):undefined;
       const obstacles=settings.avoid?sceneObstacles(v.modelRoot,mesh,state):[];
-      const made=proceduralMotion(state.rig,settings,{height,obstacles}),r=made.report;
+      const soles=pawSoles(v.modelRoot,mesh,state,settings.legs?.map(l=>l.bones)??findLegs(state.rig).map(l=>l.bones));
+      const made=proceduralMotion(state.rig,settings,{height,obstacles,soles}),r=made.report;
       const note=apply(v,state,made.tracks);keep(v,{last:settings});
       status.textContent=`Baked ${made.duration.toFixed(2)} s on ${r.legs.length} legs, ${r.steps} steps${r.short>.01*r.legHeight?', some targets out of reach':''}${r.stepUp>.6*r.legHeight?`; warning: a foot moves ${r.stepUp.toFixed(2)} m up or down in one step`:''}. Press Play in the timeline.`+(r.path.length?` Steps taken: ${r.path.slice(0,12).join(' → ')}${r.path.length>12?' …':''}.`:'')+note;
     },
