@@ -1,6 +1,8 @@
 import importlib.util
 import os
 import unittest
+import tempfile
+import hashlib
 from pathlib import Path
 from unittest.mock import patch
 source=Path(__file__).resolve().parents[1]/"ai-worker/providers/generation_shap_e.py"
@@ -24,6 +26,21 @@ class GenerationWorkerTest(unittest.TestCase):
         for bad in [{"prompt":""},{"prompt":"a vase","negativePrompt":"no wheels"},{"prompt":"a vase","width":False},{"prompt":"a vase","height":float("inf")}]:
             with self.assertRaises(ValueError):
                 generation._input(bad)
+    def test_pinned_snapshot_rejects_symlink_and_hardlink(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory); target=root/'outside';target.write_bytes(b'abc')
+            component=root/'prior';component.mkdir();file=component/'file.safetensors'
+            pins={'prior/file.safetensors':(3,hashlib.sha256(b'abc').hexdigest())}
+            with patch.object(generation,'WEIGHTS',pins),patch.object(generation,'CONFIG',{}):
+                for method in (lambda:file.symlink_to(target),lambda:os.link(target,file)):
+                    method()
+                    with self.assertRaises(ValueError):generation._verify_snapshot(root,lambda:False,lambda *_:None,exact=True)
+                    file.unlink()
+                file.write_bytes(b'abc')
+                generation._verify_snapshot(root,lambda:False,lambda *_:None,exact=True)
+                file.unlink();component.rmdir();component.symlink_to(root,target_is_directory=True)
+                target.rename(root/'file.safetensors')
+                with self.assertRaises(ValueError):generation._verify_snapshot(root,lambda:False,lambda *_:None,exact=True)
     def test_input_constrains_dimensions(self):
         prompt,dims=generation._input({"prompt":"a vase","style":"stylized","width":3,"height":2})
         self.assertEqual(prompt,"a vase, stylized")

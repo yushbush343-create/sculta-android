@@ -121,3 +121,27 @@ evidence; 1,649 mounted controls, 75 exact mappings, 1,574 unsupported/unmapped,
 operations in the component, modeling, layer, local asset, material and object
 keyframe domains, plus reconstruction, winding, and rig/LOD audit tools.
 Conditional/dynamic panels and complete arbitrary editor workflows remain partial.
+
+## Fourth swarm: 196 tools, scoped native workflows
+
+Exact phone/relay schema parity and a live 390x844 editor inventory give 196
+tools (81 read-only, 115 reviewed); 71 explicitly evidenced, 125 registered
+without individual proof. The initial DOM has 1,667 controls (76 exact typed
+mappings, 1,591 unmapped/unsupported, including navigation and form controls).
+New reviewed native tools: ai_stroke_plan/apply (1–32 pressure-aware dabs);
+ai_rig_pose_plan/apply (joint limits); ai_rig_key_plan/apply (specific bone
+track add/replace/delete); ai_physics_step_plan/apply (paused, bounded, unlinked
+rigid-only scene, 1–120 actual solver steps, <=64 bodies). Rig LOD copy adds a
+ninth tool and the existing stereo submit gains landmark and volume inputs.
+Actual Chromium demonstrated denied review, stale state refusal and native
+undo/redo for strokes, rig poses/keys and rigid-body stepping. The physics
+operation rejects linked viewport meshes, constraints and non-rigid bodies;
+restarts the solver from the documented state, not a live continuation cache.
+These are targeted additions, not full editor-wide MCP closure.
+
+```sh
+node --test tests/ai-mcp-automation.test.mjs
+CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/ai-mcp-stroke.py
+CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/ai-mcp-rig-keyframe.py
+CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/ai-mcp-physics-step.py
+```

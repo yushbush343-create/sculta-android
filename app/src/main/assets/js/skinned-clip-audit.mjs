@@ -120,7 +120,7 @@ export async function auditImportedPoseClip(root,mesh,clip,options={}){
 
 function nativeSampler({copies,target},state){
   const tracks=[],authored=[];
-  const volume=state.rig&&target.userData.scultaVolume?{rig:state.rig,
+  const volume=state.rig&&(target.userData.scultaVolume||target.userData.scultaVolumes?.length)?{rig:state.rig,
     bones:new Map([...state.bones].map(([id,bone])=>[id,copies.get(bone)]))}:null;
   const links=(state.followers??[]).map(l=>({...l,bone:copies.get(l.bone),of:copies.get(l.of)}));
   let duration=0;

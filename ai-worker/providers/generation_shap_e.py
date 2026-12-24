@@ -38,6 +38,13 @@ def _model_path():
     raw = os.environ.get("SCULTA_SHAPE_E_SNAPSHOT", "")
     return Path(raw).expanduser() if raw else None
 
+def _safe_component_file(path, file, size):
+    item=path/file
+    try:
+        parts=Path(file).parts
+        return not path.is_symlink() and all(not path.joinpath(*parts[:i]).is_symlink() for i in range(1,len(parts)+1)) and item.is_file() and item.stat().st_nlink==1 and item.stat().st_size==size
+    except OSError:return False
+
 def _verify_snapshot(path, cancelled, progress, *, exact=False):
     table={**WEIGHTS,**CONFIG}
     if exact:
@@ -51,7 +58,7 @@ def _verify_snapshot(path, cancelled, progress, *, exact=False):
                         raise ValueError(f"Unverified file in local component: {entry.name}. Use the offline installer.")
     for file, (size, digest) in table.items():
         item = path / file
-        if not item.is_file() or item.stat().st_size != size:
+        if not _safe_component_file(path, file, size):
             raise ValueError(f"Missing or wrong-size pinned model file: {file}")
         h = hashlib.sha256()
         with item.open("rb") as stream:
@@ -94,9 +101,9 @@ class ShapEProvider:
         path = _model_path()
         if path is None:
             return False, "Configure SCULTA_SHAPE_E_SNAPSHOT with locally installed pinned revision; weights are never fetched automatically."
-        if any(not (path/f).is_file() or (path/f).stat().st_size!=v[0] for f,v in WEIGHTS.items()):
+        if any(not _safe_component_file(path,f,v[0]) for f,v in WEIGHTS.items()):
             return False, "Pinned safetensors absent or wrong size."
-        if any(not (path/f).is_file() or (path/f).stat().st_size!=v[0] for f,v in CONFIG.items()):
+        if any(not _safe_component_file(path,f,v[0]) for f,v in CONFIG.items()):
             return False, "Pinned model configurations are incomplete."
         for dep, version in DEPENDENCIES.items():
             try:

@@ -372,11 +372,11 @@ export function bindCharacter(getView,notify,render,save,protectScene) {
       if(action==='previewVolume'||action==='suggestVolume'){
         if(view.animationPlaying||view.weights)throw Error('Pause playback and close weight painting first.');
         if(action==='suggestVolume'){
-          const match=suggestVolumeCorrection(mesh,s,chainFor(s).slice(-3));
-          if(!match){status('No safer setting found for this pose. Current values kept.');return;}
+          const match=suggestVolumeCorrection(mesh,s,chainFor(s).slice(-3),{neighborDegrees:10});
+          if(!match){status('No safer setting found for this pose and nearby bends. Current values kept.');return;}
           document.getElementById('limb-volume').value=match.amount*100;
           document.getElementById('limb-volume-spread').value=match.spread*100;
-          status('Suggested '+match.amount*100+'% volume, '+match.spread*100+'% spread for this pose. Compare or set to apply.');
+          status('Suggested '+match.amount*100+'% volume, '+match.spread*100+'% spread for this pose and nearby ±10° bends. Compare or set to apply.');
           return;
         }
         const amount=Number(document.getElementById('limb-volume').value)/100;

@@ -35,7 +35,7 @@ Each phase requires real editor integration, tests, documentation and reproducib
 - [ ] G14.19 Prompt/reference texture generation with UV-aware projection and seam handling.
 - [x] ~~G14.20 Generate editable base color, roughness, metallic, normal and optional height/AO maps with correct color spaces.~~
 - [x] ~~G14.21 Material consistency across views, tileable textures, masks and regional regeneration.~~
-- [ ] G14.22 Integrate existing material editor, texture compression, baking and asset library.
+- [x] ~~G14.22 Integrate existing material editor, texture compression, baking and asset library.~~
 
 #### Rigging and animation
 - [x] ~~G14.23 Automatic skeleton proposal for humanoids and supported creature classes.~~
@@ -512,3 +512,61 @@ service and live Roblox Studio remain unverified. See the
 - Final isolated QA95 SDK package supersedes QA94 (same QA2 signer and package);
   641 exact assets, signature/zipalign/CRC/launcher verified. SHA-256
   `46f5daa25e380228a9d14da55146cdd00c9c46b77c885f6f5249b4526ab79a2d`.
+
+## Fourth swarm (seven waves): checkpoint after de2544f
+
+**27/42 software-verified.** G14.22 closes for the supported material-editor,
+baking, asset-library and ETC preview integration. Physical ETC encoder/GPU
+performance and unsupported complex materials remain documented limitations.
+The broader phases remain open; no owner or production acceptance inferred.
+Six contributors worked independently, then reviewed resource caps, stale
+inputs and actual browser behavior before integration.
+
+- G14.09/10: calibrated metric landmark pose registration handles outliers;
+  observed bounded TSDF fusion with explicit world bounds, two-depth fixture
+  and live editor form; no arbitrary photo SfM or hidden/watertight claims.
+- G14.16/18: native mixed-weight registered rig LOD copy, 288→144 triangles,
+  exact retained weights and editable animation; actual project reopen,
+  native undo/redo and independent Blender two-armature/two-action import.
+  Nonmanifold repairs and oversized/malformed inputs refuse. Complex rigs open.
+- G14.22: selected PBR material bake, asset reuse, GLB and Blender; actual
+  nonuniform ETC readback 16,384 pixels with zero error, invalid/stale refusal.
+- G14.24: sampled neighboring pose safeguards, actual native corrective
+  reduced compressed faces 16→15, no other strain metric worse; project and
+  Blender shape key preserved. Invalid input cannot delete a prior corrective.
+- G14.33/34: nine additional typed MCP tools (196 total), 71 individually
+  evidenced. Native reviewed strokes, pose, keyframes, paused bounded rigid
+  simulation steps and rig copy. Exact relay parity and 390x844 browser tests.
+- G14.39/41: offline artifact auditor rejects external references, malformed
+  GLB/accessors including sparse morph indices, truncated/oversize PNGs;
+  actual generation, character, corrective, LOD, material and stereo files
+  validated. Shap-E linked model paths rejected; provider audit added.
+- Authorized Colab Tesla T4 produced a real CUDA tensor result, 15,360 MiB.
+  Host denies required namespace isolation; pinned dependency environment not
+  installed. No model downloads or real learned inference. Test runtime
+  released. Never bypass fail-closed worker isolation.
+
+Verification on the fourth swarm:
+- Frozen exact app source `npm run check`: **3,064 passed / 3,084 total,
+  zero failures, 20 environment skips** (existing Xvfb, codec and Luau gates;
+  not claimed executed in this run). Base de2544f: 3,048/3,068 zero failures.
+- `npm run gap14:check`: **134/134**; 13 Python modules **71 tests** after
+  sparse-accessor audit test; direct JUnit **25/25**.
+- Actual Chromium final stroke/rig/rig-LOD/physics/stereo workflows passed.
+  Four procedural assets generated, exported and reopened; four rigged
+  assets generated and independently imported in Blender 4.3.2.
+- SDK35 isolated debug QA96, package `dev.sculta.mobile.gap14qa3`:
+  643 packaged asset files byte-identical, v2/v3 signature, zipalign,
+  manifest and CRC checks passed. SHA-256
+  `129043b03f8550e78cde345dfd5c07c438e86410ffec60fbc45362d26e8fe53c`.
+  This new QA track cannot upgrade QA2. No physical phone or official
+  Gradle release asserted. Pinned engine recovered from QA95; Rust
+  sources unchanged and not rebuilt in this swarm.
+
+Read linked [reconstruction](gap14-reconstruction.md), [materials](gap14-materials.md),
+[characters](gap14-characters.md), [MCP inventory](gap14-mcp-coverage.md) and
+[generation](gap14-generation.md) for exact supported scopes and commands.
+Remaining 15 phases in the acceptance matrix: 05, 09, 10, 16–19, 24, 25,
+33, 34, 39–42. Next: improve arbitrary topology/registration and broader
+editor MCP, then learned model and production validation with a compatible
+isolated runtime, physical Android and Studio.

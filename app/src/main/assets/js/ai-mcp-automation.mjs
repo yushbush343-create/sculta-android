@@ -1,5 +1,7 @@
 // Gap 14: explicit-target and bounded editor operations. All model-generated
 // inputs are untrusted data; do not dispatch arbitrary functions or scripts.
+import {createWorldFromPhysicsScene,syncWorldToScene} from './physics-panel.mjs';
+import {sculptBrushDefinition,SCULPT_BRUSH_LIBRARY} from './sculpt-brush-library.mjs';
 import {applyReviewedObjectTrack} from './gap19-host.mjs';
 import {createAnimationTrack,upsertKeyframe} from './animation-core.mjs';
 import {updateMaterialSettings} from './material-core.mjs';
@@ -372,8 +374,134 @@ function keyframeStage(host,a){
 async function keyframePlan(host,a){const s=keyframeStage(host,a),token=await tokenOf(s);require(keyframeStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Track changed during preview.');return {beforeKeys:s.before?.keyframes.length??0,afterKeys:s.next?.keyframes.length??0,token};}
 async function keyframeApply(host,a,granted){const s=keyframeStage(host,a);require(await tokenOf(s)===a.token&&keyframeStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Track, pose or playhead changed; preview again.');granted();const result=applyReviewedObjectTrack(s.v,s.mesh,s.before,s.next);host.checkpoint?.();return {...result,undo:'one native viewport history item'};}
 const keyframeArgs={id:text(),action:{type:'string',enum:['add','delete']},time:{type:'number',minimum:0,maximum:3600}};
+// Use the actual viewport stroke path with a bounded ordered trajectory. The
+// review binds camera, target transform and vertex/normal/mask buffers, so the
+// same screen-space path cannot silently affect another view or edited mesh.
+function strokeStage(host,a){
+ const v=viewFor(host),mesh=v.modelRoot.getObjectByProperty('uuid',a.id);eligible(v,mesh);
+ require(mesh===v.selectedObject&&v.sculptMode&&v.componentMode==='object'&&!host.busy?.()&&!v.sculptStroke&&!v.shapeDrag&&!v.adaptiveJob&&!v.paint&&!v.retopo&&!v.weights&&!v.animationPlaying&&!v.renderingFilm&&!v.importedClips?.length&&!v.riggedMeshes?.size&&!v.animationTracks?.size&&!v.modifierStacks.get(a.id)?.length,'AI_BLOCKED','Select the static target in Sculpt mode and finish current edits.');
+ const g=mesh.geometry,position=g.attributes.position,normal=g.attributes.normal;
+ require(g.index&&Number.isSafeInteger(g.index.count)&&g.index.count<=240000&&g.index.count%3===0&&Number.isSafeInteger(position.count)&&position.count<=40000&&position.itemSize===3&&position.array.length===3*position.count&&position.array.every(Number.isFinite)&&(!normal||normal.itemSize===3&&normal.count===position.count&&normal.array.every(Number.isFinite))&&(!mesh.userData.scultaMask||mesh.userData.scultaMask.length===position.count&&mesh.userData.scultaMask.every(n=>Number.isFinite(n)&&n>=0&&n<=1))&&!v.geometryShared?.(mesh)&&!faces.has(mesh)&&!levelsFor.has(mesh)&&!layersFor.has(mesh)&&!regions.has(g)&&!position.isInterleavedBufferAttribute&&!normal?.isInterleavedBufferAttribute,'AI_BLOCKED','Choose an independent static indexed mesh without multires, shape keys, face sets or sculpt layers (40k vertices).');
+ require(typeof a.points==='string'&&a.points.length<=8192,'AI_INVALID','Stroke point payload exceeds budget.');let points;try{points=JSON.parse(a.points);}catch{fail('AI_INVALID','Points must be JSON arrays [x,y,pressure].');}
+ require(Array.isArray(points)&&points.length>=1&&points.length<=32&&points.every(p=>Array.isArray(p)&&p.length===3&&p.every(n=>typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=1)),'AI_INVALID','Supply 1–32 normalized [x,y,pressure] triples.');
+ const settings={brush:a.brush,mode:a.mode??'sculpt',radius:a.radius,strength:a.strength,falloff:a.falloff??'smooth',symmetry:a.symmetry?[...a.symmetry]:[],alpha:a.alpha??'round',curve:a.curve??'linear',spacing:a.spacing??.12,rotation:1};
+ require(sculptBrushDefinition(settings.brush)&&['sculpt','paint','erase'].includes(settings.mode)&&Number.isFinite(settings.radius)&&settings.radius>=.01&&settings.radius<=100&&Number.isFinite(settings.strength)&&settings.strength>0&&settings.strength<=1&&['smooth','linear'].includes(settings.falloff)&&settings.symmetry.every(x=>['x','y','z'].includes(x))&&new Set(settings.symmetry).size===settings.symmetry.length&&['round','ring','ridges','soft'].includes(settings.alpha)&&['soft','linear','firm','smooth'].includes(settings.curve)&&Number.isFinite(settings.spacing)&&settings.spacing>=.05&&settings.spacing<=1,'AI_INVALID','Invalid native sculpt settings.');
+ const rect=v.canvas.getBoundingClientRect();require([rect.left,rect.top,rect.width,rect.height].every(Number.isFinite)&&rect.width>0&&rect.height>0,'AI_BLOCKED','Open the viewport.');
+ v.camera.updateMatrixWorld();mesh.updateWorldMatrix(true,false);
+ const events=points.map(([x,y,pressure])=>({clientX:rect.left+x*rect.width,clientY:rect.top+y*rect.height,pointerType:'pen',pressure,pointerId:-1}));
+ const hits=events.map(e=>v.sculptHitFromEvent(e));
+ require(hits[0]?.mesh===mesh&&hits.every(h=>h?.mesh===mesh),'AI_INVALID','Every sample must hit the selected mesh in the current viewport.');
+ const fingerprint=JSON.stringify([v.modelRoot.uuid,mesh.uuid,g.uuid,mesh.matrixWorld.toArray(),v.camera.matrixWorld.toArray(),v.camera.projectionMatrix.toArray(),rect.width,rect.height,Array.from(position.array),normal?Array.from(normal.array):null,Array.from(g.index.array),mesh.userData.scultaMask?Array.from(mesh.userData.scultaMask):null,points,settings]);
+ return {v,mesh,events,hits,settings,fingerprint};
+}
+async function strokePlan(host,a){const s=strokeStage(host,a),token=await tokenOf(s);require(strokeStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Sculpt surface or view changed during preview.');return {hits:s.hits.length,token,settings:s.settings,localPoints:s.hits.map(h=>h.localPoint.toArray())};}
+async function strokeApply(host,a,granted){
+ const s=strokeStage(host,a);require(await tokenOf(s)===a.token,'AI_STALE','Sculpt surface or view changed; preview again.');
+ const current=strokeStage(host,a);require(current.fingerprint===s.fingerprint,'AI_STALE','Sculpt surface changed during validation.');
+ granted();const v=current.v,previous=v.sculptSettings,auto=v.onAdaptiveStrokeReady,history=v.sculptUndoHistory.length;
+ try{
+  // The native UI's optional auto-refine can start a separate asynchronous edit.
+  // Turn it off for this single reviewed stroke; restore it in all cases.
+  v.onAdaptiveStrokeReady=()=>{};
+  v.updateSculptSettings(current.settings);
+  v.beginSculptPointer(current.events[0]);require(v.sculptStroke?.meshId===current.mesh.uuid,'AI_BLOCKED','Could not begin a native stroke.');
+  for(const event of current.events.slice(1))v.applySculptPointer(event);
+  granted();const changed=v.finishSculptPointer();if(changed)host.checkpoint?.();
+  return {id:a.id,changed,historyItems:v.sculptUndoHistory.length-history};
+ }finally{v.cancelActiveSculptStroke();v.sculptSettings=previous;v.onAdaptiveStrokeReady=auto;}
+}
+const strokeArgs={id:text(),points:text(8192),brush:{type:'string',enum:SCULPT_BRUSH_LIBRARY.map(b=>b.id)},mode:{type:'string',enum:['sculpt','paint','erase']},radius:{type:'number',minimum:.01,maximum:100},strength:unit,falloff:{type:'string',enum:['smooth','linear']},symmetry:{type:'string',enum:['','x','y','z','xy','xz','yz','xyz']},alpha:{type:'string',enum:['round','ring','ridges','soft']},curve:{type:'string',enum:['soft','linear','firm','smooth']},spacing:{type:'number',minimum:.05,maximum:1}};
+function rigKeyStage(host,a){
+ const v=idlePreview(host),mesh=v.modelRoot.getObjectByProperty('uuid',a.id),state=v.riggedMeshes.get(mesh);
+ require(mesh===v.selectedObject&&mesh?.isSkinnedMesh&&state&&v.componentMode==='object'&&!v.importedMixer&&!v.importedClips?.length&&!v.hasWardrobe&&!state.springs&&!state.followers?.length,'AI_BLOCKED','Select a native editable rig in Object mode without imported clips, cloth, springs or followers.');
+ for(let p=mesh;p;p=p.parent){require(!organization.get(p)?.locked&&p.visible!==false,'AI_BLOCKED','Rig is locked or hidden.');if(p===v.modelRoot)break;}
+ const bone=state.bones.get(a.bone);require(bone,'AI_INVALID','Unknown explicit bone ID.');
+ require(Number.isFinite(a.time)&&a.time>=0&&a.time<=3600&&['add','delete'].includes(a.action),'AI_INVALID','Specify add or delete at a finite key time.');
+ const before=structuredClone(state.tracks.get(a.bone)??null),pose={position:bone.position.toArray(),quaternion:bone.quaternion.toArray(),scale:bone.scale.toArray()};
+ let next;
+ if(a.action==='add')next=upsertKeyframe(before??createAnimationTrack(a.bone),{time:a.time,transform:pose});
+ else{require(before?.keyframes.some(k=>k.time===a.time),'AI_INVALID','No exact key at that time.');const remaining=before.keyframes.filter(k=>k.time!==a.time);next=remaining.length?createAnimationTrack(a.bone,remaining,before.step):null;}
+ const fingerprint=JSON.stringify([v.modelRoot.uuid,mesh.uuid,a.bone,bone.uuid,state.activeBoneId,v.animationCurrentTime,before,pose,state.rig.bones.map(b=>[b.id,b.parentId]),a.action,a.time]);
+ return {v,mesh,state,bone,boneId:a.bone,before,next,fingerprint};
+}
+async function rigKeyPlan(host,a){const s=rigKeyStage(host,a),token=await tokenOf(s);require(rigKeyStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Rig changed during preview.');return {beforeKeys:s.before?.keyframes.length??0,afterKeys:s.next?.keyframes.length??0,token};}
+function installRigKey(state,id,track){if(track)state.tracks.set(id,structuredClone(track));else state.tracks.delete(id);}
+export function swapReviewedRigHistory(v,entry){
+ const {mesh,state,boneId}=entry,bone=state.bones.get(boneId);
+ if(entry.kind==='ai-rig-pose'){
+  require(v.riggedMeshes.get(mesh)===state&&v.modelRoot.getObjectByProperty('uuid',mesh.uuid)===mesh&&bone===entry.bone&&!v.animationPlaying&&JSON.stringify(bone.quaternion.toArray())===JSON.stringify(entry.expected),'AI_STALE','Rig pose history no longer matches the target.');
+  const inverse={...entry,prior:bone.quaternion.toArray(),expected:entry.prior,hadEdits:v.hasEdits};
+  bone.quaternion.fromArray(entry.prior);v.updateRigPose(mesh,state);return inverse;
+ }
+ require(v.riggedMeshes.get(mesh)===state&&v.modelRoot.getObjectByProperty('uuid',mesh.uuid)===mesh&&bone===entry.bone&&!v.animationPlaying&&JSON.stringify(state.tracks.get(boneId)??null)===JSON.stringify(entry.expected),'AI_STALE','Rig key history no longer matches the live track.');
+ const inverse={...entry,prior:structuredClone(state.tracks.get(boneId)??null),expected:structuredClone(entry.prior),hadEdits:v.hasEdits};
+ installRigKey(state,boneId,entry.prior);return inverse;
+}
+async function rigKeyApply(host,a,granted){
+ const s=rigKeyStage(host,a);require(await tokenOf(s)===a.token&&rigKeyStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Rig track, pose or playhead changed; preview again.');
+ granted();const entry={kind:'ai-rig-key',mesh:s.mesh,state:s.state,bone:s.bone,boneId:a.bone,prior:s.before,expected:s.next,hadEdits:s.v.hasEdits};
+ installRigKey(s.state,a.bone,s.next);s.v.editHistory.push(entry);s.v.trimEditHistory();s.v.hasEdits=true;s.v.onAnimationChange(s.v.describeAnimation());publish(s.v);host.checkpoint?.();
+ return {id:a.id,bone:a.bone,keys:s.next?.keyframes.length??0,undo:'one viewport history item'};
+}
+const rigKeyArgs={...keyframeArgs,bone:text()};
+function rigPoseStage(host,a){
+ const v=idlePreview(host),mesh=v.modelRoot.getObjectByProperty('uuid',a.id),state=v.riggedMeshes.get(mesh);
+ require(mesh===v.selectedObject&&mesh?.isSkinnedMesh&&state&&v.componentMode==='object'&&!v.importedMixer&&!v.importedClips?.length&&!v.hasWardrobe&&!state.springs&&!state.followers?.length&&!mesh.userData.scultaVolume&&!mesh.userData.scultaVolumes,'AI_BLOCKED','Select an editable native rig without physics, followers, morph correctives or imported clips.');
+ for(let p=mesh;p;p=p.parent){require(!organization.get(p)?.locked&&p.visible!==false,'AI_BLOCKED','Rig is locked or hidden.');if(p===v.modelRoot)break;}
+ const bone=state.bones.get(a.bone);require(bone,'AI_INVALID','Unknown explicit bone ID.');
+ const limit=bone.userData.limit??180;
+ require(Number.isFinite(limit)&&limit>=0&&limit<=180&&[a.x,a.y,a.z].every(n=>Number.isFinite(n)&&Math.abs(n)<=360),'AI_INVALID','Invalid bone angles or joint limit.');
+ const degrees=[a.x,a.y,a.z].map(n=>Math.min(limit,Math.max(-limit,n))),prior=bone.quaternion.toArray();
+ const fingerprint=JSON.stringify([v.modelRoot.uuid,mesh.uuid,bone.uuid,a.bone,state.activeBoneId,v.animationCurrentTime,prior,limit,degrees,state.rig.bones.map(b=>[b.id,b.parentId])]);
+ return {v,mesh,state,bone,prior,degrees,fingerprint};
+}
+async function rigPosePlan(host,a){const s=rigPoseStage(host,a),token=await tokenOf(s);require(rigPoseStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Rig pose changed during preview.');return {beforeQuaternion:s.prior,appliedDegrees:s.degrees,token};}
+async function rigPoseApply(host,a,granted){
+ const s=rigPoseStage(host,a);require(await tokenOf(s)===a.token&&rigPoseStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Rig pose or joint limit changed; preview again.');
+ granted();const active=s.state.activeBoneId,entry={kind:'ai-rig-pose',mesh:s.mesh,state:s.state,bone:s.bone,boneId:a.bone,prior:s.prior,hadEdits:s.v.hasEdits};
+ try{s.state.activeBoneId=a.bone;s.v.setActiveRigBoneRotation(s.degrees);}
+ catch(e){s.bone.quaternion.fromArray(s.prior);s.v.updateRigPose(s.mesh,s.state);throw e;}
+ finally{s.state.activeBoneId=active;}
+ entry.expected=s.bone.quaternion.toArray();s.v.editHistory.push(entry);s.v.trimEditHistory();s.v.hasEdits=true;publish(s.v);host.checkpoint?.();
+ return {id:a.id,bone:a.bone,appliedDegrees:s.degrees,quaternion:entry.expected,undo:'one viewport history item'};
+}
+const angle={type:'number',minimum:-360,maximum:360},rigPoseArgs={id:text(),bone:text(),x:angle,y:angle,z:angle};
+function physicsStage(host,{steps}){
+ const v=idlePreview(host),physics=host.context?.aiPhysicsHost?.()??globalThis.__gap7Physics?.host;
+ require(physics?.getScene&&physics?.setScene&&!physics.running,'AI_BLOCKED','Pause the native physics panel before previewing a fixed-step edit.');
+ require(Number.isSafeInteger(steps)&&steps>=1&&steps<=120,'AI_INVALID','Choose 1–120 fixed steps.');
+ const scene=physics.getScene();
+ require(scene.bodies.length<=64&&scene.colliders.length<=64&&['constraints','softBodies','cloths','liquids','volumes','fractures','vehicles','ragdolls'].every(k=>!scene[k]?.length),'AI_BLOCKED','This reviewed preview supports a bounded rigid-body scene only, no unsupported solver layers.');
+ // Physics uses legacy name matching. Reject any binding into authored editor
+ // objects here rather than change an unrelated, animated or locked object.
+ const aliases=new Set(scene.bodies.flatMap(b=>[b.id,b.name]).filter(Boolean));let linked=false;
+ v.modelRoot.traverse(o=>{if([o.name,o.uuid,o.userData.scultaPhysicsId,o.userData.scultaObjectId].some(id=>aliases.has(id)))linked=true;});
+ require(!linked&&!v.meshes,'AI_BLOCKED','Detach viewport object bindings before using reviewed independent physics stepping.');
+ const fingerprint=JSON.stringify([v.modelRoot.uuid,scene,steps]);
+ require(fingerprint.length<=262144,'AI_BLOCKED','Physics scene exceeds reviewed preview payload budget.');
+ return {v,physics,scene,steps,fingerprint};
+}
+function physicsResult(s){const world=createWorldFromPhysicsScene(s.scene);world.stepN(s.steps);return syncWorldToScene(world,s.scene);}
+function physicsSummary(scene){return scene.bodies.filter(b=>b.mode==='dynamic').map(b=>({id:b.id,position:b.position,linearVelocity:b.linearVelocity}));}
+async function physicsPlan(host,a){const s=physicsStage(host,a),next=physicsResult(s),token=await tokenOf(s);require(physicsStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Physics scene changed during preview.');return {steps:s.steps,dt:s.scene.fixedDt,dynamicBodies:physicsSummary(next),token};}
+async function physicsApply(host,a,granted){
+ const s=physicsStage(host,a);require(await tokenOf(s)===a.token&&physicsStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Physics scene changed; preview again.');
+ const next=physicsResult(s);granted();
+ // Native scene undo stores both authored snapshots. The solver is rebuilt
+ // from the current documented positions/velocities (not a running-world cache).
+ s.physics.setScene(next,{recordUndo:true,updateInitial:true});host.checkpoint?.();
+ return {steps:s.steps,dynamicBodies:physicsSummary(next),undo:'native physics scene undo'};
+}
 const tool=(name,description,read,properties,required,run)=>({name,description,read,properties,required,run});
 export const tools=[
+ tool('ai_physics_step_plan','Preview 1–120 actual fixed rigid-body solver steps from the current independent physics document without mutating it. Paused scene only; excludes bound viewport objects and unsupported subsystems.',true,{steps:int(1,120)},['steps'],physicsPlan),
+ tool('ai_physics_step_apply','Install the exact reviewed rigid-body simulation snapshot using native physics scene undo/redo; does not continue a running solver cache.',false,{steps:int(1,120),token:digest},['steps','token'],physicsApply),
+ tool('ai_rig_pose_plan','Preview explicit native bone pose using real joint limits; returns clamped XYZ degrees without changing the selected bone.',true,rigPoseArgs,['id','bone','x','y','z'],rigPosePlan),
+ tool('ai_rig_pose_apply','Apply reviewed explicit native bone rotation with native undo and unchanged active bone.',false,{...rigPoseArgs,token:digest},['id','bone','x','y','z','token'],rigPoseApply),
+ tool('ai_rig_key_plan','Preview recording or deleting exact native bone key at reviewed pose/time; no unrelated track mutation.',true,rigKeyArgs,['id','bone','action','time'],rigKeyPlan),
+ tool('ai_rig_key_apply','Apply reviewed edit of an explicit native rig bone key; keep other tracks and current pose and use native undo.',false,{...rigKeyArgs,token:digest},['id','bone','action','time','token'],rigKeyApply),
+ tool('ai_stroke_plan','Preview bounded 1–32 native sculpt/mask pressure samples on explicit selected static mesh. Points JSON normalized [x,y,pressure] triples; all hit real surface.',true,strokeArgs,['id','points','brush','radius','strength'],strokePlan),
+ tool('ai_stroke_apply','Apply reviewed exact native multi-dab sculpt or mask stroke with camera and geometry staleness checks, one sculpt history item and restored brush settings.',false,{...strokeArgs,token:digest},['id','points','brush','radius','strength','token'],strokeApply),
  tool('ai_keyframe_plan','Preview recording current object transform or deleting exact native object keyframe; leaves unrelated keys and pose untouched.',true,keyframeArgs,['id','action','time'],keyframePlan),
  tool('ai_keyframe_apply','Apply reviewed object key add/replace/delete on exact track, pose and playhead with native undo history.',false,{...keyframeArgs,token:digest},['id','action','time','token'],keyframeApply),
  tool('ai_material_plan','Preview native single-slot PBR material properties on the explicit selected object without conversion, texture replacement or mutation.',true,materialArgs,['id'],materialPlan),

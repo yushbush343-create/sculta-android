@@ -3,6 +3,7 @@ import {bendShapeNames,bendWeights,validBendConfig} from './joint-bends.mjs';
 import {read,write} from './character.mjs';
 import {prepareSkinnedPoseInspection} from './skinned-pose-diagnostic.mjs';
 import {solveChain,limitCone} from './ik.mjs';
+import {bindFollowers,driveFollowers} from './followers.mjs';
 
 const V=(...args)=>new Vector3(...args);
 const clamp=MathUtils.clamp;
@@ -283,7 +284,16 @@ export function validVolumeSpread(value){
   return Number.isFinite(value)&&value>=.75&&value<=1.5;
 }
 
+function requireCorrectiveChain(mesh,state,chain){
+  const valid=mesh?.isSkinnedMesh&&Array.isArray(chain)&&chain.length===3&&new Set(chain).size===3&&
+    chain.every((b,i)=>b?.isBone&&mesh.skeleton.bones.includes(b)&&
+      state?.bones?.get(b.userData.scultaBoneId)===b&&state.rig?.bones?.some(x=>x.id===b.userData.scultaBoneId)&&
+      (!i||b.parent===chain[i-1]));
+  if(!valid)throw Error('Choose a current supported rig and connected limb chain.');
+}
 export function setVolume(mesh,state,chain,amount,{spread=1}={}){
+  if(!Number.isFinite(amount)||amount<0||amount>1)throw Error('Invalid corrective amount.');
+  if(amount)requireCorrectiveChain(mesh,state,chain);
   if(!validVolumeSpread(spread))throw Error('Invalid corrective spread.');
   const g=mesh.geometry;
   if(mesh.userData.scultaVolumes)throw Error('This character already has automatic bend correctives.');
@@ -317,8 +327,7 @@ export function setVolume(mesh,state,chain,amount,{spread=1}={}){
 
 
 function withVolumePreview(mesh,state,chain,review){
-  if(!mesh?.isSkinnedMesh||chain?.length!==3||chain.some(b=>!mesh.skeleton.bones.includes(b)))
-    throw Error('Choose a supported rig and limb.');
+  requireCorrectiveChain(mesh,state,chain);
   const g=mesh.geometry,count=g.attributes.position.count;
   if(count>15000||(g.index?.count??count)/3>30000||mesh.skeleton.bones.length>128)
     throw Error('Bend comparison supports up to 15,000 vertices, 30,000 triangles and 128 bones.');
@@ -344,10 +353,17 @@ function withVolumePreview(mesh,state,chain,review){
   const copyState={...state,bones},copyChain=chain.map(b=>copy.skeleton.bones[mesh.skeleton.bones.indexOf(b)]);
   try{
     const inspect=prepareSkinnedPoseInspection(copy),current=inspect();
-    return review(current,(amount,options)=>{
+    const followers=bindFollowers(copy),bone=copyChain[1],home=new Quaternion().fromArray(state.rig.bones.find(x=>x.id===chain[1].userData.scultaBoneId)?.restTransform.quaternion??[0,0,0,1]);
+    const pose=bone.quaternion.clone(),delta=home.clone().invert().multiply(pose).normalize();
+    if(delta.w<0)delta.set(-delta.x,-delta.y,-delta.z,-delta.w);
+    const length=Math.hypot(delta.x,delta.y,delta.z),axis=length>1e-8?new Vector3(delta.x,delta.y,delta.z).divideScalar(length):null;
+    const angle=2*Math.atan2(length,delta.w);
+    const at=(offset)=>{if(!offset)bone.quaternion.copy(pose);else if(axis)bone.quaternion.copy(home).multiply(new Quaternion().setFromAxisAngle(axis,clamp(angle+offset*Math.PI/180,0,Math.PI)));
+      driveVolume(copy,copyState);driveFollowers(followers);return inspect();};
+    return review(current,(amount,options,offsets=[0])=>{
       setVolume(copy,copyState,copyChain,amount,options);
-      return inspect();
-    });
+      return offsets.length===1?at(offsets[0]):offsets.map(at);
+    },offsets=>offsets.map(at));
   }finally{copy.geometry.dispose();}
 }
 
@@ -357,16 +373,19 @@ export function compareVolumeCorrection(mesh,state,chain,amount,options){
 
 // Search a fixed grid at the current pose. Never trade an additional warning
 // in one category for fewer warnings in another. Keep the weakest equal fit.
-export function suggestVolumeCorrection(mesh,state,chain){
-  return withVolumePreview(mesh,state,chain,(current,measure)=>{
+export function suggestVolumeCorrection(mesh,state,chain,{neighborDegrees=0}={}){
+  if(!Number.isFinite(neighborDegrees)||neighborDegrees<0||neighborDegrees>20)throw Error('Neighbor pose interval must be 0–20 degrees.');
+  return withVolumePreview(mesh,state,chain,(current,measure,baseline)=>{
+    const offsets=neighborDegrees?[0,-neighborDegrees,neighborDegrees]:[0];
+    const originals=neighborDegrees?baseline(offsets):[current];
     const keys=['collapsedFaces','compressedFaces','compressedEdges','stretchedEdges'];
     const score=report=>keys.reduce((sum,key)=>sum+report[key],0);
     if(!score(current))return null;
     let best=null;
     for(const amount of [.25,.5,.75,1])for(const spread of [1,1.25,.75,1.5]){
-      const proposed=measure(amount,{spread});
-      if(keys.some(key=>proposed[key]>current[key])||score(proposed)>=score(best?.proposed??current))continue;
-      best={current,proposed,amount,spread};
+      const measured=measure(amount,{spread},offsets),all=neighborDegrees?measured:[measured],proposed=all[0];
+      if(all.some((p,i)=>keys.some(key=>p[key]>originals[i][key]))||score(proposed)>=score(best?.proposed??current))continue;
+      best={current,proposed,amount,spread,...(neighborDegrees?{samples:all.map((p,i)=>({offsetDegrees:offsets[i],current:originals[i],proposed:p}))}:{})};
       if(!score(proposed))return best;
     }
     return best;

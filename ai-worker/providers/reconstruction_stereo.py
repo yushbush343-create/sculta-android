@@ -125,7 +125,7 @@ class Stereo:
     operations=["multiview-to-3d"]
     license="Sculta original algorithm; NumPy BSD-3-Clause; Pillow HPND"
     model="Rectified stereo dense block correspondence (non-neural)"
-    revision="4"
+    revision="6"
     hardware="CPU; NumPy/Pillow, up to 384x384 pixels, 64 disparity hypotheses"
     def available(self):
         ok=all(importlib.util.find_spec(m) is not None for m in ("numpy","PIL"))
@@ -136,17 +136,57 @@ class Stereo:
         require(op in self.operations,"Unsupported operation.")
         settings={"method":"rectified-stereo-SAD"}
         warnings=["Requires pre-rectified parallel pinhole stereo cameras with verified intrinsics and known baseline; optional bounded vertical offset correction is not general pose estimation or distortion correction.","Open visible surface only; reflective, occluded, textureless or ambiguous pixels are omitted. No hidden-surface or arbitrary-photo reconstruction."]
+        registration=[]
         if "groups" in input:
+            groups=input.get("groups")
+            require(isinstance(groups,list) and 2<=len(groups)<=4 and all(isinstance(g,dict) for g in groups),"Provide 2–4 calibrated stereo groups.")
+            from reconstruction_camera import estimate_camera_transform
+            calibrated=[]
+            for j,group in enumerate(groups):
+                if "landmarks" in group:
+                    require("cameraToWorld" not in group,"Provide explicit extrinsics or landmarks, not both.")
+                    proof=estimate_camera_transform(group["landmarks"],cancelled)
+                    registration.append({"group":j,**proof})
+                    calibrated.append({"stereo":group.get("stereo"),"cameraToWorld":{k:proof[k] for k in ("rotation","translation")}})
+                else:calibrated.append(group)
+            input={**input,"groups":calibrated}
+            if registration:warnings.append("Rigid camera-to-world estimates use supplied corresponding metric 3D landmarks, not automatic image feature discovery or intrinsic calibration.")
+        if "volume" in input:
+            mesh,metrics=self._volume_groups(input,files,progress,cancelled)
+            settings.update(method="observed-tsdf",groups=input["groups"],volume=input["volume"])
+            warnings.append("Observed narrow-band TSDF: unknown grid nodes are not filled, caps and hidden surfaces are not generated. Camera extrinsics and metric bounds must be supplied.")
+        elif "groups" in input:
             mesh,metrics=self._fuse_groups(input,files,progress,cancelled)
             settings.update(method="calibrated-stereo-group-voxel-fusion",groups=input["groups"],voxelSize=input["voxelSize"])
             warnings.append("Groups require externally measured camera-to-world transforms. Coincident compatible-normal samples are welded in quantized voxels; overlapping triangles with unequal tessellation and unobserved surfaces are not volumetrically reconstructed.")
         else:
             mesh,metrics,confidence,image_size=self._surface(input,files,progress,cancelled)
             settings.update(stereo=input["stereo"],imageSize=image_size)
+        if registration:metrics["landmarkRegistration"]=registration
         if cancelled(): raise InterruptedError("Cancelled")
         (out/"asset.mesh.json").write_text(json.dumps(mesh,separators=(",",":")),encoding="utf-8")
         progress(1,"Stereo surface ready")
         return {"assets":[{"name":"asset.mesh.json","kind":"mesh","mime":"application/json"}],"metrics":metrics,"settings":settings,"warnings":warnings}
+
+    def _volume_groups(self,input,files,progress,cancelled):
+        import numpy as np
+        from reconstruction_tsdf import validate_volume,fuse_volume
+        validate_volume(input.get("volume"))
+        groups=input.get("groups")
+        require(isinstance(groups,list) and 2<=len(groups)<=4 and all(isinstance(g,dict) for g in groups),"Provide 2–4 calibrated stereo groups.")
+        samples=[]
+        for j,group in enumerate(groups):
+            transform=group.get("cameraToWorld")
+            require(isinstance(transform,dict),"Missing camera-to-world extrinsics.")
+            for key,n in [("rotation",9),("translation",3)]:
+                values=transform.get(key)
+                require(isinstance(values,list) and len(values)==n and all(type(v) in (int,float) and math.isfinite(v) and abs(v)<=1e5 for v in values),"Invalid camera-to-world "+key+".")
+            rot=np.array(transform["rotation"]).reshape(3,3);trans=np.array(transform["translation"])
+            require(np.allclose(rot.T@rot,np.eye(3),atol=1e-5,rtol=0) and abs(np.linalg.det(rot)-1)<1e-5,"Camera rotation must be orthonormal and right-handed.")
+            depth,valid,conf,color,intrinsics=self._surface(group,files,lambda p,msg:progress(.65*(j+p)/len(groups),msg),cancelled,depth_only=True)
+            samples.append((depth,valid,conf,color,intrinsics,rot,trans))
+        progress(.7,"Integrating observed TSDF")
+        return fuse_volume(input["volume"],samples,cancelled)
 
     def _fuse_groups(self,input,files,progress,cancelled):
         import numpy as np
@@ -205,7 +245,7 @@ class Stereo:
         output={"version":1,"name":"Calibrated stereo group fusion","positions":p[used].ravel().tolist(),"indices":indices.ravel().tolist(),"colors":col[used].ravel().tolist()}
         return output,{"groups":len(groups),"inputVertices":offset,"mergedVertices":offset-n,"vertices":len(used),"triangles":len(t),"duplicateTrianglesRemoved":removed,"overlapTrianglesRemoved":overlap_removed,"groupMetrics":stats}
 
-    def _surface(self,input,files,progress,cancelled):
+    def _surface(self,input,files,progress,cancelled,depth_only=False):
         import numpy as np
         from PIL import Image
         s=input.get("stereo")
@@ -261,6 +301,7 @@ class Stereo:
         c=weights.sum(axis=0)/np.maximum(support,1)
         count=int(valid.sum())
         require(count>=16,"No reliable stereo correspondence; check image texture, rectification and disparity range.")
+        if depth_only:return depth,valid,c,images[0].astype(np.float32)/255,(fx,fy,cx,cy)
         progress(.72,"Triangulating calibrated points")
         # Camera at origin, +X right, +Y up, -Z viewing, baseline in scene units.
         ids=np.full((h,w),-1,np.int32);ids[valid]=np.arange(count)

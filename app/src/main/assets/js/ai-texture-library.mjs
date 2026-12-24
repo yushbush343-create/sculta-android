@@ -12,7 +12,7 @@ function packETC(levels,size){
  let n=size,bytes=0;for(const m of levels){if(m.width!==n||m.height!==n||!(m.data instanceof Uint8Array)||m.data.length!==8*Math.ceil(n/4)**2)fail('Invalid ETC preview level.');bytes+=m.data.length;n/=2;}
  const out=new Uint8Array(bytes);let offset=0;for(const {data} of levels){out.set(data,offset);offset+=data.length;}return out;
 }
-const methods=['procedural','procedural-reference','regional-blend','sdxl-diffuse-procedural-pbr','orthographic-photo-projection','calibrated-photo-projection'];
+const methods=['procedural','procedural-reference','regional-blend','sdxl-diffuse-procedural-pbr','orthographic-photo-projection','calibrated-photo-projection','existing-material-bake'];
 function setMeta(set){
  if(![128,256,512].includes(set?.size)||!methods.includes(set.method))fail('Invalid material metadata.');
  const request=normalizeTextureRequest({...set.request,size:set.size});
@@ -51,7 +51,7 @@ export async function saveMaterialAsset(store,set,{encode=encodePNG}={}){
  if(set.etcPreview){
   const bytes=packETC(set.etcPreview,set.size),hash=await hashBytes(bytes);blobs.set(hash,bytes);
   specs.push({role:'pbr-base-etc',mime:'application/octet-stream',hash,size:bytes.length});
-  metadata.etcPreview={format:'ETC1-RGB',colorSpace:'sRGB',orientation:'top-left',size:set.size,bytes:bytes.length};
+  metadata.etcPreview={format:'ETC1-RGB',colorSpace:'sRGB',orientation:'top-left',size:set.size,bytes:bytes.length,baseHash:specs.find(b=>b.role==='pbr-base').hash};
  }
  const manifest=await createRevision({assetId:createAssetId(),kind:'material',name:('PBR '+metadata.request.prompt).slice(0,120),collection:'AI materials',
   description:'Standalone editable texture maps; no scene payload.',license:set.provenance?.license??(set.method==='procedural'?'GPL-3.0 (recipe code); map rights follow source':'User-supplied source rights'),
@@ -82,7 +82,7 @@ export async function loadMaterialAsset(store,item,{decode=decodePNG}={}){
  let etcPreview;
  const spec=manifest.blobs.find(b=>b.role==='pbr-base-etc'),info=manifest.metadata.scultaPbr.etcPreview;
  if(spec||info){
-  if(!spec||!info||spec.mime!=='application/octet-stream'||info.format!=='ETC1-RGB'||info.orientation!=='top-left'||info.colorSpace!=='sRGB'||info.size!==metadata.size||info.bytes!==spec.size||spec.size>44000)fail('Invalid compressed preview metadata.');
+  if(!spec||!info||spec.mime!=='application/octet-stream'||info.format!=='ETC1-RGB'||info.orientation!=='top-left'||info.colorSpace!=='sRGB'||info.size!==metadata.size||info.bytes!==spec.size||spec.size>44000||(info.baseHash!==undefined&&info.baseHash!==manifest.blobs.find(b=>b.role==='pbr-base')?.hash))fail('Invalid compressed preview metadata.');
   const bytes=await store.getBlob(spec.hash);if(!await verifiedBlob(spec,bytes))fail('Missing or corrupt compressed preview.');
   etcPreview=splitETC(bytes,metadata.size);packETC(etcPreview,metadata.size);
  }

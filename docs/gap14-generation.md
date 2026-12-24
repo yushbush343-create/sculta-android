@@ -197,3 +197,22 @@ Three visible candidates, unchanged scene object count prior to insert, distinct
 canvas preview when selecting seed 23, then exactly one editable low-poly vase
 inserted with the selected seed and exact 2 × 3 × 1 bounds. All 12 focused JS
 tests passed. No external generation, physical Android, or learned inference.
+
+## Authorized Colab T4 capability check (fourth swarm)
+
+Actual eligible T4 runtime allocated with owner approval. NVIDIA reported
+Tesla T4, 15,360 MiB; a CUDA tensor computation ran successfully (Torch
+2.14.1+cu130, Python 3.13). Pinned public Shap-E revision and MIT model-card
+license confirmed, not gated. However, the host denied user/network namespace
+creation (`unshare -Urn`: Operation not permitted); pinned Python 3.12
+environment lacked pip/ensurepip, and installed Torch/Diffusers versions did
+not match the adapter. As required by the security contract, no direct
+provider invocation or weakened sandbox was attempted, no weights downloaded,
+no model inferred. The new test runtime was released after the probe. G14.05
+remains open pending a compatible operator-controlled isolated worker. Offline
+provider readiness auditing and rejection of linked model files added:
+```sh
+python ai-worker/provider_audit.py
+python tests/gap14-provider-audit.py
+python tests/gap14-generation-worker.py
+```

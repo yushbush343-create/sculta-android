@@ -23,3 +23,24 @@ test('stereo group fusion binds explicit extrinsics and file hashes',()=>{
  assert.throws(()=>stereoGroupRequest({...opts,groups,voxelSize:0}),/voxel/i);
  assert.throws(()=>stereoGroupRequest({...opts,groups:[...groups,{...groups[0],cameraToWorld:{...t,rotation:[1,0,0,0,-1,0,0,0,1]}}],voxelSize:.01,files:{...opts.files,r2:'c'.repeat(64)}}),/right-handed/i);
 });
+
+test('volume fusion validates bounded observed grid before uploads',()=>{
+ const t={rotation:[1,0,0,0,1,0,0,0,1],translation:[0,0,0]};
+ const groups=[{stereo:opts.stereo,cameraToWorld:t},{stereo:{...opts.stereo,right:'r2'},cameraToWorld:{...t,translation:[.1,0,0]}}];
+ const volume={min:[-.65,-.4,-2.2],max:[.65,.4,-1.8],resolution:32,truncation:.08};
+ const args={...opts,groups,volume,files:{...opts.files,r2:'c'.repeat(64)}};
+ assert.deepEqual(stereoGroupRequest(args).input.volume,volume);
+ assert.throws(()=>stereoGroupRequest({...args,volume:{...volume,resolution:64}}),/resolution/i);
+ assert.throws(()=>stereoGroupRequest({...args,volume:{...volume,truncation:.001}}),/truncation/i);
+});
+
+test('calibrated groups accept metric landmark pairs as alternate extrinsics',()=>{
+ const t={rotation:[1,0,0,0,1,0,0,0,1],translation:[0,0,0]},landmarks={cameraPoints:[[0,0,-1],[1,0,-1],[0,1,-1],[0,0,-2]],worldPoints:[[.1,0,-1],[1.1,0,-1],[.1,1,-1],[.1,0,-2]],threshold:.005};
+ const groups=[{stereo:opts.stereo,cameraToWorld:t},{stereo:{...opts.stereo,right:'r2'},landmarks}];
+ const args={...opts,groups,voxelSize:.01,files:{...opts.files,r2:'c'.repeat(64)}};
+ assert.deepEqual(stereoGroupRequest(args).input.groups[1].landmarks,landmarks);
+ assert.throws(()=>stereoGroupRequest({...args,groups:[groups[0],{...groups[1],cameraToWorld:t}]}),/not both/i);
+ const repeated={...landmarks,cameraPoints:[landmarks.cameraPoints[0],...landmarks.cameraPoints.slice(0,3)]};
+ assert.throws(()=>stereoGroupRequest({...args,groups:[groups[0],{...groups[1],landmarks:repeated}]}),/distinct/i);
+
+});

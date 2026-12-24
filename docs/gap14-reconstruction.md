@@ -118,3 +118,32 @@ The remaining phase boundaries are unchanged: G14.09 arbitrary-pose feature matc
 Spatially hashed earlier-group triangles suppress later-group faces only when their projected centroid lies strictly inside a nearby prior triangle with nearly identical orientation (normal dot > 0.99) and coplanarity (within 0.25 voxel or 1% edge length, whichever smaller). This bounded approximation keeps opposite-facing and separated thin surfaces and refuses to invent missing geometry. Integer matching now requires exact reverse disparity agreement: the previous ±1px tolerance admitted incorrect depth outliers in the interpolated fixture. Two groups observing the same plane at a **6.5px reference shift** deliberately avoid exact voxel correspondence: 10,320 input vertices, none welded, 20,060 input triangles, zero exact duplicates, **9,263 overlapping triangles rejected**, 5,639 output vertices and 10,797 triangles, every retained vertex at correct depth 2, total reconstructed face area <1.9 square units. Prior exact-translation case and three-camera fixture remain covered. The overlap rule is conservative but still order dependent and may leave gaps or overlapping margins; not a general watertight extractor or a guarantee of manifoldness on arbitrary geometry. Tests include same-position opposing normals and separated parallel sheets (both preserved). Unit suite: 9/9 Python.
 
 Wave 7 stale-attribute correction: a grant callback that changed vertex colors after cap calculation previously allowed an obsolete copy to proceed to placement. Both the winding and hole copy actions now re-read all supported attribute arrays (including absence/presence and length) and material parameters and re-run the protected-source validation before insertion. TDD `node --test tests/gap14-reconstruct.test.mjs tests/gap14-geometry.test.mjs`: 28/28 passed; changing colors, adding UVs to a cap source, and changing UVs on a winding source during authorization all reject without placement or insertion.
+
+## Revision 6 — bounded observed TSDF + known metric landmark registration
+
+Calibrated rectified stereo supports observed depth band integration into an
+explicit bounded world grid (8–48 samples per axis, four groups, 350k vertex
+and 500k triangle output caps). Confidence-weighted TSDF zero crossings use a
+consistent tetrahedral split and shared edge intersections. Unobserved cells
+are never extrapolated. The original two-depth synthetic test recovers Z=-1/-2
+exactly, 3,750 vertices, 7,136 triangles, camera-facing winding, 360 boundary
+edges, no nonmanifold edges and 9.3% observed grid. An actual editor two-group
+fixture yielded 3,969 vertices, 7,688 triangles, 248 boundary edges and no
+nonmanifold edges, 37.5% observed grid. Open boundaries are intentional.
+
+A bounded deterministic consensus over noncollinear triples and proper rigid
+Kabsch refinement fits supplied 3D camera/world landmarks (4–24 pairs, >=75%
+inliers). Rejects duplicates, degeneracy, reflection/scale mismatch and gross
+outliers. Synthetic .31 rad rotation recovered to <1e-9 with 11/12 inliers;
+actual editor form used 4/5 after a gross outlier, RMS 0.00000. Input geometry,
+world bounds, optional second-group pose and truncation exposed in actual
+mobile-size Chromium and typed MCP. Both earlier calibrated surface and TSDF
+workflows were tested. SfM from ordinary image pixels, intrinsic estimation,
+unobserved hidden geometry and arbitrary watertight output remain unverified.
+
+```sh
+python tests/gap14-camera-registration.py
+python tests/gap14-stereo.py
+node --test tests/gap14-stereo.test.mjs tests/gap14-reconstruct.test.mjs
+CHROMIUM=/tmp/chromium node tests/gap14-stereo-browser.mjs
+```

@@ -165,7 +165,7 @@ export const AI_TOOL_DEFINITIONS=[
  },
  {
   "name": "sculta_ai_stereo_submit",
-  "description": "Start calibrated rectified stereo surface reconstruction. Stereo JSON specifies left/right file IDs, fx/fy/cx/cy pixels, baseline in world units, minDisparity and maxDisparity. Or use groups JSON: [{stereo,cameraToWorld:{rotation:[9 row-major values],translation:[x,y,z]}}] with voxelSize. Explicit upload consent required.",
+  "description": "Start calibrated rectified stereo surface reconstruction. Stereo JSON specifies left/right file IDs, fx/fy/cx/cy pixels, baseline in world units, minDisparity and maxDisparity. Or use groups JSON: [{stereo,cameraToWorld:{rotation:[9 row-major values],translation:[x,y,z]}}] with voxelSize, or volume JSON {min:[x,y,z],max:[x,y,z],resolution:8–48,truncation:world units} for observed TSDF. Explicit upload consent required.",
   "read": false,
   "inputSchema": {
    "type": "object",
@@ -174,6 +174,9 @@ export const AI_TOOL_DEFINITIONS=[
      "type": "string"
     },
     "groups": {
+     "type": "string"
+    },
+    "volume": {
      "type": "string"
     },
     "voxelSize": {
@@ -247,6 +250,28 @@ export const AI_TOOL_DEFINITIONS=[
   "name": "sculta_ai_rig_lod_audit",
   "description": "Audit read-only decimated rig candidate on current and two isolated sampled joint poses. Does not insert a mesh or modify live rig.",
   "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "ratio": {
+     "type": "number",
+     "minimum": 0.2,
+     "maximum": 0.9
+    },
+    "maxError": {
+     "type": "number",
+     "minimum": 0.00001,
+     "maximum": 0.1
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_rig_lod_copy",
+  "description": "Create verified reduced copy of a registered simple rig, preserving retained weights and native bone animation. Refuses morph/follower rigs and unsupported source state.",
+  "read": false,
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -984,6 +1009,480 @@ export const AI_TOOL_DEFINITIONS=[
    },
    "required": [
     "id"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_physics_step_plan",
+  "description": "Preview 1–120 actual fixed rigid-body solver steps from the current independent physics document without mutating it. Paused scene only; excludes bound viewport objects and unsupported subsystems.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "steps": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 120
+    }
+   },
+   "required": [
+    "steps"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_physics_step_apply",
+  "description": "Install the exact reviewed rigid-body simulation snapshot using native physics scene undo/redo; does not continue a running solver cache.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "steps": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 120
+    },
+    "token": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    }
+   },
+   "required": [
+    "steps",
+    "token"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_rig_pose_plan",
+  "description": "Preview explicit native bone pose using real joint limits; returns clamped XYZ degrees without changing the selected bone.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "bone": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "x": {
+     "type": "number",
+     "minimum": -360,
+     "maximum": 360
+    },
+    "y": {
+     "type": "number",
+     "minimum": -360,
+     "maximum": 360
+    },
+    "z": {
+     "type": "number",
+     "minimum": -360,
+     "maximum": 360
+    }
+   },
+   "required": [
+    "id",
+    "bone",
+    "x",
+    "y",
+    "z"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_rig_pose_apply",
+  "description": "Apply reviewed explicit native bone rotation with native undo and unchanged active bone.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "bone": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "x": {
+     "type": "number",
+     "minimum": -360,
+     "maximum": 360
+    },
+    "y": {
+     "type": "number",
+     "minimum": -360,
+     "maximum": 360
+    },
+    "z": {
+     "type": "number",
+     "minimum": -360,
+     "maximum": 360
+    },
+    "token": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    }
+   },
+   "required": [
+    "id",
+    "bone",
+    "x",
+    "y",
+    "z",
+    "token"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_rig_key_plan",
+  "description": "Preview recording or deleting exact native bone key at reviewed pose/time; no unrelated track mutation.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "action": {
+     "type": "string",
+     "enum": [
+      "add",
+      "delete"
+     ]
+    },
+    "time": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 3600
+    },
+    "bone": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    }
+   },
+   "required": [
+    "id",
+    "bone",
+    "action",
+    "time"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_rig_key_apply",
+  "description": "Apply reviewed edit of an explicit native rig bone key; keep other tracks and current pose and use native undo.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "action": {
+     "type": "string",
+     "enum": [
+      "add",
+      "delete"
+     ]
+    },
+    "time": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 3600
+    },
+    "bone": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "token": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    }
+   },
+   "required": [
+    "id",
+    "bone",
+    "action",
+    "time",
+    "token"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_stroke_plan",
+  "description": "Preview bounded 1–32 native sculpt/mask pressure samples on explicit selected static mesh. Points JSON normalized [x,y,pressure] triples; all hit real surface.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "points": {
+     "type": "string",
+     "maxLength": 8192,
+     "minLength": 1
+    },
+    "brush": {
+     "type": "string",
+     "enum": [
+      "draw",
+      "clay",
+      "smooth",
+      "inflate",
+      "grab",
+      "flatten",
+      "crease",
+      "pinch",
+      "scrape",
+      "rotate",
+      "elastic",
+      "fill",
+      "deflate",
+      "spread",
+      "draw-sharp",
+      "clay-strip",
+      "nudge",
+      "relax",
+      "layer",
+      "fold",
+      "chisel",
+      "bulge",
+      "dimple",
+      "snake-hook",
+      "sharpen",
+      "taper",
+      "plateau",
+      "rake",
+      "curl",
+      "polish"
+     ]
+    },
+    "mode": {
+     "type": "string",
+     "enum": [
+      "sculpt",
+      "paint",
+      "erase"
+     ]
+    },
+    "radius": {
+     "type": "number",
+     "minimum": 0.01,
+     "maximum": 100
+    },
+    "strength": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "falloff": {
+     "type": "string",
+     "enum": [
+      "smooth",
+      "linear"
+     ]
+    },
+    "symmetry": {
+     "type": "string",
+     "enum": [
+      "",
+      "x",
+      "y",
+      "z",
+      "xy",
+      "xz",
+      "yz",
+      "xyz"
+     ]
+    },
+    "alpha": {
+     "type": "string",
+     "enum": [
+      "round",
+      "ring",
+      "ridges",
+      "soft"
+     ]
+    },
+    "curve": {
+     "type": "string",
+     "enum": [
+      "soft",
+      "linear",
+      "firm",
+      "smooth"
+     ]
+    },
+    "spacing": {
+     "type": "number",
+     "minimum": 0.05,
+     "maximum": 1
+    }
+   },
+   "required": [
+    "id",
+    "points",
+    "brush",
+    "radius",
+    "strength"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_stroke_apply",
+  "description": "Apply reviewed exact native multi-dab sculpt or mask stroke with camera and geometry staleness checks, one sculpt history item and restored brush settings.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "points": {
+     "type": "string",
+     "maxLength": 8192,
+     "minLength": 1
+    },
+    "brush": {
+     "type": "string",
+     "enum": [
+      "draw",
+      "clay",
+      "smooth",
+      "inflate",
+      "grab",
+      "flatten",
+      "crease",
+      "pinch",
+      "scrape",
+      "rotate",
+      "elastic",
+      "fill",
+      "deflate",
+      "spread",
+      "draw-sharp",
+      "clay-strip",
+      "nudge",
+      "relax",
+      "layer",
+      "fold",
+      "chisel",
+      "bulge",
+      "dimple",
+      "snake-hook",
+      "sharpen",
+      "taper",
+      "plateau",
+      "rake",
+      "curl",
+      "polish"
+     ]
+    },
+    "mode": {
+     "type": "string",
+     "enum": [
+      "sculpt",
+      "paint",
+      "erase"
+     ]
+    },
+    "radius": {
+     "type": "number",
+     "minimum": 0.01,
+     "maximum": 100
+    },
+    "strength": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "falloff": {
+     "type": "string",
+     "enum": [
+      "smooth",
+      "linear"
+     ]
+    },
+    "symmetry": {
+     "type": "string",
+     "enum": [
+      "",
+      "x",
+      "y",
+      "z",
+      "xy",
+      "xz",
+      "yz",
+      "xyz"
+     ]
+    },
+    "alpha": {
+     "type": "string",
+     "enum": [
+      "round",
+      "ring",
+      "ridges",
+      "soft"
+     ]
+    },
+    "curve": {
+     "type": "string",
+     "enum": [
+      "soft",
+      "linear",
+      "firm",
+      "smooth"
+     ]
+    },
+    "spacing": {
+     "type": "number",
+     "minimum": 0.05,
+     "maximum": 1
+    },
+    "token": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    }
+   },
+   "required": [
+    "id",
+    "points",
+    "brush",
+    "radius",
+    "strength",
+    "token"
    ],
    "additionalProperties": false
   }

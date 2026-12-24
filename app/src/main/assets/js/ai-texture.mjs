@@ -5,6 +5,8 @@ import {sceneMetadataFor} from './gap16-scene.mjs';
 import {paintings} from './uv.mjs';
 import {PHOTO_AXES,projectPhotographs} from './ai-texture-projection.mjs';
 import {pairedSeamMetrics,periodicRegionMask} from './ai-texture-seams.mjs';
+import {bakeSelectedMaterial} from './ai-texture-bake.mjs';
+import {compareETCPreview} from './ai-texture-etc-preview.mjs';
 import {requestETC} from './surface-cache.mjs';
 import {openAssetLibrary} from './asset-library-store.mjs';
 import {saveMaterialAsset,listMaterialAssets,loadMaterialAsset} from './ai-texture-library.mjs';
@@ -129,7 +131,9 @@ export function mount(root,host){
  const equalize=element('input');equalize.type='checkbox';equalize.setAttribute('aria-label','Equalize visible smooth UV seams');const seamLabel=element('label',' Equalize mutually observed smooth UV seams');seamLabel.prepend(equalize);photos.append(seamLabel);
  const photoButton=element('button','Preview projected photos');photoButton.type='button';photos.append(photoButton);const photoReport=element('div');photoReport.setAttribute('aria-label','Photo projection metrics');photos.append(photoReport);
  const etc=element('input');etc.type='checkbox';etc.setAttribute('aria-label','Save native ETC color preview');const etcLabel=element('label',' Save optional native ETC color preview (128/256 only; source PNGs always retained)');etcLabel.prepend(etc);
+ const compare=element('button','Compare ETC color fidelity');compare.type='button';compare.disabled=true;const compareReport=element('div');compareReport.setAttribute('aria-label','ETC fidelity report');
  const preview=element('div'),status=element('p');status.setAttribute('role','status');
+ const bake=element('button','Bake selected UV material');bake.type='button';
  const generate=element('button','Preview PBR'),remote=element('button','Worker neural diffuse preview'),cancel=element('button','Cancel texture job'),region=element('button','Regenerate UV region'),apply=element('button','Apply to selected mesh'),save=element('button','Save standalone PBR maps'),height=element('button','Export height PNG');
  for(const b of [generate,remote,cancel,region,apply,save,height])b.type='button';
  region.disabled=apply.disabled=save.disabled=height.disabled=cancel.disabled=true;
@@ -137,7 +141,7 @@ export function mount(root,host){
  const geometryStamp=g=>[g,g.attributes.position,g.attributes.position.version,g.attributes.uv,g.attributes.uv.version,g.index,g.index?.version];
  const stampMatches=(g,stamp)=>geometryStamp(g).every((x,i)=>x===stamp[i]);
  const show=set=>{
-  preview.replaceChildren();
+  preview.replaceChildren();compare.disabled=!set.etcPreview;compareReport.replaceChildren();
   for(const k of ['map','roughnessMap','metalnessMap','normalMap','aoMap','height']){
    const map=mapCanvas(set.maps[k],set.size),cell=element('details'),label=element('summary',k==='map'?'Base color':k);
    map.setAttribute('aria-label',label.textContent);cell.append(label,map);preview.append(cell);
@@ -171,6 +175,14 @@ export function mount(root,host){
    }catch(e){failUI(e);}finally{working=false;generate.disabled=remote.disabled=false;region.disabled=apply.disabled=!prepared;}
  };
  generate.onclick=()=>produce(false);region.onclick=()=>produce(true);
+ bake.onclick=()=>{
+  if(working)return;
+  try{
+   const chosen=slotValue(),{mesh,material}=textureTarget(host,undefined,chosen);
+   const next=bakeSelectedMaterial(mesh,material,{prompt:prompt.value,size:+size.value,seed:+seed.value});
+   preparedSlot=chosen;prepared=next;target=mesh;before=mesh.material;installed=null;photoGeometry=geometryStamp(mesh.geometry);show(next);
+  }catch(e){failUI(e);}
+ };
  photoButton.onclick=async()=>{
   if(working)return;working=true;photoButton.disabled=generate.disabled=remote.disabled=region.disabled=apply.disabled=true;
   try{
@@ -230,7 +242,7 @@ export function mount(root,host){
    let authored=value,note='';
    if(etc.checked&&!value.etcPreview){
     const levels=await requestETC({width:value.size,height:value.size,data:value.maps.map},globalThis.NativeBridge,undefined,{flipY:false});
-    if(levels){authored={...value,etcPreview:levels};note=' Native ETC color preview saved.';}
+    if(levels){authored={...value,etcPreview:levels};if(prepared===value){prepared=authored;compare.disabled=false;}note=' Native ETC color preview saved.';}
     else note=' Native ETC unavailable; original PNGs saved.';
    }
    const asset=await useLibrary(store=>saveMaterialAsset(store,authored));await refresh();status.textContent='Standalone PBR material saved: '+asset.name+' · six map blobs.'+note;
@@ -238,6 +250,17 @@ export function mount(root,host){
   catch(e){failUI(e);}finally{save.disabled=!prepared;}
  };
 
+ compare.onclick=async()=>{
+  if(!prepared?.etcPreview||working)return;const value=prepared;
+  compare.disabled=true;
+  try{
+   const result=await compareETCPreview(T,value);if(prepared!==value)return;
+   compareReport.replaceChildren();
+   if(!result.available){compareReport.textContent=result.reason;return;}
+   const {pixels,...report}=result;compareReport.textContent=JSON.stringify(report);
+   if(result.acceptable){const map=mapCanvas(new Uint8ClampedArray(pixels),value.size);map.setAttribute('aria-label','Measured ETC GPU color');compareReport.append(map);}
+  }catch(e){failUI(e);}finally{compare.disabled=!prepared?.etcPreview;}
+ };
  height.onclick=async()=>{try{await host.exportFile('ai-height.png','image/png',await pngBytes(mapCanvas(prepared.maps.height,prepared.size)));}catch(e){failUI(e);}};
- root.append(desc,prompt,size,seed,element('p','Explicit material slot (for multi-material meshes)'),slot,element('p','Reference (optional)'),reference,element('p','Region mask (optional)'),mask,tileLabel,generate,photos,remote,cancel,region,seamButton,seamReport,apply,etcLabel,save,height,element('p','Saved standalone PBR materials'),libraryRefresh,librarySelect,libraryPrev,libraryNext,libraryLoad,status,preview);
+ root.append(desc,prompt,size,seed,element('p','Explicit material slot (for multi-material meshes)'),slot,element('p','Reference (optional)'),reference,element('p','Region mask (optional)'),mask,tileLabel,generate,bake,photos,remote,cancel,region,seamButton,seamReport,apply,etcLabel,save,compare,compareReport,height,element('p','Saved standalone PBR materials'),libraryRefresh,librarySelect,libraryPrev,libraryNext,libraryLoad,status,preview);
 }

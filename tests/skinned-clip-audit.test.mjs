@@ -185,3 +185,26 @@ test('a compression-only keyed pose counts as strain at its exact off-grid time'
  assert.ok(audited.risky>0);
  assert.deepEqual(b0.scale.toArray(),[1,1,1]);
 });
+
+test('native audit drives named automatic corrective shapes like actual playback',async()=>{
+ const {scene,mesh,b1}=fixture(),g=mesh.geometry;
+ g.morphTargetsRelative=true;
+ const shape=new T.Float32BufferAttribute([0,0,0,0,0,0,5,0,0,0,0,0],3);shape.name='Joint_volume_elbow';
+ g.morphAttributes.position=[shape];mesh.updateMorphTargets();
+ mesh.userData.scultaVolumes=[{id:'elbow',amount:1,axis:[1,0,0]}];
+ const {auditNativeRigKeys}=await import('../app/src/main/assets/js/skinned-clip-audit.mjs');
+ const {driveVolume}=await import('../app/src/main/assets/js/limb.mjs');
+ const {inspectSkinnedPose}=await import('../app/src/main/assets/js/skinned-pose-diagnostic.mjs');
+ const home=[0,0,0,1],bend=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,0,1),Math.PI/2).toArray();
+ const key=(time,quaternion)=>({time,transform:{position:[1,0,0],quaternion,scale:[1,1,1]}});
+ const state={rig:{bones:[{id:'elbow',restTransform:{quaternion:home}}]},bones:new Map([['elbow',b1]]),
+  tracks:new Map([['elbow',{objectId:'elbow',step:true,keyframes:[key(0,home),key(.2,bend),key(.4,home)]}]])};
+ b1.quaternion.fromArray(bend);driveVolume(mesh,state);assert.ok(mesh.morphTargetInfluences[0]>0);
+ const live=inspectSkinnedPose(mesh);
+ b1.quaternion.fromArray(home);driveVolume(mesh,state);assert.equal(mesh.morphTargetInfluences[0],0);
+ const isolated=await auditNativeRigKeys(scene,mesh,state);
+ assert.equal(isolated.peakTime,.2);
+ assert.equal(isolated.peak.stretchedEdges,live.stretchedEdges);
+ assert.equal(isolated.peak.maxStretch,live.maxStretch);
+ assert.deepEqual(mesh.morphTargetInfluences,[0]);assert.deepEqual(b1.quaternion.toArray(),home);
+});

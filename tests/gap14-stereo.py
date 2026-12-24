@@ -96,6 +96,61 @@ class StereoTest(unittest.TestCase):
         p=np.array(mesh["positions"]).reshape(-1,3);t=np.array(mesh["indices"]).reshape(-1,3)
         self.assertLess(np.max(abs(p[:,2]+2)),.001)
         self.assertLess(np.linalg.norm(np.cross(p[t[:,1]]-p[t[:,0]],p[t[:,2]]-p[t[:,0]]),axis=1).sum()/2,1.9)
+    def test_observed_tsdf_extracts_metric_plane_without_unseen_caps(self):
+        source=np.random.default_rng(10).integers(20,245,(64,120,3),dtype=np.uint8)
+        for key,x in [("l",0),("r",6),("l2",6),("r2",12)]:
+            self.files[key]=self.out/(key+".png")
+            Image.fromarray(source[:,x:x+96]).save(self.files[key])
+        a=self.input["stereo"]; b={**a,"left":"l2","right":"r2"}
+        identity=[1,0,0,0,1,0,0,0,1]
+        self.input={"groups":[{"stereo":a,"cameraToWorld":{"rotation":identity,"translation":[0,0,0]}},
+                              {"stereo":b,"cameraToWorld":{"rotation":identity,"translation":[.1,0,0]}}],
+                    "voxelSize":.01,"volume":{"min":[-.65,-.4,-2.2],"max":[.65,.4,-1.8],"resolution":32,"truncation":.08}}
+        result=self.runjob()
+        self.assertEqual(result["settings"]["method"],"observed-tsdf")
+        self.assertGreater(result["metrics"]["triangles"],100)
+        mesh=json.loads((self.out/"result/asset.mesh.json").read_text())
+        p=np.array(mesh["positions"]).reshape(-1,3);t=np.array(mesh["indices"]).reshape(-1,3)
+        self.assertLess(np.max(abs(p[:,2]+2)),.0001)
+        self.assertGreater(np.ptp(p[:,0]),1.1)
+        self.assertEqual(len(set(tuple(sorted(row)) for row in t)),len(t))
+        self.assertGreater(result["metrics"]["boundaryEdges"],0)
+        self.assertEqual(result["metrics"]["nonManifoldEdges"],0)
+        # Same registered result from world/camera landmarks, including one gross outlier.
+        cam=np.random.default_rng(4).normal(size=(8,3))*.2+[0,0,-2]
+        world=cam+[.1,0,0];world[1]+=[.5,0,0]
+        group=self.input["groups"][1]; group.pop("cameraToWorld")
+        group["landmarks"]={"cameraPoints":cam.tolist(),"worldPoints":world.tolist(),"threshold":.005}
+        recovered=self.runjob()
+        self.assertEqual(recovered["metrics"]["landmarkRegistration"][0]["inliers"],7)
+        self.assertLess(recovered["metrics"]["landmarkRegistration"][0]["rmsResidual"],1e-8)
+        self.assertEqual(recovered["metrics"]["nonManifoldEdges"],0)
+        self.input["volume"]["resolution"]=1000
+        with self.assertRaisesRegex(ValueError,"resolution"):self.runjob()
+    def test_observed_tsdf_two_depth_surfaces_no_fake_bridge(self):
+        # Distinct planes along image rows; calibrated disparities 6 and 12.
+        # Independently translated second reference by .1 world units.
+        source=np.random.default_rng(19).integers(20,245,(64,124,3),dtype=np.uint8)
+        for k,offset in [("l",0),("r",1),("l2",1),("r2",2)]:
+            img=np.empty((64,96,3),np.uint8)
+            for rows,d in [(slice(0,32),6),(slice(32,64),12)]:img[rows]=source[rows,offset*d:offset*d+96]
+            self.files[k]=self.out/(k+".png");Image.fromarray(img).save(self.files[k])
+        a=self.input["stereo"];b={**a,"left":"l2","right":"r2"}
+        ident=[1,0,0,0,1,0,0,0,1]
+        self.input={"groups":[{"stereo":a,"cameraToWorld":{"rotation":ident,"translation":[0,0,0]}},
+                              {"stereo":b,"cameraToWorld":{"rotation":ident,"translation":[.1,0,0]}}],
+                              "volume":{"min":[-.65,-.5,-2.2],"max":[.65,.5,-.8],"resolution":40,"truncation":.10}}
+        result=self.runjob()
+        mesh=json.loads((self.out/"result/asset.mesh.json").read_text())
+        p=np.array(mesh["positions"]).reshape(-1,3);tri=np.array(mesh["indices"]).reshape(-1,3)
+        # All surfaces must be on Z=-1 or -2. No cross-plane edges, consistent camera-facing winding.
+        self.assertLess(np.max(np.minimum(abs(p[:,2]+1),abs(p[:,2]+2))),.0001)
+        self.assertLess(np.max(np.ptp(p[tri,2],axis=1)),.001)
+        cross=np.cross(p[tri[:,1]]-p[tri[:,0]],p[tri[:,2]]-p[tri[:,0]])
+        self.assertTrue(np.all(cross[:,2]>0))
+        self.assertGreater(np.any(abs(p[:,2]+1)<.001),0)
+        self.assertGreater(np.any(abs(p[:,2]+2)<.001),0)
+        self.assertEqual(result["metrics"]["nonManifoldEdges"],0)
     def test_overlap_filter_preserves_opposed_and_separated_sheets(self):
         p=np.array([[0,0,0],[2,0,0],[0,2,0],[.2,.2,0],[.5,.2,0],[.2,.5,0],
                     [.2,.2,.1],[.5,.2,.1],[.2,.5,.1]],float)

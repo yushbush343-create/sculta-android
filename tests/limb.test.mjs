@@ -159,3 +159,41 @@ test('compare a proposed bend corrective without changing live mesh, rig, or exi
  assert.equal(mesh.geometry.morphAttributes.position[0],morph);
  assert.equal(mesh.userData.scultaVolume,config);
 });
+
+test('multi-pose corrective suggestions never worsen adjacent sampled poses and preserve live parameters',async()=>{
+ const {createCharacter,rigCharacter,animateCharacter}=await import('../app/src/main/assets/js/character-workflow.mjs');
+ const {buildCharacterExport}=await import('../app/src/main/assets/js/character-workflow-export.mjs');
+ const {suggestVolumeCorrection}=await import('../app/src/main/assets/js/limb.mjs');
+ const {root}=buildCharacterExport(animateCharacter(rigCharacter(createCharacter({detail:'light',rig:'light',hair:{strands:2}}))));
+ const mesh=root.getObjectByName('Body'),bones=new Map(mesh.skeleton.bones.map(b=>[b.userData.scultaBoneId,b]));
+ const state={bones,rig:{bones:mesh.userData.scultaOriginalRig}},chain=['shoulder.L','elbow.L','hand.L'].map(k=>bones.get(k));
+ chain[1].quaternion.setFromAxisAngle(new T.Vector3(0,1,0),150*Math.PI/180);
+ const before=chain[1].quaternion.toArray(),result=suggestVolumeCorrection(mesh,state,chain,{neighborDegrees:10});
+ assert.ok(result&&result.samples.length===3);
+ console.log('corrective sweep',result.amount,result.spread,result.samples.map(s=>[s.offsetDegrees,s.current.compressedFaces,s.proposed.compressedFaces]));
+ for(const sample of result.samples)for(const key of ['collapsedFaces','compressedFaces','compressedEdges','stretchedEdges'])
+  assert.ok(sample.proposed[key]<=sample.current[key],key);
+ assert.ok(result.proposed.compressedFaces<result.current.compressedFaces);
+ assert.deepEqual(chain[1].quaternion.toArray(),before);assert.equal(mesh.userData.scultaVolume,undefined);
+});
+
+test('corrective replacement validates live limb identity and malformed values before changing geometry or morphs',async()=>{
+ const {createCharacter,rigCharacter,animateCharacter}=await import('../app/src/main/assets/js/character-workflow.mjs');
+ const {buildCharacterExport}=await import('../app/src/main/assets/js/character-workflow-export.mjs');
+ const {setVolume,suggestVolumeCorrection}=await import('../app/src/main/assets/js/limb.mjs');
+ const {root}=buildCharacterExport(animateCharacter(rigCharacter(createCharacter({detail:'light',rig:'light',hair:{strands:2}}))));
+ const mesh=root.getObjectByName('Body'),bones=new Map(mesh.skeleton.bones.map(b=>[b.userData.scultaBoneId,b]));
+ const state={bones,rig:{bones:mesh.userData.scultaOriginalRig}},left=['shoulder.L','elbow.L','hand.L'].map(k=>bones.get(k)),right=['shoulder.R','elbow.R','hand.R'].map(k=>bones.get(k));
+ setVolume(mesh,state,left,1);
+ const old=mesh.userData.scultaVolume,shape=mesh.geometry.morphAttributes.position[0];
+ for(const value of [NaN,Infinity,-1,1.01])assert.throws(()=>setVolume(mesh,state,right,value),/amount/i);
+ assert.throws(()=>setVolume(mesh,state,[left[0],right[1],right[2]],1),/limb|chain/i);
+ assert.throws(()=>suggestVolumeCorrection(mesh,state,right,{neighborDegrees:NaN}),/interval/i);
+ assert.throws(()=>suggestVolumeCorrection(mesh,{...state,bones:new Map()},right,{neighborDegrees:10}),/limb|chain|state/i);
+ assert.equal(mesh.userData.scultaVolume,old);assert.equal(mesh.geometry.morphAttributes.position[0],shape);
+ setVolume(mesh,state,right,.5);
+ assert.equal(mesh.userData.scultaVolume.id,'elbow.R');
+ assert.notEqual(mesh.geometry.morphAttributes.position[0],shape);
+ assert.equal(mesh.geometry.morphAttributes.position.length,1);
+ assert.equal(mesh.morphTargetInfluences.length,1);
+});

@@ -52,6 +52,39 @@ try{
  }
  await page.locator('#workspace').selectOption('all');if(!await panel.evaluate(e=>e.open))await panel.locator('summary').first().tap();if(!await motion.evaluate(e=>e.open))await motion.locator('summary').first().tap();
  await page.evaluate(()=>{const v=window.__gap14.view();v.selectObject(v.modelRoot.getObjectByName('Body').uuid);});
+ if(process.env.GAP14_CORRECTIVE_CHECK){
+ // Use an actual plain light human without clothing-hidden face differences.
+ await page.evaluate(async()=>{const {characterRecipe,buildAiCharacter}=await import('/js/ai-character.mjs');const host=window.__gap14;
+ const made=await buildAiCharacter(characterRecipe({type:'human',controls:'{"surface":"0","rig":"light","detail":"light","hair":"","top":"","bottom":"","shoes":""}'}));
+ await host.createCharacterScene(made.root,made.animation,made.clips);});
+ await page.locator('#workspace').selectOption('animate');
+ await page.locator('#rig-bone').selectOption('elbow.L');
+ await page.locator('#rig-rotate-x').fill('0');await page.locator('#rig-rotate-y').fill('150');await page.locator('#rig-rotate-z').fill('0');
+ await page.locator('#rig-apply-rotation').tap();
+ const inspect=()=>page.evaluate(async()=>{const {inspectSkinnedPose}=await import('/js/skinned-pose-diagnostic.mjs'),v=window.__gap14.view(),mesh=v.modelRoot.getObjectByName('Body');const r=inspectSkinnedPose(mesh);return {compressedFaces:r.compressedFaces,collapsedFaces:r.collapsedFaces,stretchedEdges:r.stretchedEdges,compressedEdges:r.compressedEdges,morphs:mesh.morphTargetInfluences?.length??0,rest:[...mesh.geometry.attributes.position.array]};});
+ const before=await inspect();
+ for(const id of ['#character','#limb-panel']){const detail=page.locator(id);if(!await detail.evaluate(e=>e.open))await detail.locator('summary').first().tap();}
+ await page.locator('#limb-end').selectOption('hand.L');
+ await page.locator('[data-joint=suggestVolume]').tap();
+ const report=await page.locator('#limb-info').textContent();console.log('NATIVE CORRECTIVE SUGGESTION',report,before.compressedFaces);
+ assert.match(report,/Suggested.*nearby/);
+ await page.locator('[data-joint=previewVolume]').tap();console.log('NATIVE CORRECTIVE PREVIEW',await page.locator('#limb-info').textContent());
+ await page.locator('[data-joint=volume]').tap();const after=await inspect();
+ assert.ok(after.compressedFaces<before.compressedFaces);
+ for(const key of ['collapsedFaces','stretchedEdges','compressedEdges'])assert.ok(after[key]<=before[key]);
+ assert.deepEqual(after.rest,before.rest);assert.equal(after.morphs,1);
+ await page.screenshot({path:out+'/corrective-pose.png'});
+ await page.locator('#export-format').selectOption('scultaproject');await page.locator('#export-button').evaluate(e=>e.click());
+ await page.waitForFunction(()=>window.lastExport?.name.endsWith('.scultaproject'));
+ const saved=await page.evaluate(()=>window.lastExport);await writeFile(out+'/corrective.scultaproject',Buffer.from(saved.data,'base64'));
+ await page.evaluate(async saved=>window.onNativeImport(saved.name,saved.mime,saved.data),saved);
+ const reopened=await inspect();assert.deepEqual(reopened.rest,before.rest);assert.equal(reopened.morphs,1);
+ await page.locator('#export-format').selectOption('glb');await page.locator('#export-button').evaluate(e=>e.click());
+ await page.waitForFunction(()=>window.lastExport?.name.endsWith('.glb'));
+ const glb=await page.evaluate(()=>window.lastExport);await writeFile(out+'/corrective.glb',Buffer.from(glb.data,'base64'));
+ console.log('NATIVE CORRECTIVE REOPEN', {before:before.compressedFaces,after:after.compressedFaces,reopened:reopened.compressedFaces});
+ assert.deepEqual(errors,[]);
+ }else{
  await motion.getByLabel('Reference BVH, GLB, FBX').setInputFiles(resolve('tests/fixtures/gap6-ik-stride.bvh'));
  await motion.getByLabel('Reference scale').fill('0.01');await motion.getByLabel('Root').selectOption('in-place');await motion.getByLabel('Lock feet during walk/reference').check();
  if(process.env.GAP14_LIMIT_CHECK){
@@ -94,5 +127,5 @@ try{
  }
  await motion.getByRole('button',{name:'Retarget reference motion'}).tap();await page.waitForFunction(()=>[...document.querySelectorAll('#gap14-root pre')].some(p=>p.textContent.includes('contacts, slide')),{},{timeout:120000});
  const reference=JSON.parse(await motion.locator('pre').textContent());assert.ok(reference.tracks>=10);assert.equal(reference.contactAudit.referenceFrame,'in-place');assert.ok(reference.contactAudit.feet.some(f=>f.contacts>0));console.log('REFERENCE',reference);
- assert.deepEqual(errors,[]);console.log('PASS reference workflow, no page errors.');
+ assert.deepEqual(errors,[]);console.log('PASS reference workflow, no page errors.');}
 }finally{await browser.close();server.close();}

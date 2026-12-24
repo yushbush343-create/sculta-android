@@ -194,6 +194,7 @@ export function createGap7PhysicsHost(getViewport = () => null, onChanged = null
     root: rootEl,
     get viewport() { return typeof getViewport === 'function' ? getViewport() : null; },
     getScene: () => snapshotScene(scene),
+    get running() { return running; },
     loadScene,
     setScene: (nextScene, opts = {}) => {
       stopLoop();

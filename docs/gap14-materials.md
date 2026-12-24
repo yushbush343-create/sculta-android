@@ -127,3 +127,36 @@ The actual editor exported its projected five-slot material as GLB. Independent 
 CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/gap14-photo-blend-touch.py
 blender -b -t 1 --python tests/gap14-materials-blender.py -- /tmp/g14/photo-qa/calibrated-pbr.glb
 ```
+
+## Fourth swarm: integrated existing-material bake and ETC verification (G14.22)
+
+Software integration is verified for bounded, opaque standard single-material UV0
+meshes. The live Texture panel bakes base color (including vertex color and
+linear tint), roughness G, metalness B, normal RGB (renormalized), AO R and
+intensity into editable PNG assets at 256/512 resolution; height is neutral
+and explicitly not inferred. Unsupported transformed or alternate UV maps,
+physical extension materials, transparent/emissive/displacement and multi-slot
+bakes are refused instead of silently flattening them. The original geometry,
+material and history are unchanged until explicit reviewed application.
+The asset library persists/reloads the bake; actual Chromium project reopen
+and apply passed. Independent Blender 4.3.2 opened the exported 12,620-byte
+GLB with four 256x256 images and correct sRGB/non-color links for base color,
+metal, roughness and normal.
+
+The optional ETC color fidelity panel reads back both compressed and original
+color using real isolated WebGL. Four nonuniform synthetic RGB quadrants
+decoded exactly (16,384 texels, MAE and RMSE zero, 10,936 compressed bytes vs
+65,536 raw RGBA). An unrelated valid ETC payload is rejected (MAE/RMSE 253);
+invalid buffers and oversized images refuse before rendering. Library reload
+and original texture identity were verified. This was SwiftShader's ETC
+extension, not physical Mali encoding or performance. Six PNG source maps
+remain authoritative. Physical native compression and broader bake materials
+remain limitations; neural texture inference (G14.19) remains open.
+
+Reproduce:
+```sh
+node --test tests/gap14-materials.test.mjs tests/gap14-material-library.test.mjs tests/gap14-material-bake.test.mjs tests/gap14-etc-preview.test.mjs
+CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/gap14-material-bake-touch.py
+CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/gap14-etc-library-touch.py
+CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/gap14-etc-preview-browser.py
+```

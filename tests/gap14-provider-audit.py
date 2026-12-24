@@ -1,0 +1,43 @@
+"""Offline provenance agreement and local provider installation diagnostics."""
+import pathlib,sys,tempfile,unittest
+sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/'ai-worker'))
+import provider_audit
+from unittest.mock import patch
+
+class TestProviderAudit(unittest.TestCase):
+    def test_manifest_matches_adapter_contract(self):
+        self.assertEqual(provider_audit.audit_manifest(),[])
+    def test_pinned_folder_refuses_wrong_hash_and_links(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=pathlib.Path(tmp); (root/'payload').write_bytes(b'bad')
+            findings=provider_audit.verify_snapshot(root,{'payload':(3,'0'*64)})
+            self.assertEqual(findings,{'payload':'sha256-mismatch'})
+            (root/'payload').unlink();(root/'payload').symlink_to(root/'missing')
+            self.assertEqual(provider_audit.verify_snapshot(root,{'payload':(3,'0'*64)}),{'payload':'unsafe-or-missing'})
+    def test_exact_folder_matches_digest(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as tmp:
+            root=pathlib.Path(tmp); (root/'payload').write_bytes(b'abc')
+            pins={'payload':(3,hashlib.sha256(b'abc').hexdigest())}
+            self.assertEqual(provider_audit.verify_snapshot(root,pins),{'payload':'verified'})
+    def test_git_blob_digest_distinguished_from_sha256(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as tmp:
+            root=pathlib.Path(tmp); (root/'payload').write_bytes(b'abc')
+            pins={'payload':(3,hashlib.sha1(b'blob 3\0abc').hexdigest())}
+            self.assertEqual(provider_audit.verify_snapshot(root,pins),{'payload':'verified'})
+            (root/'payload').write_bytes(b'xyz')
+            self.assertEqual(provider_audit.verify_snapshot(root,pins),{'payload':'git-blob-sha1-mismatch'})
+    def test_manifest_drift_detected(self):
+        import json
+        with tempfile.TemporaryDirectory() as folder:
+            path=pathlib.Path(folder)/'manifest.json'; data=json.loads(provider_audit.MANIFEST.read_text())
+            next(p for p in data['providers'] if p['id']=='shap-e')['modelWeights']['files'][0]['sha256']='0'*64
+            path.write_text(json.dumps(data))
+            self.assertIn('shap-e:pins',provider_audit.audit_manifest(path))
+    def test_default_report_never_checks_weights(self):
+        with patch.object(provider_audit,'verify_snapshot',side_effect=AssertionError('Unexpected file verification')):
+            report=provider_audit.local_report()
+            self.assertFalse(report['inferenceVerified'])
+            self.assertEqual(len(report['providers']),3)
+if __name__=='__main__':unittest.main()

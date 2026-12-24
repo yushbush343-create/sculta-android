@@ -73,6 +73,8 @@ class SandboxTests(unittest.TestCase):
             with self.assertRaises(SandboxError): sandbox.invoke('shap-e','probe',{})
             print('OS namespace unavailable; enforced fail-closed verified, containment not demonstrated:',reason)
         else:
-            self.assertEqual(sandbox.invoke('shap-e','security-test',{})['networkBlocked'],True)
+            reply=sandbox.invoke('shap-e','security-test',{'hostNamespaces':sandbox.namespace_signature()})
+            self.assertTrue(reply['networkBlocked'])
+            self.assertTrue(reply['namespacesIsolated'])
 
 if __name__=='__main__':unittest.main()

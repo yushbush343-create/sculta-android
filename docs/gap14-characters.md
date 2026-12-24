@@ -65,3 +65,30 @@ With an explicit positive maximum root shift, the adapter searches at most 32 ho
 - `node --test tests/gap14-character-motion.test.mjs tests/gap14-creature-fit.test.mjs`: 19 tests passed at Wave 4. In a final targeted actual 3 s BVH regression, travelling max planted drift was 0.01188182 rig units and clearance proxy violation 0.00199843. Artificial hip/knee locks degraded those to 0.65006533/0.11504017; explicit limits rejected the clip. Same authored travelling BVH with a 0.07-unit static body box at initial hip had 6 sampled intersections, cleared by a 0.25-unit horizontal root shift in one attempt; planted drift and floor clearance were unchanged within 1e-7, satisfying 0.02/0.01 bounds.
 - `node --test tests/gap6-mocap.test.mjs tests/gap6-retarget-continuity.test.mjs`: 39/39 passed after additive native contact-span metadata.
 - `CHROMIUM=/tmp/chromium GAP14_COLLISION_CHECK=1 GAP14_RELOCATE_CHECK=1 GAP14_EXISTING_PROJECT=<saved investigator.scultaproject> node tests/gap14-character-browser.mjs`: actual mobile Chromium preview detected 242 sampled collisions across 121 poses against a deliberately placed static shoulder box. Strict apply without relocation rejected and preserved prior keys. Opt-in 1-unit relocation found a clear 0.25-unit shift in six attempts, 242→0 and actual authored root offset [-0.1767767,0,-0.1767767]. Disabling collision checking then retargeted the real repository fixture with 17/17 bones and 517 keys, zero page errors. This verifies sampled static cleanup on supported rigs; time-local path planning, full-body/cloth collision resolution and learned motion inference remain open.
+
+## Fourth swarm: registered rig LOD and sampled corrective validation
+
+A native registered rig LOD copy preserves exact retained weights, bone IDs
+(remapped to independent copy), transform and motion tracks with native
+undo/redo. Actual browser fixture 288→144 triangles, 169→97 vertices, two
+bones, two keyframes, three sampled silhouette IoUs 1.0. Mixed-weight test
+reopened the Sculta project with both source and LOD. Independent Blender
+import found 288/144 triangle meshes, two vertex groups, 143/71 mixed-weight
+vertices, two independent two-bone armatures and two actions (10 fcurves
+each). Bounds and stale attributes are checked before copy. Complex
+morph/follower/material rigs and full arbitrary animation validation remain open.
+
+The native manual corrective suggestion samples current and nearby ±10°
+poses; candidate must not increase any strain category. Actual mobile-size
+editor elbow.L at Y=150° reduced compressed faces 16→15 with no other
+category worse; native rest positions unchanged and corrective reopened.
+Blender independently imported the 18-bone armature and new corrective shape
+key. Legacy saved-project multi-corrective audit now matches playback.
+Invalid amount, disconnected/stale chain refuse before modifying a prior
+corrective. No general anatomical/garment deformation guarantee.
+
+```sh
+node --test tests/gap14-geometry.test.mjs tests/limb.test.mjs tests/skinned-clip-audit.test.mjs
+CHROMIUM=/tmp/chromium node tests/gap14-registered-rig-lod-browser.mjs
+CHROMIUM=/tmp/chromium node tests/gap14-character-browser.mjs
+```

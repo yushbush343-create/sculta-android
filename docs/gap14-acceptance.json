@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "softwareVerified": 26,
+  "softwareVerified": 27,
   "total": 42,
   "physicalDeviceVerified": false,
   "robloxStudioVerified": false,
@@ -39,7 +39,7 @@
       "title": "Integrate at least one licensed text-to-3D pipeline (direct or text-to-image-to-3D), with reproducible seeds.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Actual licensed trained model boot, GPU worker, pinned and approved model weights, real mesh output/quality."
+      "remaining": "T4 CUDA verified in authorized Colab, but required namespace isolation and pinned dependencies unavailable; no learned inference, no weights downloaded."
     },
     {
       "phase": "G14.06",
@@ -67,14 +67,14 @@
       "title": "Multi-image ingestion, camera calibration, matching and registration.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Calibrated rectified pair/multiple camera matching and alignment tested; arbitrary SfM/intrinsic calibration open."
+      "remaining": "Known metric 3D landmarks robust rigid pose fitting and rectified stereo verified; arbitrary image-feature-based SfM and intrinsic calibration remain."
     },
     {
       "phase": "G14.10",
       "title": "Dense reconstruction, fusion, mesh extraction and scale calibration.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Dense calibrated stereo, explicit extrinsics group voxel welding and bounded same-sheet overlap reduction verified; general overlap resolution, arbitrary camera pose estimation, volumetric/occluded recovery and watertight surface extraction remain open."
+      "remaining": "Observed bounded metric TSDF zero crossings and multi-depth reconstruction verified; generalized camera pose, hidden-surface inference and general watertight extraction remain."
     },
     {
       "phase": "G14.11",
@@ -116,7 +116,7 @@
       "title": "Automated cleanup, hole repair and topology correction with before/after metrics.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Multiple planar simple concave/convex holes and winding corrections verified; nonplanar, textured/rigged and arbitrary intersection repair remain."
+      "remaining": "Multiple planar hole/winding and nonmanifold refusal verified; nonplanar, textured/rigged and arbitrary intersection repair remain."
     },
     {
       "phase": "G14.17",
@@ -130,7 +130,7 @@
       "title": "UV unwrapping, baking, LODs and deformation-ready topology validation.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Static LOD/UV and read-only actual skinned/morph pose diagnostics verified; rig-aware LOD and full all-clip deformation validation remain."
+      "remaining": "Native editable two-bone registered mixed-weight LOD copy, animation, project and Blender GLB verified; complex morph/follower rigs, broader topology and full multi-clip deformation remain."
     },
     {
       "phase": "G14.19",
@@ -156,9 +156,9 @@
     {
       "phase": "G14.22",
       "title": "Integrate existing material editor, texture compression, baking and asset library.",
-      "status": "open",
-      "evidence": "gap14.md",
-      "remaining": "Existing actual multi-slot PBR asset apply and optional ETC chain transport verified; physical ETC GPU use/compression and broader complex bake remain."
+      "status": "software-verified",
+      "evidence": "gap14-materials.md",
+      "remaining": null
     },
     {
       "phase": "G14.23",
@@ -172,7 +172,7 @@
       "title": "Skin weighting, joint constraints and deformation tests; manual override.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Actual joint-key limits and pose diagnostics, normalized weights; broad cross-class corrective deformation still partial."
+      "remaining": "Bounded nearby-pose corrective validation and manual corrective editor roundtrip verified; broad cross-class anatomy and garment deformation remain."
     },
     {
       "phase": "G14.25",
@@ -235,14 +235,14 @@
       "title": "Expose typed MCP operations for scene, mesh, sculpt, materials, rigging and animation.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Explicit native component modeling/layer/material commands verified; complete typed workflows remain."
+      "remaining": "Reviewed native pressure-aware strokes, skeletal pose and key edits added; full dynamic modeling, scalars and rig animation coverage remain."
     },
     {
       "phase": "G14.34",
       "title": "Extend MCP to physics, VFX/SFX, rendering, procedural nodes, assets, import/export and other integrated editor features.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Reviewed local asset transactions and more live API operations verified; full dynamic coverage, import/export, production backend and remote asset workflows remain."
+      "remaining": "Bounded reviewed rigid-body step and native undo/redo verified; complete physics/VFX/SFX, dynamic editor commands and remote asset workflows remain."
     },
     {
       "phase": "G14.35",
@@ -277,7 +277,7 @@
       "title": "End-to-end benchmarks, cross-gap regression and Roblox-compatible mesh/rig/animation export.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Full learned benchmark end-to-end and actual Roblox Studio import."
+      "remaining": "Four procedural + four rigged cases rerun and independently imported in Blender; full learned benchmark and actual Roblox Studio import remain."
     },
     {
       "phase": "G14.40",
@@ -291,7 +291,7 @@
       "title": "Security, license, model provenance, malformed-input and endpoint isolation audit.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Fail-closed namespace worker boundary implemented; host denied positive namespace creation, actual sandbox and neural deployment/license verification remain."
+      "remaining": "Pinned provider and artifact audit, symlink/hardlink refusal verified; positive namespace containment unavailable on cloud and Colab, live learned inference and production deployment remain."
     },
     {
       "phase": "G14.42",

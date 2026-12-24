@@ -362,7 +362,7 @@ export async function diagnoseRigPose(mesh){
 // Read-only LOD candidate assessment in detached geometry. A clone preserves
 // original skeleton matrices and remaps every retained source attribute;
 // neither candidate nor clone registers in live editor history.
-export async function auditRigLodCandidate(mesh,options={}){
+export async function auditRigLodCandidate(mesh,options={}, {forCopy=false}={}){
  const [{inspectSkinnedPose,poseSnapshot},T,{measurePoseGeometry}]=await Promise.all([
    import('./skinned-pose-diagnostic.mjs'),import('../vendor/three/build/three.module.js'),import('./character.mjs')]);
  const diagnosis=await diagnoseRigPose(mesh);
@@ -379,6 +379,7 @@ export async function auditRigLodCandidate(mesh,options={}){
  const clone=mesh.clone(true),cloneNodes=[];clone.traverse(n=>cloneNodes.push(n));
  clone.geometry=g.clone();
  const candidateGeometry=new T.BufferGeometry();
+ let retain=false;
  try{
  const bones=originalSkeleton.bones.map(b=>cloneNodes[originalNodes.indexOf(b)]);
  clone.skeleton=new T.Skeleton(bones,originalSkeleton.boneInverses.map(m=>m.clone()));
@@ -414,6 +415,7 @@ export async function auditRigLodCandidate(mesh,options={}){
    poses.push({name,maxRetainedPositionError,silhouetteIoU,candidate:metrics,source:{collapsedFaces:base.collapsedFaces,stretchedEdges:base.stretchedEdges,compressedEdges:base.compressedEdges}});
   }
   const acceptable=poses.every(p=>p.maxRetainedPositionError<=1e-6&&Math.min(...p.silhouetteIoU)>=.98&&p.candidate.collapsedFaces<=p.source.collapsedFaces&&p.candidate.stretchedEdges<=p.source.stretchedEdges&&p.candidate.compressedEdges<=p.source.compressedEdges);
-  return {before:lod.before,after:lod.after,actualRatio:lod.actualRatio,poses,acceptable,limitations:'Read-only candidate audit, three isolated sampled joint poses, not full animation validation or editable rig LOD insertion.'};
- }finally{clone.geometry.dispose();candidateGeometry.dispose();}
+  retain=forCopy&&acceptable;
+  return {before:lod.before,after:lod.after,actualRatio:lod.actualRatio,poses,acceptable,...(retain?{candidateGeometry,retainedVertices:ids}:{}),limitations:'Three isolated sampled joint poses, not full animation validation.'};
+ }finally{clone.geometry.dispose();if(!retain)candidateGeometry.dispose();}
 }

@@ -119,3 +119,31 @@ test('winding and cap copies reject attributes changed or added during grant',as
  await assert.rejects(()=>winding.run(h,{},()=>geometry.attributes.uv.setX(0,.7)),/attributes changed/i);
  assert.equal(geometry.index.count,36);
 });
+test('registered rig LOD copy uses native insertion only after grant and refuses stale source data',async()=>{
+ const T=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const n=8,p=[],ix=[],si=[],sw=[];
+ for(let y=0;y<=n;y++)for(let x=0;x<=n;x++){p.push(x/n,y/n,0);si.push(0,0,0,0);sw.push(1,0,0,0);}
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){const a=y*(n+1)+x,b=a+1,c=a+n+2,d=a+n+1;ix.push(a,b,c,a,c,d);}
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setIndex(ix);g.setAttribute('skinIndex',new T.Uint16BufferAttribute(si,4));g.setAttribute('skinWeight',new T.Float32BufferAttribute(sw,4));
+ const mesh=new T.SkinnedMesh(g,new T.MeshStandardMaterial()),bone=new T.Bone();mesh.add(bone);mesh.updateMatrixWorld(true);mesh.bind(new T.Skeleton([bone]));mesh.userData.scultaAnimationId='rig';
+ const root=new T.Group();root.add(mesh);const state={rig:{bones:[{}]},tracks:new Map(),bones:new Map()};
+ const v={modelRoot:root,selectedObject:mesh,componentMode:'object',riggedMeshes:new Map([[mesh,state]]),animationObjectId:()=> 'rig',placeRetopoCopy(){assert.fail('must not place denied or stale copy');},
+ captureRetopoRig(){return {payload:{source:{skinIndices:Uint16Array.from(si),skinWeights:Float32Array.from(sw)}},stillCurrent:()=>true,finish(){assert.fail('must not attach denied copy');}};},
+ insertLibraryMesh(){assert.fail('must not insert denied or stale mesh');}};
+ const h={view:()=>v,project:()=> 'test'};
+ const tool=reconstruction.tools.find(t=>t.name==='ai_rig_lod_copy');
+ assert.ok(tool);
+ await assert.rejects(()=>tool.run(h,{ratio:.5,maxError:.01},()=>{throw Error('Denied');}),/Denied/);
+ await assert.rejects(()=>tool.run(h,{ratio:.5,maxError:.01},()=>g.attributes.skinWeight.setX(0,.5)),/changed/i);
+ assert.equal(g.index.count,ix.length);
+});
+test('registered rig LOD validates limits before reading untrusted attribute payload',async()=>{
+ const T=await import('../app/src/main/assets/vendor/three/build/three.module.js'),g=new T.BufferGeometry();
+ const attr=new T.Float32BufferAttribute(new Float32Array(30003),3);
+ attr.getComponent=()=>assert.fail('oversized attribute must not be read');
+ g.setAttribute('position',attr);g.setIndex([0,1,2]);const mesh=new T.SkinnedMesh(g,new T.MeshStandardMaterial());
+ const root=new T.Group();root.add(mesh);
+ const v={modelRoot:root,selectedObject:mesh,componentMode:'object',riggedMeshes:new Map([[mesh,{}]]),captureRetopoRig(){},insertLibraryMesh(){}};
+ const tool=reconstruction.tools.find(t=>t.name==='ai_rig_lod_copy');
+ await assert.rejects(()=>tool.run({view:()=>v,project:()=> 'test'},{},()=>{}),/10,000|bounds/i);
+});

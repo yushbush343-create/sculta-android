@@ -174,3 +174,25 @@ test('rig LOD candidate evaluates retained positions across actual and isolated 
  for(const pose of result.poses){assert.equal(pose.maxRetainedPositionError,0);assert.equal(pose.candidate.collapsedFaces,0);assert.ok(Math.min(...pose.silhouetteIoU)>=.98);}
  assert.equal(bone.rotation.z,.2);assert.equal(g.index.count,ix.length);
 });
+
+test('rig LOD copy candidate exposes exact source vertex mapping for registered rig insertion',async()=>{
+ const T=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const n=8,p=[],ix=[],si=[],sw=[];
+ for(let y=0;y<=n;y++)for(let x=0;x<=n;x++){p.push(x/n,y/n,0);si.push(0,0,0,0);sw.push(1,0,0,0);}
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){const a=y*(n+1)+x,b=a+1,c=a+n+2,d=a+n+1;ix.push(a,b,c,a,c,d);}
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setIndex(ix);g.setAttribute('skinIndex',new T.Uint16BufferAttribute(si,4));g.setAttribute('skinWeight',new T.Float32BufferAttribute(sw,4));
+ const mesh=new T.SkinnedMesh(g),bone=new T.Bone();mesh.add(bone);mesh.updateMatrixWorld(true);mesh.bind(new T.Skeleton([bone]));
+ const result=await geo.auditRigLodCandidate(mesh,{ratio:.5,maxError:.01},{forCopy:true});
+ assert.equal(result.acceptable,true);assert.ok(result.retainedVertices.length<p.length/3);
+ assert.equal(result.candidateGeometry.attributes.skinIndex.count,result.retainedVertices.length);
+ assert.equal(result.candidateGeometry.index.count, result.after.triangles*3);
+ result.candidateGeometry.dispose();
+});
+test('nonmanifold edge blocks both cap and winding correction for the intended reason',async()=>{
+ const source={positions:[0,0,0,1,0,0,0,1,0,0,0,1,0,-1,0],indices:[0,1,2,1,0,3,0,1,4]};
+ const before=geo.diagnoseMesh(source);
+ assert.equal(before.nonManifoldEdges,1);assert.equal(before.degenerateTriangles,0);assert.equal(before.duplicateTriangles,0);assert.equal(before.intersectionPairs,0);
+ assert.throws(()=>geo.repairWinding(source),/nonmanifold/i);
+ await assert.rejects(()=>geo.fillPlanarHoles(source),/repair other topology errors/i);
+ assert.equal(source.indices.length,9);
+});

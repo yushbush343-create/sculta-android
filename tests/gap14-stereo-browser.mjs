@@ -107,5 +107,43 @@ try{
  await page.screenshot({path:join(out,'stereo-group-fusion.png'),timeout:90000});
  assert.deepEqual(errors,[]);
  console.log('GROUP FUSION PASS',JSON.stringify({fusion,metrics:groupJob.manifest.metrics}));
+ const volumeJob=await page.evaluate(async refs=>{
+   const host=window.__gap14,files={};
+   for(const [key,bytes] of Object.entries(refs))files[key]=await host.jobs.upload(Uint8Array.from(bytes),{consent:true});
+   const {tools}=await import('/js/ai-reconstruct.mjs');
+   const stereo={fx:120,fy:120,cx:48,cy:32,baseline:.1,minDisparity:2,maxDisparity:18};
+   const rotation=[1,0,0,0,1,0,0,0,1];
+   const groups=[{stereo:{...stereo,left:'g0',right:'g1'},cameraToWorld:{rotation,translation:[0,0,0]}},{stereo:{...stereo,left:'g2',right:'g3'},cameraToWorld:{rotation,translation:[.1,0,0]}}];
+   const r=await tools.find(t=>t.name==='ai_stereo_submit').run(host,{groups:JSON.stringify(groups),volume:JSON.stringify({min:[-.65,-.4,-2.2],max:[.65,.4,-1.8],resolution:32,truncation:.08}),files:JSON.stringify(files),idempotencyKey:'volume-fusion-browser',consent:true},()=>{});
+   return host.jobs.wait(r.id);
+ },groupFiles);
+ assert.equal(volumeJob.state,'succeeded');assert.equal(volumeJob.manifest.metrics.nonManifoldEdges,0);assert.ok(volumeJob.manifest.metrics.boundaryEdges>0);
+ await c.getByLabel('Previous job').fill(volumeJob.id);
+ await c.getByRole('button',{name:'Load existing result'}).tap({force:true,timeout:60000});
+ await page.waitForFunction(()=>[...document.querySelectorAll('#gap14-root [role=status]')].some(e=>e.textContent.includes('Observed TSDF:')),{},{timeout:120000});
+ await c.getByRole('button',{name:'Insert editable mesh'}).tap({force:true,timeout:60000});
+ await page.waitForFunction(()=>window.__gap14.view().selectedObject?.name==='Calibrated observed TSDF surface',{},{timeout:30000});
+ const volumeFusion=await page.evaluate(()=>{const m=window.__gap14.view().selectedObject;return {vertices:m.geometry.attributes.position.count,triangles:m.geometry.index.count/3};});
+ assert.equal(volumeFusion.vertices,volumeJob.manifest.metrics.vertices);assert.equal(volumeFusion.triangles,volumeJob.manifest.metrics.triangles);
+ await page.screenshot({path:join(out,'stereo-tsdf.png'),timeout:90000});
+ assert.deepEqual(errors,[]);
+ console.log('TSDF FUSION PASS',JSON.stringify({fusion:volumeFusion,metrics:volumeJob.manifest.metrics}));
+ // Same volume request through human-facing controls, including explicit world bounds.
+ await inputs.nth(0).setInputFiles(join(tmp,'g0.png'));await inputs.nth(1).setInputFiles(join(tmp,'g1.png'));
+ await inputs.nth(2).setInputFiles(join(tmp,'g2.png'));await inputs.nth(3).setInputFiles(join(tmp,'g3.png'));
+ await c.getByLabel('Fuse two calibrated stereo groups as observed TSDF').check();
+ await c.getByLabel('Volume minimum X').fill('-.65');await c.getByLabel('Volume maximum X').fill('.65');
+ await c.getByLabel('Volume minimum Y').fill('-.4');await c.getByLabel('Volume maximum Y').fill('.4');
+ await c.getByLabel('Volume minimum Z').fill('-2.2');await c.getByLabel('Volume maximum Z').fill('-1.8');
+ await c.getByLabel('Volume grid resolution').fill('32');await c.getByLabel('Volume truncation').fill('.08');
+ await c.getByLabel('Group 2 matching 3D landmarks JSON (optional)').fill(JSON.stringify({cameraPoints:[[0,0,-2],[.3,0,-2],[0,.3,-2],[0,0,-1.7],[.2,.2,-2]],worldPoints:[[.1,0,-2],[.4,0,-2],[.1,.3,-2],[.1,0,-1.7],[.8,.2,-2]],threshold:.005}));
+ await c.getByLabel('Allow these specific files').check();
+ await c.getByRole('button',{name:'Reconstruct',exact:true}).tap({force:true,timeout:60000});
+ await page.waitForFunction(()=>[...document.querySelectorAll('#gap14-root [role=status]')].some(e=>e.textContent.includes('Observed TSDF:')),{},{timeout:120000});
+ const formReport=await c.locator('[role=status]').textContent();
+ assert.match(formReport,/38% observed grid/);assert.match(formReport,/248 boundary edges/);assert.match(formReport,/4\/5 inliers, RMS 0.00000/);
+ await page.screenshot({path:join(out,'stereo-tsdf-panel.png'),timeout:90000});
+ assert.deepEqual(errors,[]);console.log('TSDF FORM PASS',formReport);
+
 
 }finally{await browser.close();server.close();child.kill();await rm(tmp,{recursive:true,force:true});}
