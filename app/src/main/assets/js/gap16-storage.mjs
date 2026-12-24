@@ -1,6 +1,6 @@
 import {unpackProject,FILE_LIMIT} from './project-core.mjs';
 const MAX_BUNDLE=256*1024*1024,DEFAULT_BUNDLE=64*1024*1024;
-const HEADER=40,MAGIC=0x31423653,MAX_MANIFEST=2*1024*1024,MAX_ASSETS=512;
+const HEADER=40,MAGIC=0x31423653,MAX_MANIFEST=2*1024*1024,MAX_ASSETS=512,MAX_PINS=12;
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
 const byteView=value=>{
   if(value instanceof ArrayBuffer)return new Uint8Array(value);
@@ -19,12 +19,23 @@ function checkedProject(value){
   try{unpackProject(bytes);}catch(error){throw Error('Invalid project payload: '+error.message);}
   return bytes;
 }
-export async function createProjectBundle(projectBytes,{assets=[],projectId,previousVersion=null,limitBytes=DEFAULT_BUNDLE}={}){
+async function validatePinProject(pin,targetId){
+  if(!pin||typeof pin.bundle!=='boolean'||!validHash(pin.sha256))throw Error('Invalid external project pin.');
+  const pid=validId(pin.projectId);
+  if(pid===targetId)throw Error('External project self-reference.');
+  const bytes=byteView(pin.bytes);
+  if(!bytes.length||bytes.length>FILE_LIMIT)throw Error('External project pin exceeds size budget.');
+  if(await sha256(bytes)!==pin.sha256)throw Error('External project pin checksum mismatch.');
+  const projectBytes=pin.bundle?(await readProjectBundle(bytes,{limitBytes:FILE_LIMIT,allowPins:false})).projectBytes:bytes;
+  if(unpackProject(checkedProject(projectBytes)).project.id!==pid)throw Error('External project pin identity mismatch.');
+  return {projectId:pid,sha256:pin.sha256,bundle:pin.bundle,bytes};
+}
+export async function createProjectBundle(projectBytes,{assets=[],pins=[],projectId,previousVersion=null,limitBytes=DEFAULT_BUNDLE}={}){
   const project=checkedProject(projectBytes).slice(),limit=budget(limitBytes);
   const actualId=unpackProject(project).project.id,pid=validId(projectId??actualId);
   if(pid!==actualId)throw Error('Project ID identity mismatch.');
   if(previousVersion!==null)validId(previousVersion);
-  if(!Array.isArray(assets)||assets.length>MAX_ASSETS)throw Error('Resource count exceeds limit.');
+  if(!Array.isArray(assets)||assets.length>MAX_ASSETS||!Array.isArray(pins)||pins.length>MAX_PINS)throw Error('Resource count exceeds limit.');
   let bytesTotal=project.length;
   if(bytesTotal+HEADER>limit)throw Error('Project bundle exceeds storage budget.');
   const unique=new Map();
@@ -35,6 +46,11 @@ export async function createProjectBundle(projectBytes,{assets=[],projectId,prev
     const bytes=byteView(entry.bytes);inputSize+=bytes.length;
     if(inputSize+HEADER>limit)throw Error('Resource input exceeds storage budget.');
     return {bytes:bytes.slice(),label:label(entry.label??'Asset'),sha256:entry.sha256};
+  });
+  const capturedPins=pins.map(entry=>{
+    const bytes=byteView(entry.bytes);inputSize+=bytes.length;
+    if(inputSize+HEADER>limit)throw Error('Resource input exceeds storage budget.');
+    return {...entry,bytes:bytes.slice()};
   });
   for(const entry of captured){
     const bytes=entry.bytes,name=entry.label;
@@ -49,17 +65,27 @@ export async function createProjectBundle(projectBytes,{assets=[],projectId,prev
       unique.set(hash,{sha256:hash,length:bytes.length,labels:[name],bytes});
     }
   }
-  const manifest={version:1,projectId:pid,previousVersion,project:{sha256:await sha256(project),length:project.length},
-    assets:[...unique.values()].map(({bytes,...row})=>row)};
+  const uniquePins=new Map();
+  for(const raw of capturedPins){
+    const pin=await validatePinProject(raw,pid);
+    const old=uniquePins.get(pin.sha256);
+    if(old){if(old.projectId!==pin.projectId||old.bundle!==pin.bundle)throw Error('Conflicting external pin identity.');continue;}
+    if(unique.has(pin.sha256))throw Error('Payload cannot be both mesh resource and external project pin.');
+    bytesTotal+=pin.bytes.length;if(bytesTotal+HEADER>limit)throw Error('Project bundle exceeds storage budget.');
+    uniquePins.set(pin.sha256,pin);
+  }
+  const manifest={version:uniquePins.size?2:1,projectId:pid,previousVersion,project:{sha256:await sha256(project),length:project.length},
+    assets:[...unique.values()].map(({bytes,...row})=>row),...(uniquePins.size?{pins:[...uniquePins.values()].map(({bytes,...row})=>({...row,length:bytes.length}))}:{})};
   const meta=encoder.encode(JSON.stringify(manifest));
   if(meta.length>MAX_MANIFEST||HEADER+meta.length+bytesTotal>limit)throw Error('Manifest or bundle exceeds storage limit.');
   const output=new Uint8Array(HEADER+meta.length+bytesTotal),view=new DataView(output.buffer);
   view.setUint32(0,MAGIC,true);view.setUint32(4,meta.length,true);output.set(await digest(meta),8);
   let offset=HEADER;output.set(meta,offset);offset+=meta.length;output.set(project,offset);offset+=project.length;
   for(const entry of unique.values()){output.set(entry.bytes,offset);offset+=entry.length;}
+  for(const pin of uniquePins.values()){output.set(pin.bytes,offset);offset+=pin.bytes.length;}
   return output;
 }
-export async function readProjectBundle(input,{limitBytes=DEFAULT_BUNDLE}={}){
+export async function readProjectBundle(input,{limitBytes=DEFAULT_BUNDLE,allowPins=true}={}){
   const source=byteView(input),limit=budget(limitBytes);
   if(source.length<HEADER||source.length>limit)throw Error('Invalid bundle length or storage limit.');
   const data=source.slice();
@@ -71,7 +97,9 @@ export async function readProjectBundle(input,{limitBytes=DEFAULT_BUNDLE}={}){
   if(actual.some((byte,i)=>byte!==expected[i]))throw Error('Manifest checksum mismatch.');
   let manifest;
   try{manifest=JSON.parse(decoder.decode(meta));}catch{throw Error('Malformed bundle manifest.');}
-  if(manifest?.version!==1||!Array.isArray(manifest.assets)||manifest.assets.length>MAX_ASSETS)throw Error('Unsupported or oversized bundle manifest.');
+  if(![1,2].includes(manifest?.version)||!Array.isArray(manifest.assets)||manifest.assets.length>MAX_ASSETS)throw Error('Unsupported or oversized bundle manifest.');
+  if(manifest.version===2&&(!allowPins||!Array.isArray(manifest.pins)||!manifest.pins.length||manifest.pins.length>MAX_PINS))throw Error('Recursive or invalid external project pin manifest.');
+  if(manifest.version===1&&Object.hasOwn(manifest,'pins'))throw Error('Unexpected external project pin manifest.');
   const projectId=validId(manifest.projectId),previousVersion=manifest.previousVersion===null?null:validId(manifest.previousVersion);
   let offset=HEADER+n;
   const hashes=new Set();
@@ -91,13 +119,19 @@ export async function readProjectBundle(input,{limitBytes=DEFAULT_BUNDLE}={}){
     if(await sha256(bytes)!==row.sha256)throw Error('Resource checksum mismatch.');
     assets.push({sha256:row.sha256,labels,bytes});
   }
+  const pins=[];
+  for(const row of manifest.pins??[]){
+    if(hashes.has(row.sha256))throw Error('Duplicate external project pin hash.');
+    hashes.add(row.sha256);pins.push(await validatePinProject({...row,bytes:extract(row,FILE_LIMIT)},projectId));
+  }
   if(offset!==data.length)throw Error('Unexpected trailing bundle data length.');
-  return {projectId,previousVersion,projectBytes,projectHash:manifest.project.sha256,assets};
+  return {projectId,previousVersion,projectBytes,projectHash:manifest.project.sha256,assets,pins};
 }
 export function diffBundle(a,b){
   if(a.projectId!==b.projectId)throw Error('Cannot diff versions of different projects.');
   const old=new Set(a.assets.map(x=>x.sha256)),next=new Set(b.assets.map(x=>x.sha256));
-  return {projectChanged:a.projectHash!==b.projectHash,addedAssets:[...next].filter(x=>!old.has(x)),removedAssets:[...old].filter(x=>!next.has(x))};
+  const oldPins=new Set((a.pins??[]).map(x=>x.sha256)),newPins=new Set((b.pins??[]).map(x=>x.sha256));
+  return {projectChanged:a.projectHash!==b.projectHash,addedAssets:[...next].filter(x=>!old.has(x)),removedAssets:[...old].filter(x=>!next.has(x)),...(oldPins.size||newPins.size?{addedPins:[...newPins].filter(x=>!oldPins.has(x)),removedPins:[...oldPins].filter(x=>!newPins.has(x))}:{})};
 }
 function validateVersion(entry){
   if(!entry||!validHash(entry.sha256)||!Number.isSafeInteger(entry.size)||entry.size<1||!Number.isSafeInteger(entry.time)||entry.time<0)throw Error('Invalid stored version.');
@@ -135,9 +169,9 @@ export async function openVersionStore({indexedDB=globalThis.indexedDB,name='scu
     const {done,store}=begin('readonly'),rows=await request(store.get('index'))??[];await done;
     return structuredClone(projectId?rows.filter(x=>x.projectId===projectId):rows);
   }
-  async function save(projectBytes,{projectId,assets,previousVersion=null,description='Revision',expectedHead,stillCurrent=()=>true}={}){
+  async function save(projectBytes,{projectId,assets,pins,previousVersion=null,description='Revision',expectedHead,stillCurrent=()=>true}={}){
     const raw=checkedProject(projectBytes),pid=projectId??unpackProject(raw).project.id;
-    const packageBytes=await createProjectBundle(raw,{assets,projectId:pid,previousVersion,limitBytes});
+    const packageBytes=await createProjectBundle(raw,{assets,pins,projectId:pid,previousVersion,limitBytes});
     const entry={id:crypto.randomUUID(),projectId:validId(pid),sha256:await sha256(packageBytes),size:packageBytes.length,time:Date.now(),description:label(description),previousVersion};
     if(!stillCurrent())throw Error('Project changed before version save.');
     const {tx,done,store}=begin('readwrite');

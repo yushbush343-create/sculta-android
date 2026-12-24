@@ -5,14 +5,15 @@ import {createMaterialSettings,updateMaterialSettings} from './material-core.mjs
 import {validateGraph,graph,node,freeId} from './surface-graph.mjs';
 import {validateTerrainNode} from './gap19-terrain.mjs';
 import {validateMeshGroup,previewMeshGroup} from './gap19-mesh-node.mjs';
+import {validateEffectsGroup,validateEffectsContext,evaluateEffectsGroup} from './gap19-effects.mjs';
 import {validateAddonMotion,validateAddonAnimationContext,planAddonMotion} from './gap19-animation.mjs';
 
 const PACKAGE_LIMIT=256*1024, STORE_LIMIT=2*1024*1024, MAX_INSTALLED=24, MAX_STEPS=64;
 const BOUND=10_000, SCALE_MIN=.0001;
 const ID=/^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/, VERSION=/^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
-const PERMISSIONS=Object.freeze(['scene.transform','scene.metadata','animation.edit','asset.save','material.edit','mesh.edit','nodes.material','nodes.geometry','file.export','file.import']);
+const PERMISSIONS=Object.freeze(['scene.transform','scene.metadata','animation.edit','asset.save','material.edit','mesh.edit','nodes.material','nodes.geometry','nodes.vfx','nodes.sfx','file.export','file.import']);
 const EXPORT_FORMATS=Object.freeze(['glb','binaryfbx','obj','scultaproject','png']);
-const OP_PERMISSION=Object.freeze({move:'scene.transform',rename:'scene.metadata',visibility:'scene.metadata','animation-track':'animation.edit','asset-save':'asset.save','mesh-group-insert':'nodes.geometry',rotate:'scene.transform',scale:'scene.transform',material:'material.edit','mesh-cleanup':'mesh.edit','mesh-normals':'mesh.edit',export:'file.export',import:'file.import'});
+const OP_PERMISSION=Object.freeze({move:'scene.transform',rename:'scene.metadata',visibility:'scene.metadata','animation-track':'animation.edit','asset-save':'asset.save','mesh-group-insert':'nodes.geometry','vfx-group-apply':'nodes.vfx','sfx-group-apply':'nodes.sfx',rotate:'scene.transform',scale:'scene.transform',material:'material.edit','mesh-cleanup':'mesh.edit','mesh-normals':'mesh.edit',export:'file.export',import:'file.import'});
 const has=(o,k)=>Object.hasOwn(o,k);
 const clean=(v,maxBytes=PACKAGE_LIMIT)=>validateJsonData(v,{maxBytes,maxDepth:24,maxNodes:16000});
 const clone=v=>structuredClone(v);
@@ -35,6 +36,7 @@ function step(s){
     case 'export':record(s,['op','format']);if(!EXPORT_FORMATS.includes(s.format))fail('Unsupported addon export format.');break;
     case 'rename':record(s,['op','name']);label(s.name,120);break;
     case 'asset-save':record(s,['op','kind']);if(!['mesh','material'].includes(s.kind))fail('Unsupported asset kind.');break;
+    case 'vfx-group-apply':case 'sfx-group-apply':
     case 'mesh-group-insert':record(s,['op','node']);addonId(s.node);break;
     case 'animation-track':record(s,['op','keys']);validateAddonMotion(s.keys);break;
     case 'visibility':record(s,['op','visible']);if(typeof s.visible!=='boolean')fail('Visibility must be a boolean.');break;
@@ -55,15 +57,17 @@ function checkManifest(input){
     record(op,['id','label','steps']);addonId(op.id);label(op.label);if(ids.has(op.id))fail('Duplicate contribution.');ids.add(op.id);
     if(!Array.isArray(op.steps)||!op.steps.length||op.steps.length>MAX_STEPS||(totalSteps+=op.steps.length)>256)fail('Addon operator step quota exceeded.');
     for(const s of op.steps){step(s);if(!has(m.permissions,OP_PERMISSION[s.op]))fail('Operation requires declared permission '+OP_PERMISSION[s.op]);}
-    if(op.steps.some(s=>s.op==='export'||s.op==='import'||s.op.startsWith('mesh-')||s.op==='rename'||s.op==='visibility'||s.op==='animation-track'||s.op==='asset-save')&&op.steps.length!==1)fail('File, metadata, animation, asset or geometry actions must be single-step; cannot be mixed with other edits or repeated.');
+    if(op.steps.some(s=>s.op==='export'||s.op==='import'||s.op.startsWith('mesh-')||s.op==='rename'||s.op==='visibility'||s.op==='animation-track'||s.op==='asset-save'||s.op==='vfx-group-apply'||s.op==='sfx-group-apply')&&op.steps.length!==1)fail('File, metadata, animation, asset or geometry actions must be single-step; cannot be mixed with other edits or repeated.');
   }
   for(const n of m.nodes){
     record(n,['id','label','graph']);addonId(n.id);label(n.label);if(ids.has(n.id))fail('Duplicate contribution.');ids.add(n.id);
-    if(n.graph?.type==='mesh-group'){if(!has(m.permissions,'nodes.geometry'))fail('Geometry node requires declared permission.');validateMeshGroup(n.graph);}
+    if(n.graph?.type==='vfx-group'||n.graph?.type==='sfx-group'){if(!has(m.permissions,'nodes.'+n.graph.type.slice(0,3)))fail('Effect node requires declared permission.');validateEffectsGroup(n.graph);}
+    else if(n.graph?.type==='mesh-group'){if(!has(m.permissions,'nodes.geometry'))fail('Geometry node requires declared permission.');validateMeshGroup(n.graph);}
     else if(n.graph?.type==='terrain-group'){if(!has(m.permissions,'nodes.geometry'))fail('Geometry node requires declared permission.');validateTerrainNode(n.graph);}
     else {if(!has(m.permissions,'nodes.material'))fail('Material node requires declared permission.');if(n.graph?.type!=='group')fail('Only typed material, mesh or terrain node groups are supported.');validateGraph(graph([n.graph,node('surface',freeId([n.graph]))]));}
   }
   for(const op of m.operators)for(const s of op.steps)if(s.op==='mesh-group-insert'&&!m.nodes.some(n=>n.id===s.node&&n.graph.type==='mesh-group'))fail('Unknown typed mesh node contribution.');
+  for(const op of m.operators)for(const s of op.steps)if(['vfx-group-apply','sfx-group-apply'].includes(s.op)&&!m.nodes.some(n=>n.id===s.node&&n.graph.type===s.op.slice(0,9)))fail('Unknown typed effect node contribution.');
   return m;
 }
 async function hash(m){
@@ -108,7 +112,8 @@ function checkAssetContext(input){
  if(!Number.isSafeInteger(s.revision)||s.revision<0)fail('Invalid asset project revision.');return s;
 }
 function makePlan(m,op,scene,host){
-  const single=op.steps[0];if(single.op==='asset-save'){const before=checkAssetContext(scene);return {action:clone(single),before,after:null,changes:[],asset:{kind:single.kind,details:clone(before.details)}};}
+  const single=op.steps[0];if(['vfx-group-apply','sfx-group-apply'].includes(single.op)){const before=validateEffectsContext(scene),kind=single.op.slice(0,3),g=m.nodes.find(n=>n.id===single.node).graph;return {action:clone(single),before,after:null,changes:['effects'],effect:{kind,changes:evaluateEffectsGroup(g,before.controls)}};}
+  if(single.op==='asset-save'){const before=checkAssetContext(scene);return {action:clone(single),before,after:null,changes:[],asset:{kind:single.kind,details:clone(before.details)}};}
   if(single.op==='mesh-group-insert'){const g=clone(m.nodes.find(n=>n.id===single.node).graph);return {action:clone(single),before:checkInsertionContext(scene),after:null,changes:['geometry'],meshGroup:{graph:g,report:previewMeshGroup(g)}};}
   if(single.op==='animation-track'){const before=validateAddonAnimationContext(scene);return {before,after:null,action:clone(single),animation:planAddonMotion(before,single.keys),changes:['animation']};}
   if(single.op==='rename'||single.op==='visibility'){const before=checkScene(scene);if(typeof before.name!=='string'||typeof before.visible!=='boolean')fail('Missing selected metadata.');return {action:clone(single),before,after:null,changes:[single.op==='rename'?'name':'visible'],sceneEdit:single.op==='rename'?{name:single.name}:{visible:single.visible}};}
@@ -146,7 +151,7 @@ export function createAddonRegistry({save=()=>{}}={}){
   }
   function mutate(id,callback){const old=entry(id),next=new Map(entries);next.set(id,callback(old));replace(next);}
   function allowed(e,permission){if(!e.enabled)fail('Addon is disabled.');if(!e.grants.includes(permission))fail('Addon permission denied: '+permission);}
-  function summary(e){const p=e.current,m=p.manifest;return {id:m.id,name:m.name,version:m.version,sha256:p.sha256,enabled:e.enabled,grants:[...e.grants],permissions:clone(m.permissions),dependencies:clone(m.dependencies),operators:m.operators.map(({id,label,steps})=>({id,label,permissions:[...new Set(steps.map(s=>OP_PERMISSION[s.op]))],...(steps[0].op==='mesh-group-insert'?{meshNodeId:steps[0].node}:{})})),nodes:m.nodes.map(({id,label,graph})=>({id,label,domain:graph.type==='terrain-group'?'geometry':graph.type==='mesh-group'?'mesh':'material'})),canRollback:!!e.previous};}
+  function summary(e){const p=e.current,m=p.manifest;return {id:m.id,name:m.name,version:m.version,sha256:p.sha256,enabled:e.enabled,grants:[...e.grants],permissions:clone(m.permissions),dependencies:clone(m.dependencies),operators:m.operators.map(({id,label,steps})=>({id,label,permissions:[...new Set(steps.map(s=>OP_PERMISSION[s.op]))],...(['mesh-group-insert','vfx-group-apply','sfx-group-apply'].includes(steps[0].op)?{meshNodeId:steps[0].node}:{})})),nodes:m.nodes.map(({id,label,graph})=>({id,label,domain:graph.type==='terrain-group'?'geometry':graph.type==='mesh-group'?'mesh':graph.type==='vfx-group'?'vfx':graph.type==='sfx-group'?'sfx':'material'})),canRollback:!!e.previous};}
   return Object.freeze({
     async prepare(input){const p=await verifyPackage(input);const token=clone(p);prepared.set(token,p);return token;},
     install(token,choice){const p=prepared.get(token);if(!p||!same(clean(token),p))fail('Review a valid prepared package first.');const grants=checkGrant(p,choice),id=p.manifest.id,prior=entries.get(id);
@@ -184,6 +189,7 @@ export function createAddonRegistry({save=()=>{}}={}){
         if(result&&typeof result.then==='function')return Promise.resolve(result).finally(finish);
         finish();return result;
       }
+      if(plan.effect){if(typeof host?.effectsSnapshot!=='function'||!same(validateEffectsContext(host.effectsSnapshot()),plan.before)||typeof host?.effectsApply!=='function')fail('Effect context changed since preview.');recheck();return host.effectsApply(plan.effect.kind,clone(plan.effect.changes),clone(plan.before));}
       if(plan.meshGroup){if(typeof host?.insertionSnapshot!=='function'||!same(checkInsertionContext(host.insertionSnapshot()),plan.before)||typeof host?.insertionApply!=='function')fail('Scene or selection changed since mesh preview.');recheck();return host.insertionApply(clone(plan.meshGroup.graph),clone(plan.before));}
       if(plan.animation){if(typeof host?.animationSnapshot!=='function'||!same(validateAddonAnimationContext(host.animationSnapshot()),plan.before)||typeof host?.animationApply!=='function')fail('Animation context changed since preview.');recheck();return host.animationApply(clone(plan.animation),clone(plan.before));}
       if(plan.sceneEdit){if(typeof host?.snapshot!=='function'||!same(checkScene(host.snapshot()),plan.before)||typeof host?.sceneEdit!=='function')fail('Scene metadata changed since preview.');recheck();return host.sceneEdit(clone(plan.action));}
@@ -201,5 +207,5 @@ export function createAddonRegistry({save=()=>{}}={}){
 }
 export function createMacroRecorder(){
   let steps=null;
-  return Object.freeze({start(){steps=[];},get active(){return steps!==null;},get length(){return steps?.length??0;},record(input){if(!steps)fail('Start recording first.');if(steps.length>=MAX_STEPS)fail('64-step macro quota reached.');const s=step(clean(input));if(s.op==='import'||s.op==='export'||s.op.startsWith('mesh-')||s.op==='rename'||s.op==='visibility'||s.op==='animation-track'||s.op==='asset-save')fail('File, metadata, animation, asset and geometry operations cannot be recorded in grouped edit macros.');steps.push(s);},cancel(){steps=null;},stop(id,name){if(!steps?.length)fail('Record at least one edit.');const m={schema:1,sdk:1,id,version:'1.0.0',name,permissions:Object.fromEntries(steps.map(s=>[OP_PERMISSION[s.op],'Apply an explicitly recorded edit'])),dependencies:{},operators:[{id:'play',label:name,steps}],nodes:[]};const out=checkManifest(m);steps=null;return out;}});
+  return Object.freeze({start(){steps=[];},get active(){return steps!==null;},get length(){return steps?.length??0;},record(input){if(!steps)fail('Start recording first.');if(steps.length>=MAX_STEPS)fail('64-step macro quota reached.');const s=step(clean(input));if(s.op==='import'||s.op==='export'||s.op.startsWith('mesh-')||s.op==='rename'||s.op==='visibility'||s.op==='animation-track'||s.op==='asset-save'||s.op==='vfx-group-apply'||s.op==='sfx-group-apply')fail('File, metadata, animation, asset and geometry operations cannot be recorded in grouped edit macros.');steps.push(s);},cancel(){steps=null;},stop(id,name){if(!steps?.length)fail('Record at least one edit.');const m={schema:1,sdk:1,id,version:'1.0.0',name,permissions:Object.fromEntries(steps.map(s=>[OP_PERMISSION[s.op],'Apply an explicitly recorded edit'])),dependencies:{},operators:[{id:'play',label:name,steps}],nodes:[]};const out=checkManifest(m);steps=null;return out;}});
 }

@@ -3,7 +3,7 @@
 - [x] ~~15-02 Blender .blend interoperability through supported Blender conversion bridge; preserve source and metadata, document native versus external conversion.~~ (software verified; documented supported scope)
 - [x] ~~15-03 USD composition: layers, references, variants, payloads and transforms.~~ (software verified; documented supported scope)
 - [x] ~~15-04 USDZ packaging, texture resolution and validation.~~ (software verified; documented supported scope)
-- [ ] 15-05 Alembic geometry, animation and simulation caches with streaming playback.
+- [x] ~~15-05 Alembic geometry, animation and simulation caches with streaming playback.~~ (software verified for bounded, desktop-converted polygon mesh samples including topology changes; original ABC retained; read-only frame playback and static frame export)
 - [ ] 15-06 FBX meshes, materials, cameras, lights, morphs, rigs and animation feature coverage.
 - [ ] 15-07 Skeletal interchange: bind poses, inverse binds, weights, retargeting, root motion and interpolation.
 - [x] ~~15-08 Advanced materials, PBR maps, UV sets, texture color spaces and explicit shader fallback.~~ (software verified; documented supported scope)
@@ -31,3 +31,7 @@ Wave 3: packed metallic/roughness data now exports as independent embedded scala
 Wave 4: cross-axis root motion retarget now corrects translations as well as orientations, rejects malformed/stale maps and bounds costly bakes before sampling. Native same-scene editable-rig MCP transfer replaces the earlier disconnected starter-document route; source is retained and explicit target replacement is reviewed. Independent Blender baked target vertex max error 4.77e-7 m. See [retarget evidence](gap15-retarget.md); actual Chromium same-scene approve/deny/rollback/project reopen and both GLB/FBX export passed; Blender independently verified source/target Timeline 0/27.5/55° (worst 1.1e-5°). External arbitrary rig and retarget metadata not claimed.
 
 Wave 5: actual mobile Chromium multi-UV/PBR editor save/reopen and FBX export now passes; independent Blender recovered all four UV sets exactly and scalar PBR values to 2.38e-8. Retarget preserves authored off-grid holds and bounded cubic oversampling, tested at 0.437 s step transition and cubic max live-vs-baked error 0.000270 m; 30/30 focused tests. Physical Android/Studio and broader production fidelity remain deferred.
+
+## Continuation QA — Alembic streamed mesh samples
+
+**9/12 software-verified**, pending 15-06/07/12. Native isolated preview now streams bounded converted frame slices of changing-topology and fixed polygon Alembic caches. Actual Chromium touch and independent Blender verified five-frame cache including 32→128 triangles, per-frame maximum world-position error 1.3328e-7m, byte-identical selected GLB export, native pause and unchanged editable scene. See [indexed stream cache evidence](gap15-stream-cache.md); prior morph-only limitation above applies to the earlier checkpoint. Raw native ABC parsing, arbitrary volume/particle/curve simulation, external shader reconstruction and Android physical playback speed remain unsupported/unverified.

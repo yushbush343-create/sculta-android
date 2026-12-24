@@ -1,0 +1,57 @@
+{
+  "manifest": {
+    "schema": 1,
+    "sdk": 1,
+    "id": "sculta.example.sfxduck",
+    "version": "1.0.0",
+    "name": "Imported WAV gain trim",
+    "permissions": {
+      "nodes.sfx": "Adjust only reviewed gain metadata of an already imported WAV; cannot access or generate audio"
+    },
+    "dependencies": {},
+    "operators": [
+      {
+        "id": "apply",
+        "label": "Apply selected WAV gain trim",
+        "steps": [
+          {
+            "op": "sfx-group-apply",
+            "node": "gain"
+          }
+        ]
+      }
+    ],
+    "nodes": [
+      {
+        "id": "gain",
+        "label": "Imported WAV gain trim",
+        "graph": {
+          "type": "sfx-group",
+          "title": "Imported WAV gain trim",
+          "members": [
+            {
+              "id": "gain",
+              "op": "input",
+              "field": "gain"
+            },
+            {
+              "id": "factor",
+              "op": "constant",
+              "value": 0.5
+            },
+            {
+              "id": "trim",
+              "op": "multiply",
+              "a": "gain",
+              "b": "factor"
+            }
+          ],
+          "outputs": {
+            "gain": "trim"
+          }
+        }
+      }
+    ]
+  },
+  "sha256": "43476b4f6b509ae47a97d9bf708828efe1758bee9daf185966f6ba256def1b9b"
+}

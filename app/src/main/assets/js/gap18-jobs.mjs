@@ -1,8 +1,10 @@
 import {prepareMeshRenderData} from './mesh-render-data.mjs';
 import {simplifyPreview} from './gap18-lod.mjs';
 import {computeGeometryNormals} from './gap18-gpu.mjs';
+import {computeSculptDabGPU,validateSculptDabInput} from './gap18-sculpt-gpu.mjs';
 const MAX_BYTES=64*1024*1024;
 function checkedInput(operation,input){
+  if(operation==='sculpt-dab-gpu')return validateSculptDabInput(input);
   const p=input?.positions,i=input?.indices;
   if(!(p instanceof Float32Array)||!p.length||p.length%3||p.byteLength>MAX_BYTES||!p.every(Number.isFinite))throw TypeError('Invalid position buffer.');
   if(operation==='normals'||operation==='normals-gpu'||operation==='lod'){
@@ -18,6 +20,7 @@ export function runMeshJob(operation,input){
   const data=checkedInput(operation,input);
   if(operation==='normals')return prepareMeshRenderData(data);
   if(operation==='normals-gpu')return computeGeometryNormals(data);
+  if(operation==='sculpt-dab-gpu')return computeSculptDabGPU(data);
   if(operation==='lod')return simplifyPreview(data);
   const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
   for(let i=0;i<data.positions.length;i+=3)for(let j=0;j<3;j++){const v=data.positions[i+j];min[j]=Math.min(min[j],v);max[j]=Math.max(max[j],v);}

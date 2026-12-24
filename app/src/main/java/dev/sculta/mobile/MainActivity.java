@@ -54,6 +54,8 @@ public final class MainActivity extends Activity {
     private static final String APP_HOST = "appassets.androidplatform.net";
 
     private final ExecutorService surfaceEncoder = Executors.newSingleThreadExecutor();
+    private final ExecutorService importExecutor = Executors.newSingleThreadExecutor();
+    private final NativeFileJob importJob = new NativeFileJob(importExecutor, this::runOnUiThread);
     private final AtomicBoolean surfacePending = new AtomicBoolean();
     private WebView webView;
     private byte[] pendingExport;
@@ -528,42 +530,38 @@ public final class MainActivity extends Activity {
     }
 
     private void importFromUri(Uri uri) {
-        try (InputStream input = getContentResolver().openInputStream(uri)) {
-            if (input == null) throw new IOException("The selected file could not be opened.");
-            String name = queryDisplayName(uri);
-            if (!ImportFilePolicy.supports(name)) {
-                throw new IOException("Supported files: .scultaproject, .sculta, .scultabrush, .scultaaddon, .scultabundle, .txt, .glb, .obj, and .stl.");
-            }
-            byte[] bytes = readLimited(input, ImportFilePolicy.byteLimit(name, MAX_IMPORT_BYTES));
-            String mime = getContentResolver().getType(uri);
-            String script = "window.onNativeImport && window.onNativeImport(" +
-                    JSONObject.quote(name) + "," + JSONObject.quote(mime == null ? "application/octet-stream" : mime) + "," +
-                    JSONObject.quote(Base64.encodeToString(bytes, Base64.NO_WRAP)) + ");";
-            webView.post(() -> webView.evaluateJavascript(script, null));
-        } catch (IOException exception) {
-            notifyPage("onNativeImportError", false, exception.getMessage());
-        }
+        submitImport(uri, false);
     }
 
     private void importExternalProjectFromUri(Uri uri) {
-        new Thread(() -> {
-            try (InputStream input = getContentResolver().openInputStream(uri)) {
-                if (input == null) throw new IOException("Could not open external source project.");
-                String name = queryDisplayName(uri);
+        submitImport(uri, true);
+    }
+
+    private void submitImport(Uri uri, boolean external) {
+        String callback = external ? "onNativeExternalProjectImport" : "onNativeImport";
+        String failure = callback + "Error";
+        boolean accepted = importJob.submit(() -> {
+            String name = queryDisplayName(uri);
+            if (external) {
                 String lower = name.toLowerCase(java.util.Locale.ROOT);
                 if (!(lower.endsWith(".scultaproject") || lower.endsWith(".scultabundle")))
                     throw new IOException("Choose a saved .scultaproject or .scultabundle source.");
-                byte[] bytes = readLimited(input, MAX_IMPORT_BYTES);
-                String script = "window.onNativeExternalProjectImport && window.onNativeExternalProjectImport(" +
-                        JSONObject.quote(name) + "," +
-                        JSONObject.quote(Base64.encodeToString(bytes, Base64.NO_WRAP)) + ");";
-                runOnUiThread(() -> {
-                    if (webView != null) webView.evaluateJavascript(script, null);
-                });
-            } catch (IOException | SecurityException error) {
-                notifyPage("onNativeExternalProjectImportError", false, error.getMessage());
+            } else if (!ImportFilePolicy.supports(name)) {
+                throw new IOException("Supported files: .scultaproject, .sculta, .scultabrush, .scultaaddon, .scultabundle, .scultacache, .txt, .glb, .obj, and .stl.");
             }
-        }).start();
+            try (InputStream input = getContentResolver().openInputStream(uri)) {
+                if (input == null) throw new IOException("The selected file could not be opened.");
+                byte[] bytes = readLimited(input, external ? MAX_IMPORT_BYTES : ImportFilePolicy.byteLimit(name, MAX_IMPORT_BYTES));
+                String mime = external ? null : getContentResolver().getType(uri);
+                String args = JSONObject.quote(name) + "," +
+                        (external ? "" : JSONObject.quote(mime == null ? "application/octet-stream" : mime) + ",") +
+                        JSONObject.quote(Base64.encodeToString(bytes, Base64.NO_WRAP));
+                return "window." + callback + " && window." + callback + "(" + args + ");";
+            }
+        }, script -> {
+            if (webView != null) webView.evaluateJavascript(script, null);
+        }, error -> notifyPage(failure, false, error.getMessage()));
+        if (!accepted) notifyPage(failure, false, "Wait for the current file import to finish.");
     }
 
     private void importTextureFromUri(Uri uri, boolean reference) {
@@ -647,6 +645,8 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        importJob.close();
+        importExecutor.shutdownNow();
         surfaceEncoder.shutdownNow();
         stopMcpTunnelInternal();
         for (CompletableFuture<String> future : pendingMcpRequests.values()) future.completeExceptionally(new IllegalStateException("Sculta activity closed."));

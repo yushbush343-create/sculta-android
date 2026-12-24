@@ -41,6 +41,17 @@ const examples=[
        {id:'top',op:'translate',input:'compress',offset:[0,.525,0]},
        {id:'join',op:'join',inputs:['base','raise','top']}],
       output:'join',material:{color:'#83909a',roughness:.32,metalness:.65}}}]},
+  {...base('vfxtrail','Long particle trails'),permissions:{'nodes.vfx':'Adjust only reviewed numeric particle and grade settings'},
+    operators:[{id:'apply',label:'Apply VFX node',steps:[{op:'vfx-group-apply',node:'trail'}]}],
+    nodes:[{id:'trail',label:'Long particle trails',graph:{type:'vfx-group',title:'Long particle trails',
+      members:[{id:'life',op:'input',field:'life'},{id:'factor',op:'constant',value:1.5},{id:'scaled',op:'multiply',a:'life',b:'factor'},
+       {id:'bounded',op:'clamp',input:'scaled',min:.05,max:30},{id:'trail',op:'constant',value:10}],
+      outputs:{life:'bounded',trail:'trail'}}}]},
+  {...base('sfxduck','Imported WAV gain trim'),permissions:{'nodes.sfx':'Adjust only reviewed gain metadata of an already imported WAV; cannot access or generate audio'},
+    operators:[{id:'apply',label:'Apply selected WAV gain trim',steps:[{op:'sfx-group-apply',node:'gain'}]}],
+    nodes:[{id:'gain',label:'Imported WAV gain trim',graph:{type:'sfx-group',title:'Imported WAV gain trim',
+      members:[{id:'gain',op:'input',field:'gain'},{id:'factor',op:'constant',value:.5},{id:'trim',op:'multiply',a:'gain',b:'factor'}],
+      outputs:{gain:'trim'}}}]},
   {...base('terrain','Layered dunes'),permissions:{'nodes.geometry':'Insert a typed terrain height group into Landscape preview'},nodes:[{id:'dunes',label:'Layered dunes',graph:{type:'terrain-group',title:'Layered dunes',input:'height',members:[{id:'ripple',op:'noise',value:8},{id:'soft',op:'scale',input:'ripple',value:.35},{id:'join',op:'add',input:'height',other:'soft'}],output:'join'}}]}
 ];
 export function addonExamples(){return structuredClone(examples);}

@@ -2,6 +2,7 @@ import {profile,deviceSample} from './performance.mjs';
 import {MeshJobPool} from './gap18-jobs.mjs';
 import {cacheSelectedGeometry} from './gap18-selected-cache.mjs';
 import {translateSelectedPaged} from './gap18-live-paged.mjs';
+import {applySelectedGPUDab} from './gap18-live-gpu-sculpt.mjs';
 
 export function bindPerformance(view) {
   const key='sculta.mobile.performance.v1';
@@ -116,6 +117,45 @@ export function bindPerformance(view) {
     }catch(e){pagedReport.textContent=e.message;}
     finally{pagedController=null;pagedButton.textContent='Translate mesh vertices';pagedInput.disabled=false;pagedAxis.disabled=false;}
   };
+  // Explicitly opt in to one native Draw/Crease dab on an independent static
+  // mesh. Local-space brush parameters are independent of preview transforms.
+  const gpuForm=document.createElement('fieldset'),gpuLegend=document.createElement('legend'),gpuReport=document.createElement('p');
+  gpuLegend.textContent='GPU sculpt dab (local space)';gpuForm.append(gpuLegend);
+  gpuForm.id='perf-gpu-sculpt';gpuReport.id='perf-gpu-sculpt-report';gpuReport.setAttribute('aria-live','polite');
+  const inputs={};
+  function gpuField(key,title,value,{min,max}={}){
+    const label=document.createElement('label'),input=document.createElement('input');
+    label.textContent=title;input.type='number';input.step='any';input.value=value;input.id='perf-gpu-'+key;
+    if(min!==undefined)input.min=min;if(max!==undefined)input.max=max;
+    label.htmlFor=input.id;label.append(input);gpuForm.append(label);inputs[key]=input;
+  }
+  for(const [k,title,value] of [['cx','Centre X',0],['cy','Centre Y',0],['cz','Centre Z',0],['nx','Direction X',0],['ny','Direction Y',0],['nz','Direction Z',1]])gpuField(k,title,value);
+  gpuField('radius','Radius',1,{min:.00001});gpuField('strength','Strength',.35,{min:0,max:1});gpuField('pressure','Pressure',1,{min:0,max:1});
+  function picker(key,title,values){
+    const label=document.createElement('label'),select=document.createElement('select');
+    label.textContent=title;select.id='perf-gpu-'+key;label.htmlFor=select.id;
+    for(const [v,title] of values){const option=document.createElement('option');option.value=v;option.textContent=title;select.append(option);}
+    label.append(select);gpuForm.append(label);inputs[key]=select;
+  }
+  picker('brush','Brush',[['draw','Draw'],['crease','Crease']]);picker('falloff','Falloff',[['smooth','Smooth'],['linear','Linear']]);
+  const gpuButton=document.createElement('button');gpuButton.type='button';gpuButton.id='perf-gpu-sculpt-apply';gpuButton.textContent='Apply one sculpt dab';
+  gpuForm.append(gpuButton,gpuReport);pagedForm.after(gpuForm);gpuForm.addEventListener('change',event=>event.stopPropagation());
+  let gpuController=null;
+  const cancelGpu=()=>gpuController?.abort();window.addEventListener('sculta-native-pause',cancelGpu);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelGpu();});
+  gpuButton.onclick=async()=>{
+    if(gpuController){cancelGpu();return;}
+    gpuController=new AbortController();gpuButton.textContent='Cancel GPU sculpt dab';
+    for(const input of Object.values(inputs))input.disabled=true;
+    gpuReport.textContent='Computing one protected sculpt dab…';
+    try{
+      const read=key=>inputs[key].valueAsNumber;
+      const r=await applySelectedGPUDab(view,{center:['cx','cy','cz'].map(read),normal:['nx','ny','nz'].map(read),radius:read('radius'),
+        strength:read('strength'),pressure:read('pressure'),brush:inputs.brush.value,falloff:inputs.falloff.value},{signal:gpuController.signal});
+      gpuReport.textContent=(r.backend==='webgl2-sculpt'?'WebGL2 sculpt':'CPU fallback')+' · '+r.changedVertices+' changed vertices · '+r.elapsedMs.toFixed(1)+' ms'+(r.changedVertices?' · Undo to restore.':'. No geometry changed.');
+    }catch(e){gpuReport.textContent=e.message;}
+    finally{gpuController=null;gpuButton.textContent='Apply one sculpt dab';for(const input of Object.values(inputs))input.disabled=false;}
+  };
   view.onDiagnostics=d=>{
     field('report').textContent=[
       (d.fps??'…')+' FPS',d.width+' × '+d.height+' px',
@@ -126,7 +166,7 @@ export function bindPerformance(view) {
       ...(d.textureBytes!==undefined?[`Texture data estimate ${(d.textureBytes/1048576).toFixed(1)} MiB`]:[]),
       ...(d.instancesPreview?.instances?[`Instance preview ${d.instancesPreview.instances} objects (${d.instancesPreview.drawsAvoided} draws avoided)`]:[]),
       ...(d.pagesPreview?.pages?[`Scene pages ${d.pagesPreview.pages} · ${d.pagesPreview.hidden} meshes temporarily hidden · ${d.pagesPreview.triangles.toLocaleString()} preview tris`]:[]),
-      ...(d.texturePreview?.entries?[`Texture preview ${d.texturePreview.entries} maps · ${(d.texturePreview.bytes/1048576).toFixed(1)} MiB derivative budget · ${(d.texturePreview.savedBytes/1048576).toFixed(1)} MiB smaller sampled maps`]:[]),
+      ...(d.texturePreview?.entries?[`Texture preview ${d.texturePreview.entries} maps (${d.texturePreview.compressed??0} ETC2, ${d.texturePreview.streamed??0} coarse) · ${(d.texturePreview.bytes/1048576).toFixed(1)} MiB resident · ${(d.texturePreview.savedBytes/1048576).toFixed(1)} MiB smaller sampled maps`]:[]),
       ...(d.lods?.entries?[`Preview LODs ${d.lods.entries} (${d.lods.savedTriangles} triangles avoided)`]:[]),
       ...(d.governorScale<1?[`Auto scale ${Math.round(d.governorScale*100)}%`]:[]),
       d.over?'Over budget. Preview resolution reduced.':'Within budget'

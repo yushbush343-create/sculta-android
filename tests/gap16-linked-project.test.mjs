@@ -37,7 +37,7 @@ test('async local edit after staging is rejected and old geometry and link prese
  assert.equal(sceneMetadataFor(target)?.linkedProject,undefined);
 });
 test('actual external binary project validation selects stable indexed mesh and exact project snapshot, not a script',async()=>{
- const {inspectExternalProject,extractExternalMesh}=await import('../app/src/main/assets/js/gap16-linked-project.mjs');
+ const {inspectExternalProject,extractExternalMesh,gatherExternalPins,preparePortablePins}=await import('../app/src/main/assets/js/gap16-linked-project.mjs');
  const {createProject,packProject}=await import('../app/src/main/assets/js/project-core.mjs');
  const {sha256,createProjectBundle}=await import('../app/src/main/assets/js/gap16-storage.mjs');
  const layout=new Float32Array([0,0,0,1,0,0,0,1,0,0,0,1,0,0,1,0,0,1]);
@@ -48,6 +48,16 @@ test('actual external binary project validation selects stable indexed mesh and 
  const project=packProject(createProject({name:'External source',script:'invalid script intentionally never executed'},{id:'source-p'}),glb);
  const record=await inspectExternalProject(project);assert.equal(record.projectId,'source-p');assert.equal(record.sha256,await sha256(project));assert.deepEqual(record.candidates,[{id:'source-m',index:0,label:'Source mesh'}]);
  const source=await extractExternalMesh(record,'source-m');assert.equal(source.mesh.geometry.attributes.position.count,3);source.dispose();
+ const targetDoc=structuredClone(doc);
+ targetDoc.nodes[0].extras.scultaSceneManagement.linkedProject={version:1,projectId:'source-p',objectId:'source-m',sha256:record.sha256,byteLength:project.length,label:record.label,geometryHash:'a'.repeat(64)};
+ const targetJson=new TextEncoder().encode(JSON.stringify(targetDoc)),targetPad=Math.ceil(targetJson.length/4)*4,targetGlb=new Uint8Array(28+targetPad+raw.length),tv=new DataView(targetGlb.buffer);
+ tv.setUint32(0,0x46546c67,true);tv.setUint32(4,2,true);tv.setUint32(8,targetGlb.length,true);tv.setUint32(12,targetPad,true);tv.setUint32(16,0x4e4f534a,true);targetGlb.fill(32,20,20+targetPad);targetGlb.set(targetJson,20);tv.setUint32(20+targetPad,raw.length,true);tv.setUint32(24+targetPad,0x004e4942,true);targetGlb.set(raw,28+targetPad);
+ const host=packProject(createProject({name:'Host',script:'box(1,1,1)'},{id:'host-p'}),targetGlb);
+ await assert.rejects(gatherExternalPins(host,()=>undefined),/missing/i);
+ const pins=await gatherExternalPins(host,()=>({bytes:project,bundle:false}));
+ assert.equal(pins.length,1);
+ const prepared=await preparePortablePins(host,pins);assert.equal(prepared[0].projectId,'source-p');
+ await assert.rejects(preparePortablePins(project,pins),/unexpected/i);
  const bundled=await createProjectBundle(project,{projectId:'source-p'});
  const b=await inspectExternalProject(bundled,{bundle:true});assert.equal(b.projectId,record.projectId);assert.deepEqual(b.candidates,record.candidates);
 });

@@ -9,7 +9,7 @@ import {base64ToBytes} from './core.mjs';
 import {createSyncSession,hostLocalSync,connectLocalSync} from './gap16-sync.mjs';
 import {packSharedMesh,prepareSharedMesh,installSharedMesh} from './gap16-mesh.mjs';
 import {connectDevSync} from './gap16-http-sync.mjs';
-import {inspectExternalProject,extractExternalMesh,planExternalLink,applyExternalLink,openExternalSourceStore,externalProjectStatus} from './gap16-linked-project.mjs';
+import {inspectExternalProject,extractExternalMesh,planExternalLink,applyExternalLink,openExternalSourceStore,externalProjectStatus,externalPinsInProject,gatherExternalPins,preparePortablePins} from './gap16-linked-project.mjs';
 
 const reachable=(view,o)=>Boolean(o&&view.modelRoot?.getObjectById(o.id)===o);
 const own=(o,k)=>Object.hasOwn(o,k);
@@ -203,6 +203,7 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
    }
    return assets;
  }
+ async function gatherPinnedSources(bytes){return externalPinsInProject(bytes).length?gatherExternalPins(bytes,(await externalStore()).get):[];}
  panel.append(bar(sourceSelect,button('gap16-source-refresh','Refresh sources',()=>work(listSources))),bar(
   button('gap16-source-link','Link selected',()=>work(async()=>{
     const name=sourceSelect.value;if(!name)throw Error('Select a local imported source.');
@@ -317,8 +318,8 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
    const store=await getStore(),bytes=await snapshot(),p=unpackProject(bytes).project,pid=projectId()??p.id;
    if(original!==view()?.modelRoot)throw Error('Scene changed during version save.');
    const prior=(await store.list(pid)).at(-1)?.id??null;
-   const assets=await gatherSources(bytes);
-   const saved=await store.save(bytes,{assets,projectId:pid,description:description.value.trim()||'Saved version',expectedHead:prior,previousVersion:prior,stillCurrent:()=>original===view()?.modelRoot});
+   const assets=await gatherSources(bytes),pins=await gatherPinnedSources(bytes);
+   const saved=await store.save(bytes,{assets,pins,projectId:pid,description:description.value.trim()||'Saved version',expectedHead:prior,previousVersion:prior,stillCurrent:()=>original===view()?.modelRoot});
    await list();versions.value=saved.id;notify('Local project version saved.');
  }))));
  panel.append(bar(versions,button('gap16-version-refresh','Refresh',()=>work(list))),bar(
@@ -328,7 +329,7 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
     const previous=knownVersions.filter(v=>v.projectId===entry.projectId&&v.id!==entry.id&&v.time<=entry.time).at(-1);
     if(!previous)throw Error('No previous retained version for this project.');
     const comparison=diffBundle(await store.read(previous.id),await store.read(entry.id));
-    historyStatus.textContent=(comparison.projectChanged?'Project bytes changed':'Project bytes unchanged')+' · '+comparison.addedAssets.length+' resource hashes added · '+comparison.removedAssets.length+' removed';
+    historyStatus.textContent=(comparison.projectChanged?'Project bytes changed':'Project bytes unchanged')+' · '+comparison.addedAssets.length+' resource hashes added · '+comparison.removedAssets.length+' removed · '+comparison.addedPins.length+' external source pins added · '+comparison.removedPins.length+' removed';
   })),
   button('gap16-version-restore','Restore version',()=>work(async()=>{
     if(!versions.value)throw Error('Select a saved version.');
@@ -344,9 +345,16 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
    const staged=bundle.assets.flatMap(asset=>asset.labels.map(name=>({name,bytes:asset.bytes})));
    for(const entry of staged)validateImport(entry.bytes,entry.name);
    await validateSources(staged);
-   const installed=await store.install(bundle.assets);
-   try{await restore(bundle.projectBytes);}
-   catch(error){await store.rollback(installed);throw error;}
+   const pinned=await preparePortablePins(bundle.projectBytes,bundle.pins??[]);
+   const pinStore=pinned.length?await externalStore():null;
+   const installed=await store.install(bundle.assets);let installedPins=[];
+   try{
+     if(pinStore)installedPins=await pinStore.install(pinned);
+     await restore(bundle.projectBytes);
+   }catch(error){
+     try{if(pinStore)await pinStore.rollback(installedPins);}finally{await store.rollback(installed);}
+     throw error;
+   }
    // A loaded project does not need the CAD sources until rebuilding the script.
    // Register after successful restore so failed scene import never changes engine assets.
    await activateSources(installed);
@@ -354,7 +362,7 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
  }
  async function onBundleImport(bytes){
    const bundle=await readProjectBundle(bytes,{limitBytes:25*1024*1024});
-   if(!globalThis.confirm('Restore verified Sculta bundle? '+bundle.assets.length+' source resource(s). Existing same-name files are never overwritten. Export unsaved work first.'))return false;
+   if(!globalThis.confirm('Restore verified Sculta bundle? '+bundle.assets.length+' mesh resource(s), '+(bundle.pins?.length??0)+' external source pin(s). Existing same-name files are never overwritten. Export unsaved work first.'))return false;
    // Existing caller owns the appBusy import lock. No nested busy check.
    const installed=await restoreBundle(bundle);
    refresh();await listSources();
@@ -364,9 +372,9 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
    if(!save)throw Error('Native export unavailable.');
    if(!view()?.modelRoot)throw Error('Build or open a scene first.');
    const original=view().modelRoot,bytes=await snapshot(),project=unpackProject(bytes).project;
-   const assets=await gatherSources(bytes);
+   const assets=await gatherSources(bytes),pins=await gatherPinnedSources(bytes);
    if(original!==view()?.modelRoot)throw Error('Scene changed during bundle export.');
-   const output=await createProjectBundle(bytes,{assets,projectId:project.id,limitBytes:25*1024*1024});
+   const output=await createProjectBundle(bytes,{assets,pins,projectId:project.id,limitBytes:25*1024*1024});
    if(original!==view()?.modelRoot)throw Error('Scene changed during bundle export.');
    const filename=project.name.replace(/[^A-Za-z0-9_-]/g,'_').slice(0,75)||'Sculta_project';
    save(filename+'.scultabundle',output);notify('Verified project bundle prepared.');
@@ -575,9 +583,9 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
      checkDevProject();if(devPermission==='viewer')throw Error('Read-only invitation: cannot upload.');
      if(!globalThis.confirm(devPausedUpload?'Resume the original captured project snapshot upload? Later local edits remain local.':'Share the current project and its linked local sources with this localhost session?'))return;
      if(!devPausedUpload){
-       const original=view()?.modelRoot,bytes=await snapshot(),project=unpackProject(bytes).project,assets=await gatherSources(bytes);
+       const original=view()?.modelRoot,bytes=await snapshot(),project=unpackProject(bytes).project,assets=await gatherSources(bytes),pins=await gatherPinnedSources(bytes);
        if(project.id!==devIdentity||original!==view()?.modelRoot)throw Error('Project changed before upload.');
-       const exact=await createProjectBundle(bytes,{assets,projectId:project.id,limitBytes:25*1024*1024});
+       const exact=await createProjectBundle(bytes,{assets,pins,projectId:project.id,limitBytes:25*1024*1024});
        if(original!==view()?.modelRoot||projectId()!==devIdentity)throw Error('Project changed before upload.');
        devPausedUpload=exact;
      }

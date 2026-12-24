@@ -45,6 +45,7 @@ import {rejectUnsupportedSkinSets} from './import-skin-limits.mjs';
 import {sceneMetadataFor,restoreSceneMetadata,validateSceneManagement,sceneGraphFromObjects,updateSceneMetadata,validateLinkedProject} from './gap16-scene.mjs';
 import {undoManagedSceneEdit} from './gap16-panel.mjs';
 import {swapAddonHistory,swapAddonAnimationHistory,retireAddonHistory} from './gap19-host.mjs';
+import {swapAddonEffectsHistory} from './effects.mjs';
 import {syncOriginalFaceDetails} from './original-face-motion.mjs';
 import {faces,active as facialClip,sample as sampleFace,validate as validateFace} from './morph.mjs';
 import {template,autoWeights} from './character.mjs';
@@ -1995,7 +1996,7 @@ export class ScultaViewport {
       !this.uvChecker&&['material','rendered'].includes(this.studio.options.mode)&&!this.sculptMode&&this.componentMode==='object'&&!this.paint&&!this.weights&&!this.retopo&&!this.savingWardrobe;
     this.usePreviewPages=this.scenePagingEnabled&&p.adaptive&&this.cost.triangles>p.triangles&&!this.sculptMode&&this.componentMode==='object'&&!this.paint&&!this.weights&&!this.retopo&&!this.savingWardrobe&&!this.animationPlaying&&!this.uvChecker&&!(state.shadows&&this.studio.options.shadows);
     if(sample&&this.usePreviewPages)void this.previewPages?.prepare(this.modelRoot);
-    if(sample){if(this.usePreviewTextures)void this.previewTextures?.schedule(this.modelRoot,this.selectedObject,{maxDimension:p.name==='battery'?256:512});else this.previewTextures?.clear();}
+    if(sample){if(this.usePreviewTextures)void this.previewTextures?.schedule(this.modelRoot,this.selectedObject,{maxDimension:p.name==='battery'?256:512,camera:this.camera,viewportHeight:this.canvas.height,compression:!!globalThis.NativeBridge?.compressSurface&&this.performanceCapabilities.compressed.includes('WEBGL_compressed_texture_etc')});else this.previewTextures?.clear();}
     const changed=state.ratio!==this.renderer.getPixelRatio();
     if(changed) this.renderer.setPixelRatio(state.ratio);
     this.renderer.shadowMap.enabled=state.shadows && this.studio.options.shadows;
@@ -2334,7 +2335,19 @@ export class ScultaViewport {
     return selection;
   }
 
+  installFileScenePage(root,page) {
+    // Page payload has already been validated and staged. No geometry proxies
+    // enter modelRoot; only genuine resident page meshes can be edited.
+    if(!root?.isGroup||!root.children.length||root.children.some(o=>!o.isMesh))throw Error('Invalid static scene page.');
+    this.clearModel();this.modelRoot=root;this.fileScenePage=page;
+    this.scene.add(root);this.textureLifetime.observe(root);this.prepareEditableMeshes();
+    this.componentMode='object';this.sceneItems=collectSceneItems(root);this.canvas.hidden=false;
+    this.onSceneChange(this.sceneItems);this.fit();this.setSelection(null);
+    this.hasEdits=!page;this.organizationChanged=false;this.onEditChange(this.describeEditState());
+  }
+
   clearModel() {
+    this.fileScenePage=null;
     this.importValidator?.cancel();
     this.previewLods?.clear();this.previewInstances?.clear();this.previewTextures?.clear();this.previewPages?.clear();
     resetUndoFloor(this);
@@ -3594,6 +3607,7 @@ export class ScultaViewport {
   }
 
   exportSelectedQuadObj(){
+    if(this.fileScenePage)throw Error('Archive page only. Commit and restore the full archive before exporting.');
     const mesh=this.selectedObject;
     if(!mesh?.isMesh||mesh.isSkinnedMesh||mesh.isInstancedMesh||mesh.morphTargetInfluences?.length||
        !mesh.userData.scultaQuadPanels||!mesh.geometry.index)
@@ -3969,8 +3983,8 @@ export class ScultaViewport {
     if (!last) return false;
     const entry = last;
     if(entry.kind==='gap16-management')return undoManagedSceneEdit(this,entry,source,destination);
-    if(entry.kind==='addon'||entry.kind==='addon-animation'){
-      const inverse=entry.kind==='addon-animation'?swapAddonAnimationHistory(this,entry):swapAddonHistory(this,entry);source.pop();destination.push(stamp(inverse,entry));
+    if(entry.kind==='addon'||entry.kind==='addon-animation'||entry.kind==='addon-effects'){
+      const inverse=entry.kind==='addon-effects'?swapAddonEffectsHistory(this,entry):entry.kind==='addon-animation'?swapAddonAnimationHistory(this,entry):swapAddonHistory(this,entry);source.pop();destination.push(stamp(inverse,entry));
       this.hasEdits=Boolean(entry.hadEdits||this.editHistory.length||this.sculptUndoHistory.length);
       this.onEditChange(this.describeEditState());return true;
     }
@@ -4543,6 +4557,7 @@ export class ScultaViewport {
   }
 
   exportFbxBytes() {
+    if(this.fileScenePage)throw Error('Archive page only. Commit and restore the full archive before exporting.');
     this.finishWeightPaint();
     const report=preflight(this,'fbx');
     if(report.errors.length) throw Error(report.errors.join(' '));
@@ -4622,6 +4637,7 @@ export class ScultaViewport {
   }
 
   exportEditedGlb(options={}) {
+    if(this.fileScenePage)return Promise.reject(Error('Archive page only. Commit and restore the full archive before exporting.'));
     // Export temporarily removes overlays. Keep concurrent saves from sharing that window.
     const root=this.modelRoot;
     const task=(this.exportQueue ?? Promise.resolve()).then(() => {

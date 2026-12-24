@@ -2,6 +2,7 @@ import {MATERIAL_PRESETS} from './material-core.mjs';
 import {mountGap19Panel} from './gap19-panel.mjs';
 import {bindGap16Panel} from './gap16-panel.mjs';
 import {validateImportAsync} from './gap15-import-async.mjs';
+import {mountGap15CachePanel} from './gap15-cache-panel.mjs';
 import {uniqueAssetName} from './gap1519-import-name.mjs';
 import {SCULPT_BRUSH_LIBRARY} from './sculpt-brush-library.mjs';
 import {CUSTOM_BRUSH_STORAGE,createCustomBrush,customBrushNameKey,decodeCustomBrushes,encodeCustomBrushes,addPortableBrush,encodePortableBrush} from './custom-sculpt-brush.mjs';
@@ -18,6 +19,7 @@ import {layersFor,sculptLayerName,MAX_SCULPT_LAYERS} from './sculpt-layers.mjs';
 import {drawOutliner,organization,revealOutlinerSelection} from './outliner.mjs';
 import {bindWorkspaces} from './workspaces.mjs';
 import {bindPerformance} from './performance-panel.mjs';
+import {mountFileScenePanel} from './gap18-archive-panel.mjs';
 import {nextAction,hasUndoFloor} from './history.mjs';
 import {preflight,verifyBytes} from './preflight.mjs';
 import {bindRegions,renderRegions} from './region-panel.mjs';
@@ -506,6 +508,7 @@ async function ensureViewport() {
       onAnimationChange: updateAnimationPanel
     });
     bindPerformance(viewport);
+    mountFileScenePanel(viewport,{container:document.querySelector('.preview-panel'),notify,busy:()=>appBusy,setBusy,protect:protectScene});
     bindWorkspaces(viewport,notify);
     viewport.onLevelChange = scheduleCheckpoint;
     viewport.onLayerWarning=message=>notify(message,true);
@@ -675,6 +678,7 @@ function showInspector() {
 async function protectScene(interactive=true) {
   const root=viewport?.modelRoot;
   if (!root) return;
+  if(viewport.fileScenePage){if(viewport.hasEdits||viewport.organizationChanged)throw Error('Commit the open archive page before replacing the scene.');return;}
   if (viewport.sculptStroke || viewport.paint?.drawing || viewport.weights?.drawing)
     throw Error('Finish the stroke first.');
   if (!viewport.hasEdits && !viewport.organizationChanged && !viewport.riggedMeshes.size && !viewport.allAnimationTracks().some(t=>t.keyframes.length)) return;
@@ -697,6 +701,7 @@ async function projectFile() {
 }
 
 async function snapshotProject(checkpoint = false, measureOnly = false) {
+  if(viewport?.fileScenePage)throw Error('Archive page only. Commit and restore the full archive before saving a project.');
   if(viewport?.sculptStroke) throw Error('Finish the stroke before saving.');
   const root = viewport?.modelRoot, sculptBrush=carriedBrush;
   const draft = root ? viewport.captureStripDraft() : null;
@@ -813,6 +818,7 @@ el('face-bones').onchange=()=>checkExport();
 
 async function exportModel() {
   if (!session) return;
+  if(viewport?.fileScenePage){notify('Archive page only. Commit and restore the full archive before exporting.',true);return;}
   const studio=el('export-format').value==='roblox';
   const binary=el('export-format').value==='binaryfbx';
   const quadObj=el('export-format').value==='quadobj';
@@ -1084,6 +1090,9 @@ window.onNativeImport = async (name, mime, encoded) => {
     if(typeof encoded!=='string'||encoded.length>Math.ceil(FILE_LIMIT/3)*4) throw Error('Import exceeds the 25 MiB file limit.');
     const safeName = safeFilename(name, 'imported-mesh.stl');
     const ext = safeName.split('.').pop().toLowerCase();
+    if(ext==='scultacache'){
+      const data=base64ToBytes(encoded);await gap15CachePanel.openCache(new Blob([data],{type:'application/octet-stream'}));return;
+    }
     if(ext==='scultabundle'){
       const data=base64ToBytes(encoded);
       if(data.byteLength>FILE_LIMIT)throw Error('Project bundle exceeds 25 MiB.');
@@ -1114,7 +1123,7 @@ window.onNativeImport = async (name, mime, encoded) => {
       notify(`Opened script ${safeName}. Tap Build to run it.`);
       return;
     }
-    if (!['glb', 'obj', 'stl'].includes(ext)) throw new Error('Supported files: .scultaproject, .sculta, .scultabrush, .scultaaddon, .scultabundle, .txt, .glb, .obj, and .stl.');
+    if (!['glb', 'obj', 'stl'].includes(ext)) throw new Error('Supported files: .scultaproject, .sculta, .scultabrush, .scultaaddon, .scultabundle, .scultacache, .txt, .glb, .obj, and .stl.');
     const assetBytes = base64ToBytes(encoded);
     if (ext === 'glb' && assetBytes.length > 12 * 1024 * 1024 &&
         !window.confirm('Large GLB. Project files including edits must fit within 25 MiB. Save your current work before continuing. Import now?')) return;
@@ -1945,6 +1954,7 @@ function displayCheckpoint(saved) {
 }
 
 function scheduleCheckpoint(immediate = false) {
+  if(viewport?.fileScenePage){el('level-save').textContent='Archive page · use Commit edited page';return;}
   if (!viewport?.modelRoot) return notify('Build or open a scene before saving.', true);
   const generation=++checkpointGeneration;
   const root=viewport.modelRoot;
@@ -2046,6 +2056,7 @@ el('level-confirm').onclick = async () => {
 };
 listCheckpoints().then(items=>displayCheckpoint(items[0])).catch(()=>{ el('level-save').textContent='Local storage unavailable'; });
 
+const gap15CachePanel=mountGap15CachePanel({container:document.querySelector('.preview-panel'),requestImport:typeof NativeBridge!=='undefined'&&NativeBridge.chooseImport?()=>NativeBridge.chooseImport():null,saveFrame:(name,bytes)=>NativeBridge.saveExport(name,'model/gltf-binary',bytesToBase64(bytes))});
 const gap19Panel=mountGap19Panel({container:document.querySelector('.preview-panel'),view:()=>viewport,notify,canEdit:()=>!appBusy,requestExport:format=>{el('export-format').value=format;return exportModel();},requestImport:()=>importMesh(),fileContext:()=>({root:viewport?.modelRoot?.uuid??null,project:el('project-name').value||'Untitled Project',revision:currentRevision}),changed:()=>{currentRevision++;scheduleCheckpoint();updateHistoryButtons();}});
 bindRegions(() => viewport,notify,renderSculptPanel);
 const gap16Panel=bindGap16Panel({view:()=>viewport,snapshot:projectFile,restore:async data=>{const {project,bytes}=unpackProject(data);await openProject(project,bytes);},notify,checkpoint:()=>scheduleCheckpoint(),projectId:()=>activeProjectIdentity,busy:()=>appBusy,save:(name,bytes)=>NativeBridge.saveExport(name,'application/octet-stream',bytesToBase64(bytes)),chooseImport:()=>NativeBridge.chooseImport(),chooseExternalProject:()=>{if(!NativeBridge?.chooseExternalProject)throw Error('External source picker unavailable.');NativeBridge.chooseExternalProject();},validateSources:async rows=>{const temp=engine.createSession();try{for(const {name,bytes} of rows)temp.insertAsset(name,bytes);}finally{temp.free();}},activateSources:async rows=>{for(const {name,bytes} of rows)session.insertAsset(name,bytes);}});

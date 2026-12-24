@@ -1,0 +1,70 @@
+import * as T from '../vendor/three/build/three.module.js';
+import {FileSceneArchive,IndexedSceneArchiveBackend,staticSceneStamp,assertStaticSceneStamp} from './gap18-file-scene.mjs';
+import {layersFor} from './sculpt-layers.mjs';
+import {levelsFor} from './multires.mjs';
+import {regions} from './regions.mjs';
+import {faces} from './morph.mjs';
+import {cages} from './retopo.mjs';
+import {effectsFor} from './effects.mjs';
+const activeState=v=>!!(v.sculptMode||v.sculptStroke||v.shapeDrag||v.paint||v.retopo||v.weights||v.animationPlaying||v.savingWardrobe||v.renderingFilm);
+function assertSupported(view){
+ if(!view?.modelRoot||view.componentMode!=='object'||activeState(view)||view.riggedMeshes.size||view.animationTracks.size||view.importedClips.length||view.stripDraft?.items.length||effectsFor(view.modelRoot)||
+ [...view.modifierStacks.values()].some(v=>v.length)||view.modelRoot.children.some(o=>layersFor.has(o)||levelsFor.has(o)||regions.has(o.geometry)||faces.has(o)||cages.has(o)||o.userData.scultaMask))throw Error('Use a baked static scene. Close active tools, animation, rig/cloth, sculpt layers, masks, cages, effects and modifiers first.');
+}
+// UI operations use ordinary viewport geometry. An independent archive is not
+// confused with the main project's autosave/export until explicitly restored.
+export function createArchiveController(view,archive){
+ const state=()=>view.fileScenePage;
+ const current=()=>{assertSupported(view);return view.modelRoot;};
+ const stamp=()=>staticSceneStamp(current());
+ const guard=s=>()=>{assertSupported(view);assertStaticSceneStamp(view.modelRoot,s);};
+ const dirty=()=>!!(view.hasEdits||view.organizationChanged);
+ function verifySwitch(){if(state()&&dirty())throw Error('Commit the current page before switching or rebuilding.');}
+ async function load(id,index,options={}){
+  if(options.discard&&activeState(view))throw Error('Finish active tools or strokes before discarding the page.');if(!options.discard)verifySwitch();const root=view.modelRoot,was=state(),changed=dirty(),s=root&&!options.discard?stamp():null;
+  const page=await archive.load(id,index,options);
+  if(view.modelRoot!==root||state()!==was||dirty()!==changed){dispose(page.root);throw Error('Scene changed before page activation.');}
+  if(s)try{guard(s)();}catch(e){dispose(page.root);throw e;}
+  view.installFileScenePage(page.root,{id,index,version:page.manifest.version,label:page.manifest.label});return page.manifest;
+ }
+ function dispose(root){const gs=new Set(),ms=new Set();root.traverse(o=>{if(o.geometry)gs.add(o.geometry);if(o.material)ms.add(o.material);});gs.forEach(g=>g.dispose());ms.forEach(m=>m.dispose());}
+ return {
+  state,dirty,verifySwitch,
+  list:()=>archive.list(),
+  async create(label,options={}){if(state())throw Error('Restore the full archive before creating a separate archive.');const s=stamp();const m=await archive.create(s.root,label,{...options,current:guard(s)});guard(s)();return m;},
+  load,
+  async discardPage(options={}){const page=state();if(!page)throw Error('Open an archive page first.');return load(page.id,page.index,{...options,discard:true});},
+  async commit(options={}){const page=state();if(!page)throw Error('Open an archive page first.');const s=stamp(),m=await archive.commitPage(page.id,page.index,s.root,page.version,{...options,current:guard(s)});guard(s)();if(state()!==page)throw Error('Page changed before storage completed.');view.fileScenePage={...page,version:m.version};view.hasEdits=false;view.organizationChanged=false;view.onEditChange(view.describeEditState());return m;},
+  async restore(id,options={}){verifySwitch();const root=view.modelRoot,was=state(),s=root?stamp():null;const result=await archive.materialize(id,options);if(view.modelRoot!==root||state()!==was){dispose(result.root);throw Error('Scene changed before archive restore.');}if(s)try{guard(s)();}catch(e){dispose(result.root);throw e;}view.installFileScenePage(result.root,null);return result.manifest;},
+  async remove(id){if(state()?.id===id)throw Error('Restore the full archive or open another clean page before removing it.');const m=(await archive.list()).find(x=>x.id===id);if(!m)throw Error('Archive not found.');return archive.remove(id,m.version);}
+ };
+}
+export function mountFileScenePanel(view,{container,notify,busy=()=>false,setBusy=()=>{},protect=async()=>{}}={}){
+ const panel=document.createElement('details');panel.id='gap18-file-scene';const heading=document.createElement('summary');heading.textContent='File-backed static scenes';panel.append(heading);
+ const hint=document.createElement('p');hint.textContent='Pages are separate editable views of a local archive. Commit each page before switching. Full scene export requires Restore full archive first. Only baked flat static opaque untextured indexed meshes supported. No rig, linked assets, masks, modifiers or layered data.';panel.append(hint);
+ const name=document.createElement('input');name.id='gap18-file-scene-name';name.value='Static scene';name.maxLength=120;name.setAttribute('aria-label','Archive name');
+ const archives=document.createElement('select');archives.id='gap18-file-scenes';archives.setAttribute('aria-label','Local scene archive');
+ const pages=document.createElement('select');pages.id='gap18-file-scene-pages';pages.setAttribute('aria-label','Archive page');
+ const report=document.createElement('p');report.id='gap18-file-scene-status';report.setAttribute('aria-live','polite');
+ const row=document.createElement('div');row.className='workbar';row.append(name,archives,pages);panel.append(row);
+ let backend,controller,active=null,manifests=[];
+ const archive=()=>{if(!controller){backend=new IndexedSceneArchiveBackend();controller=createArchiveController(view,new FileSceneArchive(T,backend));}return controller;};
+ const choose=()=>manifests.find(m=>m.id===archives.value);
+ function updatePages(preferred=0){const m=choose();pages.replaceChildren(...(m?.pages??[]).map((p,i)=>new Option(`Page ${i+1} · ${p.meshes} meshes · ${Math.ceil(p.bytes/1024)} KiB`,String(i))));pages.value=String(preferred);}
+ async function refresh(id=archives.value,index=Number(pages.value)||0){manifests=await archive().list();archives.replaceChildren(...manifests.map(m=>new Option(`${m.label} · ${m.pages.length} pages`,m.id)));if(manifests.some(m=>m.id===id))archives.value=id;updatePages(index);}
+ archives.onchange=()=>updatePages();
+ const buttons=document.createElement('div');buttons.className='workbar';
+ const button=(id,text,operation)=>{const b=document.createElement('button');b.type='button';b.id='gap18-file-scene-'+id;b.textContent=text;b.style.minHeight='44px';b.onclick=async()=>{if(active||busy())return;active=new AbortController();for(const x of buttons.querySelectorAll('button'))if(x!==cancel)x.disabled=true;setBusy(true);
+   try{report.textContent='Working…';await operation(active.signal);}
+   catch(e){report.textContent=e.message;notify?.(e.message,true);}
+   finally{active=null;for(const x of buttons.querySelectorAll('button'))x.disabled=false;setBusy(false);}};buttons.append(b);return b;};
+ const progress=p=>report.textContent=`Stored ${p.objects??p.pages}/${p.total} · ${p.pages??''} pages`;
+ button('create','Archive current scene',async signal=>{const m=await archive().create(name.value,{signal,onProgress:progress});await refresh(m.id,0);report.textContent=`Saved ${m.pages.length} real pages. Current full scene untouched. Open a page to reduce resident geometry.`;});
+ button('open','Open page',async signal=>{const m=choose();if(!m)throw Error('Choose an archive.');if(!controller.state()){await protect();if(view.hasEdits&&!window.confirm('Open this stored page and replace the current editable scene? Save any unrelated edits first.'))throw Error('Cancelled. Current scene kept.');}const index=Number(pages.value),next=await archive().load(m.id,index,{signal});await refresh(next.id,index);report.textContent=`PAGE ${index+1}/${next.pages.length} ONLY · ${next.pages[index].meshes} meshes resident. Commit before switching. No full-scene export here.`;});
+ button('discard','Discard page edits',async signal=>{if(!controller.state()||!window.confirm('Discard uncommitted edits and reload the stored archive page?'))return;const m=await archive().discardPage({signal});await refresh(m.id,controller.state().index);report.textContent='Reloaded stored page. Uncommitted page changes discarded.';});
+ button('commit','Commit edited page',async signal=>{const m=await archive().commit({signal});await refresh(m.id,controller.state().index);report.textContent=`Committed archive version ${m.version}. Earlier pages retained; safe to switch.`;});
+ button('restore','Restore full archive',async signal=>{const m=choose();if(!m)throw Error('Choose an archive.');if(!controller.state()){await protect();if(view.hasEdits&&!window.confirm('Restore this archive and replace the current editable scene? Save any unrelated edits first.'))throw Error('Cancelled. Current scene kept.');}const next=await archive().restore(m.id,{signal,onProgress:progress});report.textContent=`Restored all ${next.pages.length} pages into the normal editor. Full Project/GLB/FBX export is available.`;});
+ button('remove','Remove archive',async()=>{const m=choose();if(!m||!window.confirm('Remove this local archive and its pages?'))return;await archive().remove(m.id);await refresh();report.textContent='Local archive removed.';});
+ const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Cancel';cancel.onclick=()=>active?.abort();buttons.append(cancel);panel.append(buttons,report);container.append(panel);
+ panel.addEventListener('toggle',()=>{if(panel.open)refresh().catch(e=>report.textContent=e.message);});window.addEventListener('sculta-native-pause',()=>active?.abort());
+}

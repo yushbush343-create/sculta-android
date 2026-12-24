@@ -12,7 +12,7 @@ const MAX_BYTES=25*1024*1024,STORE_BYTES=64*1024*1024,MAX_SOURCES=12;
 const stableId=v=>typeof v==='string'&&/^[A-Za-z0-9._:-]{1,128}$/.test(v);
 export async function inspectExternalProject(input,{bundle=false}={}){
  if(!(input instanceof Uint8Array)||!input.length||input.length>MAX_BYTES)throw Error('Invalid external saved project size.');
- const bytes=input.slice(),projectBytes=bundle?(await readProjectBundle(bytes,{limitBytes:MAX_BYTES})).projectBytes:bytes;
+ const bytes=input.slice(),projectBytes=bundle?(await readProjectBundle(bytes,{limitBytes:MAX_BYTES,allowPins:false})).projectBytes:bytes;
  const decoded=unpackProject(projectBytes),{project}=decoded;
  if(!stableId(project.id))throw Error('External project lacks a stable identity.');
  if(project.rigs?.length||project.animationTracks?.length||project.stripDraft)throw Error('Use a saved static external project without rig or animation edits.');
@@ -34,6 +34,49 @@ export async function inspectExternalProject(input,{bundle=false}={}){
  }
  if(!candidates.length)throw Error('No compatible static indexed external meshes with stable IDs. Save source project using current Sculta first.');
  return {bytes,scene,projectId:project.id,label:project.name,sha256:await sha256(bytes),byteLength:bytes.length,bundle,candidates};
+}
+export function externalPinsInProject(projectBytes){
+ const decoded=unpackProject(projectBytes),project=decoded.project;
+ const scene=decoded.bytes??(project.sceneSnapshot?base64ToBytes(project.sceneSnapshot.data):null);
+ if(!scene)return [];
+ const doc=verifyBytes(scene,'glb'),refs=[];
+ for(const node of doc.nodes??[]){
+  const pin=node.extras?.scultaSceneManagement?.linkedProject;
+  if(pin==null)continue;
+  const ref=validateLinkedProject(pin);
+  if(ref.projectId===project.id)throw Error('External project self-reference.');
+  refs.push(ref);
+ }
+ return refs;
+}
+export async function gatherExternalPins(projectBytes,read){
+ const refs=externalPinsInProject(projectBytes),unique=new Map();
+ for(const ref of refs){
+  const old=unique.get(ref.sha256);
+  if(old){if(old.projectId!==ref.projectId||old.bytes.length!==ref.byteLength)throw Error('Conflicting external project pins.');continue;}
+  const entry=await read(ref.sha256);
+  if(!entry||await externalProjectStatus(ref,()=>entry)!=='available')throw Error('Missing or changed external project source '+ref.label+'. Reimport the exact source before bundling.');
+  unique.set(ref.sha256,{projectId:ref.projectId,bytes:entry.bytes,sha256:ref.sha256,bundle:entry.bundle});
+ }
+ return [...unique.values()];
+}
+export async function preparePortablePins(projectBytes,pins){
+ const refs=externalPinsInProject(projectBytes),records=[];
+ if(!Array.isArray(pins)||pins.length>MAX_SOURCES)throw Error('Invalid portable external project pins.');
+ const required=new Map();
+ for(const ref of refs){const prior=required.get(ref.sha256)??[];prior.push(ref);required.set(ref.sha256,prior);}
+ const seen=new Set();
+ for(const pin of pins){
+  const matches=required.get(pin.sha256);if(!matches?.length||seen.has(pin.sha256))throw Error('Unexpected external project pin in bundle.');
+  const record=await inspectExternalProject(pin.bytes,{bundle:pin.bundle});
+  if(record.sha256!==pin.sha256||record.projectId!==pin.projectId||matches.some(ref=>ref.projectId!==record.projectId||ref.byteLength!==record.byteLength||!record.candidates.some(c=>c.id===ref.objectId)))
+    throw Error('External project pin does not match the linked source identity.');
+  records.push(record);seen.add(pin.sha256);
+ }
+ // Legacy bundles can omit all source pins; baked local meshes remain usable.
+ // New portable bundles require all references to avoid silent partial recovery.
+ if(pins.length&&[...required.keys()].some(hash=>!seen.has(hash)))throw Error('Portable bundle missing required external source pin.');
+ return records;
 }
 function disposeTree(root){
  const geometry=new Set(),materials=new Set(),textures=new Set();
@@ -92,21 +135,47 @@ export async function openExternalSourceStore(indexedDB=globalThis.indexedDB){
   const row=await request(tx.objectStore('sources').get(hash));await done;
   return row&&{...row,bytes:new Uint8Array(row.bytes)};
  }
- async function put(record){
-  if(!(record.bytes instanceof Uint8Array)||record.bytes.length!==record.byteLength||record.byteLength<1||record.byteLength>MAX_BYTES||record.sha256!==await sha256(record.bytes))
+ async function install(records){
+  if(!Array.isArray(records)||records.length>MAX_SOURCES)throw Error('Too many external project source files.');
+  // Snapshot input before hashing. Validate every member prior to opening a write transaction.
+  const captured=records.map(record=>{
+   if(!(record.bytes instanceof Uint8Array)||record.bytes.length!==record.byteLength||record.byteLength<1||record.byteLength>MAX_BYTES)
     throw Error('External source bytes do not match pin.');
-  const bytes=record.bytes.slice();
-  if(record.sha256!==await sha256(bytes))throw Error('External source changed before storage.');
+   return {...record,bytes:record.bytes.slice()};
+  });
+  const hashes=new Set();
+  for(const row of captured){
+   if(hashes.has(row.sha256)||row.sha256!==await sha256(row.bytes))throw Error('Duplicate or changed external source pin.');
+   hashes.add(row.sha256);
+  }
+  const tx=db.transaction('sources','readwrite'),done=complete(tx);done.catch(()=>{});
+  const installed=[],marker=crypto.randomUUID();
+  try{
+   const store=tx.objectStore('sources');let count=0,total=0;
+   await new Promise((ok,fail)=>{const r=store.index('size').openKeyCursor();r.onerror=()=>fail(r.error);r.onsuccess=()=>{const cursor=r.result;if(!cursor)return ok();count++;total+=cursor.key;cursor.continue();};});
+   for(const row of captured){
+    const existing=await request(store.get(row.sha256));
+    if(existing){
+     if(existing.size!==row.bytes.length||existing.bundle!==Boolean(row.bundle)||new Uint8Array(existing.bytes).some((b,i)=>b!==row.bytes[i]))throw Error('Stored source content conflicts with pin.');
+     continue;
+    }
+    count++;total+=row.bytes.length;
+    if(count>MAX_SOURCES||total>STORE_BYTES)throw Error('External project source store is full; remove unused local sources.');
+    store.add({bytes:row.bytes.buffer,size:row.bytes.length,bundle:row.bundle===true,label:row.label,marker},row.sha256);
+    installed.push({sha256:row.sha256,marker});
+   }
+   await done;return installed;
+  }catch(error){try{tx.abort();}catch{}await done.catch(()=>{});throw error;}
+ }
+ async function put(record){await install([record]);}
+ async function rollback(entries){
+  if(!entries.length)return;
   const tx=db.transaction('sources','readwrite'),done=complete(tx);done.catch(()=>{});
   try{
-   const store=tx.objectStore('sources'),existing=await request(store.get(record.sha256));
-   if(existing){
-    if(existing.size!==bytes.length||new Uint8Array(existing.bytes).some((b,i)=>b!==bytes[i]))throw Error('Stored source content conflicts with pin.');
-   }else{
-    let count=0,total=0;
-    await new Promise((ok,fail)=>{const r=store.index('size').openKeyCursor();r.onerror=()=>fail(r.error);r.onsuccess=()=>{const cursor=r.result;if(!cursor)return ok();count++;total+=cursor.key;cursor.continue();};});
-    if(count>=MAX_SOURCES||total+bytes.length>STORE_BYTES)throw Error('External project source store is full; remove unused local sources.');
-    store.add({bytes:bytes.buffer,size:bytes.length,bundle:record.bundle===true,label:record.label},record.sha256);
+   const store=tx.objectStore('sources');
+   for(const {sha256,marker} of entries){
+    const row=await request(store.get(sha256));
+    if(row?.marker===marker)store.delete(sha256);
    }
    await done;
   }catch(error){try{tx.abort();}catch{}await done.catch(()=>{});throw error;}
@@ -115,5 +184,5 @@ export async function openExternalSourceStore(indexedDB=globalThis.indexedDB){
   if(!/^[a-f0-9]{64}$/.test(hash))throw Error('Invalid external source hash.');
   const tx=db.transaction('sources','readwrite'),done=complete(tx);done.catch(()=>{});tx.objectStore('sources').delete(hash);await done;
  }
- return {get,put,remove,close:()=>db.close()};
+ return {get,put,install,rollback,remove,close:()=>db.close()};
 }

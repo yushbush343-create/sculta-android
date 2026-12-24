@@ -29,6 +29,14 @@ public class ImportFilePolicyTest {
     }
 
     @Test
+    public void streamedCacheFilesUseBoundedNormalImport() {
+        assertTrue(ImportFilePolicy.supports("Changing.SCULTACACHE"));
+        assertEquals(1000000, ImportFilePolicy.byteLimit("Changing.SCULTACACHE", 1000000));
+        assertFalse(ImportFilePolicy.supports("Changing.scultacache.zip"));
+        assertFalse(ImportFilePolicy.supports("Source.abc"));
+    }
+
+    @Test
     public void establishedProjectAndMeshFormatsKeepTheNormalLimit() {
         for (String name : new String[]{"project.scultaproject", "asset.glb", "asset.obj", "asset.stl", "script.sculta", "readme.txt"}) {
             assertTrue(ImportFilePolicy.supports(name));
