@@ -52,21 +52,24 @@ with sync_playwright() as p:
           const h=new T.Vector3().setFromMatrixPosition([...v.riggedMeshes.values()][0].bones.values().next().value.matrixWorld),c=new T.PerspectiveCamera(35,4/3,.01,100);c.position.set(h.x+3.2,h.y+.4,h.z-1.2);c.lookAt(h.x,h.y,h.z);v.renderer.setSize(640,480,false);v.renderer.render(v.scene,c);return v.renderer.domElement.toDataURL('image/png').split(',')[1];}""")
         Path(sys.argv[1]).write_bytes(base64.b64decode(png))
     page.evaluate("()=>{window.NativeBridge={saveExport:(n,m,b)=>window.bytes=b}}")
+    # The person's own wave is switched off, so that bones the walk does not key are at rest here and in the file.
+    page.evaluate("()=>{const v=window.testView;v.selectImportedClip(v.importedClips.length);v.seekAnimation(0);}")
     page.select_option('#export-format','glb');page.click('#export-button');page.wait_for_function('()=>!!window.bytes')
     raw=base64.b64decode(page.evaluate('window.bytes'));doc=json.loads(raw[20:20+struct.unpack_from('<I',raw,12)[0]])
     skirted={doc['nodes'][c['target']['node']]['name'] for a in doc['animations'] for c in a['channels'] if 'Skirt' in doc['nodes'][c['target']['node']]['name']}
     assert skirted, [a.get('name') for a in doc['animations']]
     # Read the file back and compare the moving cape with the editor at its own keys.
     again=page.evaluate("""async()=>{const T=await import('./vendor/three/build/three.module.js'),{GLTFLoader}=await import('./vendor/three/examples/jsm/loaders/GLTFLoader.js'),v=window.testView;
+      (await import('./js/cloth-bake.mjs')).playCloth(v,true);
       const gltf=await new GLTFLoader().parseAsync(Uint8Array.from(atob(window.bytes),c=>c.charCodeAt(0)).buffer,'');
       const capes=[];gltf.scene.traverse(m=>{if(m.name.startsWith('Cape')&&m.isMesh) capes.push(m);});
-      const clip=gltf.animations.find(c=>c.tracks.some(t=>t.name.includes(capes[0].uuid)||t.name.startsWith(capes[0].name))),mixer=new T.AnimationMixer(gltf.scene);
+      const clip=gltf.animations.find(c=>c.name==='Timeline'),mixer=new T.AnimationMixer(gltf.scene);
       const action=mixer.clipAction(clip).setLoop(T.LoopOnce);action.clampWhenFinished=true;action.play();
       const worst=[];for(const k of [0,17,45,90,clip.duration*30|0]){const t=Math.fround(clip.duration*k/Math.round(clip.duration*30));mixer.setTime(t);gltf.scene.updateMatrixWorld(true);
         const got=[],q=new T.Vector3();for(const m of capes){const p=m.geometry.attributes.position,d=m.geometry.morphAttributes.position;for(let i=0;i<p.count;i++){q.fromBufferAttribute(p,i);m.morphTargetInfluences.forEach((w,n)=>{if(w) q.addScaledVector(new T.Vector3().fromBufferAttribute(d[n],i),w);});got.push(...q.applyMatrix4(m.matrixWorld).toArray());}}
         v.seekAnimation(t);worst.push(far(got,capeNow()));}
       return {worst,duration:clip.duration,targets:capes[0].geometry.morphAttributes.position.length,live:capeNow().length/3};}""")
-    print('glb',len(raw),'bytes',again)
+    print('glb',len(raw),'bytes',[a['name'] for a in doc['animations']],again)
     assert max(again['worst'])<=1e-4, again
     # A second export uses the same bake; the live cape is still there afterwards.
     assert page.evaluate("()=>capeNow().length")==again['live']*3

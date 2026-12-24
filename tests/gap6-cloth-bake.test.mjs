@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import * as T from '../app/src/main/assets/vendor/three/build/three.module.js';
 import {baseMesh} from '../app/src/main/assets/js/bases.mjs';
 import {outfit,fit,defaults,skinOutfits} from '../app/src/main/assets/js/wardrobe.mjs';
-import {bakeCloth,clothMeshes,showCloth,CLOTH_SECONDS} from '../app/src/main/assets/js/cloth-bake.mjs';
+import {bakeCloth,clothMeshes,exportCloth,showCloth,CLOTH_SECONDS} from '../app/src/main/assets/js/cloth-bake.mjs';
 
 const made=(hair='none')=>{
   const mesh=baseMesh({kind:'human',width:100,legs:100,head:100}),root=new T.Group();root.add(mesh);
@@ -38,10 +38,10 @@ test('exported morph targets put every vertex where the editor shows it',()=>{
   const {mesh,state}=made('cards'),pose=run(mesh),baked=bakeCloth(mesh,state,pose,1);
   const shown=[10,30].map(k=>{pose(baked.times[k]);showCloth(mesh,state,baked,baked.times[k]);mesh.updateMatrixWorld(true);
     return state.parts.map(p=>{const a=p.mesh.geometry.attributes.position,v=new T.Vector3();return Array.from({length:a.count},(_,i)=>v.fromBufferAttribute(a,i).applyMatrix4(p.mesh.matrix).toArray()).flat();});});
-  const out=clothMeshes(mesh,state,baked,pose);
+  const out=clothMeshes(mesh,state,[baked],[pose]);
   assert.equal(outfit(mesh),undefined,'the live parts are out of the scene');
   skinOutfits(mesh,out.parts)();
-  const mixer=new T.AnimationMixer(mesh);mixer.clipAction(new T.AnimationClip('c',-1,out.tracks)).setLoop(T.LoopOnce).play().clampWhenFinished=true;
+  const mixer=new T.AnimationMixer(mesh);mixer.clipAction(new T.AnimationClip('c',-1,out.tracks[0])).setLoop(T.LoopOnce).play().clampWhenFinished=true;
   [10,30].forEach((k,n)=>{
     mixer.setTime(baked.times[k]);
     mesh.children.filter(c=>c.morphTargetInfluences).forEach((copy,part)=>{
@@ -57,4 +57,18 @@ test('exported morph targets put every vertex where the editor shows it',()=>{
   });
   out.undo();
   assert.equal(outfit(mesh),state);
+});
+test('every exported clip gets its own cloth motion; too long a file keeps the cloth skinned',()=>{
+  const {mesh,root,state}=made();mesh.name='Body';
+  const move=(name,to,seconds=1)=>new T.AnimationClip(name,-1,[new T.VectorKeyframeTrack('Body.position',[0,seconds],[0,0,0,0,0,to])]);
+  const view={modelRoot:root,riggedMeshes:new Map([[mesh,{}]])},long=[move('a',1,CLOTH_SECONDS),move('b',1)];
+  const kept=exportCloth(view,long);assert.equal(kept.clips,long);assert.equal(kept.skip.size,0);
+  const out=exportCloth(view,[move('Walk',.8),move('Timeline',-.8)]);
+  const copy=mesh.children.find(c=>c.morphTargetInfluences),shapes=copy.geometry.morphAttributes.position.length;
+  assert.equal(shapes,61);assert.equal(mesh.position.z,0,'pose put back');
+  // Each clip's weights pick only its own shapes, and the two drapes differ.
+  const last=out.clips.map(c=>{const t=c.tracks.find(t=>t.name===copy.uuid+'.morphTargetInfluences');return t.values.slice(-shapes).indexOf(1);});
+  assert.deepEqual(last,[29,60]);
+  assert.notDeepEqual(copy.geometry.morphAttributes.position[29].array,copy.geometry.morphAttributes.position[60].array);
+  out.undo();assert.equal(outfit(mesh),state);
 });

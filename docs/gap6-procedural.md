@@ -105,7 +105,7 @@ Still open:
 - G6.19: no playback-speed review by eye; planted foot up to 0.54 leg heights behind during run-to-turn (round 3 figure); walking and running keep visibly bent knees and the run shows little flight; no phone.
 - G6.20: paws have no toe roll; no gallop, spine flex, attack or flight; legless and one-legged bodies unsupported; Spider and Crawler barely move their bodies.
 - G6.21: look-at, aim, reach and balance have no rendered check; obstacle boxes are axis-aligned, steering is local (stops in dead ends), arms and tail are unchecked, moving characters are ignored; creature terrain not rendered.
-- G6.22: no cloth bake or export (the wardrobe cape is live only and streams behind at low frame rates); loose chains are found by name only.
+- G6.22: closed in round 5, below.
 - G6.23: list-based editor, not a graph canvas; events are typed times, not raised by the scene; no runtime state machine or motion matching.
 
 ## Round 5: G6.19 and G6.20
@@ -138,3 +138,19 @@ Limits fixed before the code:
 - The cape in the exported GLB, reloaded in three.js, is within 1e-4 m of the editor's bake at the key times.
 - A looping clip's cloth ends where it starts (1e-6 m).
 - Custom-named loose chains are found; no body bone of a humanoid or creature rig is ever taken.
+
+Built:
+- Cloth (`cloth-bake.mjs`): the wardrobe cape and hair strips are baked over the rig's clip at 30 keys a second, settled first, and cross-faded when the clip loops. Playback and the playhead show the bake, so the frame rate no longer matters. It is made again after an edit.
+- GLB: each part leaves as a mesh with one morph target per key, baked separately for every clip in the file as that clip plays it.
+- Chains: by name as before; by shape on rigs with a recognised trunk (two or more skinned bones ending free, none named as body); or from the selected bone, with any names.
+
+Evidence (Node 22 and headless Chromium with software drawing; no phone):
+- `node --test tests/gap6-cloth-bake.test.mjs tests/gap6-loose-chains.test.mjs`
+- `python3 tests/procedural-cloth.py`: what playback leaves equals the playhead exactly, cape 9 cm behind the hips, reloaded GLB within 2.4e-7 m of the editor.
+- `python3 tests/procedural-touch.py` (tail picked by hand) and `tests/wardrobe-touch.py`, whose check of the exported hair now reads morph targets; same 0.1 degree limit.
+
+Limits:
+- The first Play after an edit freezes the interface while baking: 9.5 s for a 6 s walk here. Not measured on a phone.
+- Cloth stays skinned without sway in Roblox export, FBX, and GLB files whose clips add up to more than 30 s.
+- Cloth touches the body only: not itself across parts, hair chains or scenery.
+- How the motion looks has been judged from stills only.

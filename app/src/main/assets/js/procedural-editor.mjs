@@ -92,6 +92,7 @@ export function installProceduralPanel({view,save,panel=document.querySelector('
     <div class="graph-actions"><button data-do="raise">Raise at the playhead</button></div>
     <p class="graph-help">Raise works during playback: the machine takes the event at that moment and the motion continues from there. A mesh named event_door raises “door” when the character walks into it; being turned aside by an obstacle raises “blocked”.</p>
     <div class="graph-fields">${number('swing','Swing of loose parts',.5,.05,1,.05)}${number('gravity','Gravity on loose parts',.15,0,1,.05)}</div>
+    <div class="graph-fields">${select('chains','Loose parts',[['','Find automatically'],['selected','From the selected bone']])}</div>
     <div class="graph-actions"><button data-do="secondary">Trail tails and hair</button></div>
     <div class="graph-fields"><label>Behaviour name<input name="name" maxlength="40"></label>${select('saved','Saved in this project',[])}</div>
     <div class="graph-actions"><button data-do="keep">Save behaviour</button><button data-do="load">Load</button><button data-do="forget">Delete</button></div>
@@ -198,7 +199,7 @@ export function installProceduralPanel({view,save,panel=document.querySelector('
     secondary(){
       const {v,mesh,state}=rigged(),tracks=[...state.tracks.values()],duration=Math.max(0,...tracks.map(t=>t.keyframes.at(-1)?.time??0));
       if(!duration) throw Error('Bake or key a motion first.');
-      const made=secondaryMotion(mesh,state.bones,state.rig,tracks,duration,{swing:field('swing').valueAsNumber,gravity:field('gravity').valueAsNumber});
+      const made=secondaryMotion(mesh,state.bones,state.rig,tracks,duration,{swing:field('swing').valueAsNumber,gravity:field('gravity').valueAsNumber,from:field('chains').value?state.activeBoneId:undefined});
       const note=apply(v,state,made.tracks);status.textContent=`Trailed ${made.loose.length} loose bones over ${duration.toFixed(2)} s.`+note;
     },
     bake(settings){

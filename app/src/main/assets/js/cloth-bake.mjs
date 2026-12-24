@@ -1,6 +1,7 @@
 // The wardrobe cloth over a whole clip. It is worked out once at a fixed rate, so playback looks the same at any frame rate,
 // and it leaves in a GLB as morph targets.
 import * as T from '../vendor/three/build/three.module.js';
+import {clipPose} from './springs.mjs';
 import {advance,capture,outfit,place,reset,saveDrape,vertices} from './wardrobe.mjs';
 
 export const CLOTH_RATE=30;
@@ -36,12 +37,13 @@ export function showCloth(mesh,state,{times,frames},time){
   place(mesh,state,frames[k].map((a,n)=>a.map((x,i)=>x+(frames[k+1][n][i]-x)*u)));
 }
 
-// For export: each part becomes a plain mesh under the body with a morph target per key, and one weights track that
-// steps through them. pose(t) is needed because hair strips are turned with their bone. Returns the tracks and an undo.
-export function clothMeshes(mesh,state,baked,pose){
-  const {times,frames}=baked,tracks=[],undo=[];
+// For export: each part becomes a plain mesh under the body with a morph target per key of every bake, and each bake gets
+// a weights track that steps through its own. poses[n](t) is needed because hair strips are turned with their bone.
+// Returns the tracks of each bake and an undo.
+export function clothMeshes(mesh,state,bakes,poses){
+  const tracks=bakes.map(()=>[]),undo=[];
   const shapes=state.parts.map(()=>[]);
-  times.forEach((t,k)=>{pose(t);state.parts.forEach((p,n)=>shapes[n].push(vertices(mesh,p,frames[k][n])));});
+  bakes.forEach(({times,frames},b)=>times.forEach((t,k)=>{poses[b](t);state.parts.forEach((p,n)=>shapes[n].push(vertices(mesh,p,frames[k][n])));}));
   state.parts.forEach((p,n)=>{
     const geometry=p.mesh.geometry.clone(),normals=a=>{const g=new T.BufferGeometry();g.setIndex(geometry.index);g.setAttribute('position',new T.BufferAttribute(a,3));g.computeVertexNormals();return g.attributes.normal.array;};
     const [first]=shapes[n],base=normals(first);
@@ -50,11 +52,15 @@ export function clothMeshes(mesh,state,baked,pose){
     geometry.morphAttributes.position=shapes[n].slice(1).map(a=>new T.BufferAttribute(a.map((x,i)=>x-first[i]),3));
     geometry.morphAttributes.normal=shapes[n].slice(1).map(a=>new T.BufferAttribute(normals(a).map((x,i)=>x-base[i]),3));
     geometry.computeBoundingSphere();
-    const copy=new T.Mesh(geometry,p.mesh.material),size=times.length-1;
+    const copy=new T.Mesh(geometry,p.mesh.material),size=shapes[n].length-1;
     copy.name=p.mesh.name;copy.visible=p.mesh.visible;
-    const weights=new Float32Array(times.length*size);
-    for(let k=1;k<=size;k++) weights[k*size+k-1]=1;
-    tracks.push(new T.NumberKeyframeTrack(copy.uuid+'.morphTargetInfluences',times,weights));
+    let shape=0;
+    bakes.forEach(({times},b)=>{
+      // Target i holds shape i+1; the first shape is the mesh itself.
+      const weights=new Float32Array(times.length*size);
+      for(let k=0;k<times.length;k++,shape++) if(shape) weights[k*size+shape-1]=1;
+      tracks[b].push(new T.NumberKeyframeTrack(copy.uuid+'.morphTargetInfluences',times,weights));
+    });
     p.mesh.removeFromParent();mesh.add(copy);
     undo.push(()=>{copy.removeFromParent();mesh.add(p.mesh);geometry.dispose();});
   });
@@ -102,15 +108,25 @@ export function playCloth(view,build){
   }
   return shown;
 }
-// Adds the baked cloth to the scene and to the authored clips of an export. skip: parts that must not be skinned as well.
+// Bakes the cloth for every clip of an export, each as the file will play it, and adds it to the scene and to the clips.
+// skip: parts that must not be skinned as well.
+// shortcut: all clips together are held to CLOTH_SECONDS; a file with more keeps its cloth skinned, without sway.
 export function exportCloth(view,clips){
-  const tracks=[],skip=new Set(),undo=[],authored=view.importedClips?.length??0;
-  if(clips.length>authored) for(const item of clothed(view)){
-    const baked=current(view,item,true);
-    if(!baked) continue;
-    const made=keepPose(view,()=>clothMeshes(item.mesh,item.state,baked,t=>view.applyAnimationPose(t)));
-    tracks.push(...made.tracks);made.parts.forEach(p=>skip.add(p));undo.push(made.undo);
+  const skip=new Set(),undo=[],added=clips.map(()=>[]);
+  const fits=clips.length&&clips.every(c=>c.duration>0)&&clips.reduce((s,c)=>s+c.duration,0)<=CLOTH_SECONDS;
+  if(fits) for(const mesh of view.riggedMeshes.keys()){
+    const state=outfit(mesh);
+    if(!state) continue;
+    const made=keepPose(view,()=>{
+      const poses=clips.map(c=>clipPose(view.modelRoot,c));
+      // Cloth contact magnifies the smallest difference, so where the file plays what the editor plays, its bake is used.
+      const rig=view.riggedMeshes.get(mesh);
+      const bake=(c,i)=>c.name==='Timeline'&&!view.importedAction&&c.duration===view.springTime?.(rig)&&current(view,{mesh,state,rig,duration:c.duration},true)||
+        bakeCloth(mesh,state,t=>{poses[i](t);view.modelRoot.updateMatrixWorld(true);},c.duration);
+      return clothMeshes(mesh,state,clips.map(bake),poses);
+    });
+    made.tracks.forEach((t,i)=>added[i].push(...t));made.parts.forEach(p=>skip.add(p));undo.push(made.undo);
   }
   return {skip,undo:()=>undo.forEach(f=>f()),
-    clips:tracks.length?clips.map((c,i)=>i<authored?c:Object.assign(new T.AnimationClip(c.name,c.duration,[...c.tracks,...tracks]),{userData:c.userData})):clips};
+    clips:skip.size?clips.map((c,i)=>Object.assign(new T.AnimationClip(c.name,c.duration,[...c.tracks,...added[i]]),{userData:c.userData})):clips};
 }
