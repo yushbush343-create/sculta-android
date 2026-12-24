@@ -93,7 +93,16 @@ export function lockFeet(motion, { ground, height, speed, heightFraction = 0.05,
     const clearance = rest.get(id)[1] - floor, positions = worlds.map(w => w.positions.get(id));
     const found = detectContacts(positions, times, { ground: level, ankle: clearance, height, speed, minDuration: 0 });
     const lasts = ([a, b]) => times[b] - times[a];
-    const spans = found.filter(s => lasts(s) >= minDuration - 1e-9), longest = Math.max(0, ...found.map(lasts));
+    const rel = positions.map(p => p[1] - level(p[0], p[2]));
+    // The combined 3-D speed test can admit the first rising/last falling
+    // swing sample. Trim these by vertical speed relative to the surface,
+    // retaining the detected minimum duration before trimming sub-frame edges.
+    const slopeLimit = .1 * size;
+    const spans = found.filter(s => lasts(s) >= minDuration - 1e-9).map(([a,b])=>{
+      while (a<b && a>0 && (rel[a]-rel[a+1])/(times[a+1]-times[a])>slopeLimit) a++;
+      while (a<b && b<times.length-1 && (rel[b]-rel[b-1])/(times[b]-times[b-1])>slopeLimit) b--;
+      return [a,b];
+    }), longest = Math.max(0, ...found.map(lasts));
     const planted = (x, z) => [x, level(x, z) + clearance, z];
     const mean = ([a, b], k) => positions.slice(a, b + 1).reduce((s, p) => s + p[k], 0) / (b - a + 1);
     return { id, positions, spans, longest, planted, lock: span => planted(mean(span, 0), mean(span, 2)) };
@@ -115,8 +124,58 @@ export function lockFeet(motion, { ground, height, speed, heightFraction = 0.05,
     const weight = times.map((_, i) => Math.max(heel.weight[i], ball?.weight[i] ?? 0));
     const target = ankle.positions.map((p, i) => p.map((v, k) =>
       v + (ball ? ball.delta[i][k] + (1 - ball.weight[i]) * heel.delta[i][k] : heel.delta[i][k])));
+    // On a short, ordinary swing between contacts, remove the velocity jumps
+    // introduced by snapping the adjacent contact samples to fixed anchors.
+    // Preserve the authored apex height; do not apply this stride model to a
+    // dragged foot, a long/compound step, a rolling toe, or a non-flat surface.
+    if (!ball) for (let a = 0; a + 1 < times.length; a++) {
+      if (weight[a] !== 1 || weight[a + 1] === 1) continue;
+      let b = a + 1;
+      while (b < times.length && weight[b] !== 1) b++;
+      const hasNextPlant = b < times.length;
+      if (!hasNextPlant) b = times.length - 1;
+      if (b - a - 1 < 2 || times[b] - times[a] > 0.8) continue;
+      const original = target.slice(a, b + 1), end = original.at(-1), start = original[0];
+      const groundY = level(start[0], start[2]);
+      if (original.some(p => Math.abs(level(p[0], p[2]) - groundY) > 1e-5)) continue;
+      const lift = Math.max(0, ...original.map((p, j) => p[1] - (start[1] + (end[1] - start[1]) * j / (b - a))));
+      if (lift < .01 * size || Math.abs(end[1] - start[1]) > .025 * size) continue;
+      // A clip may end at a landing before a full contact can be detected.
+      // At a cut in mid-air keep the authored trajectory and exit velocity.
+      if (!hasNextPlant) {
+        const lastStep = Math.hypot(...end.map((v, k) => v - original.at(-2)[k]));
+        if (lastStep / (times[b] - times[b - 1]) > .15 * size) continue;
+      }
+      const dx = end[0] - start[0], dz = end[2] - start[2], travel2 = dx * dx + dz * dz;
+      if (travel2 < 1e-8) continue;
+      // Preserve bends and deliberate sideways or backward kicks.
+      const along = p => ((p[0] - start[0]) * dx + (p[2] - start[2]) * dz) / travel2;
+      if (original.some((p, j) => {
+        const u = along(p), off = Math.hypot(p[0] - start[0] - u * dx, p[2] - start[2] - u * dz);
+        return off > .025 * size || (j && u < along(original[j - 1]) - .05);
+      })) continue;
+      const sw = [];
+      for (let i = a + 1; i < b; i++) {
+        const t = (times[i] - times[a]) / (times[b] - times[a]);
+        // Ease in/out with bounded acceleration; unlike a hard held/linear
+        // join this has zero velocity at both planted endpoints.
+        const u = t < .5 ? 2 * t * t : 1 - 2 * (1 - t) ** 2;
+        const p = start.map((v, k) => v + u * (end[k] - v));
+        p[1] += lift * Math.sin(Math.PI * t) ** 2;
+        sw.push(p);
+      }
+      if (sw.some(p => Math.abs(level(p[0], p[2]) - groundY) > 1e-5 || p[1] < groundY)) continue;
+      for (let i = a + 1; i < b; i++) {
+        target[i] = sw[i - a - 1];
+        weight[i] = Math.max(weight[i], Number.EPSILON);
+      }
+      a = b - 1;
+    }
     const reach = [[thigh, knee], [knee, foot]].reduce((s, [a, b]) => s + Math.hypot(...rest.get(a).map((v, k) => v - rest.get(b)[k])), 0);
-    return { chain, ankle, toe, weight, target, reach: reach * 0.999 };
+    // Reserve 2% of extension (roughly 23° flex for equal segments) when
+    // placing the pelvis. Near-straight IK has an ill-conditioned knee:
+    // millimetres of reach error otherwise create visible centimetre pops.
+    return { chain, ankle, toe, weight, target, reach: reach * 0.98 };
   });
   // Lower the pelvis where a planted foot is out of reach, then widen and smooth so it never pops.
   const need = times.map((_, i) => Math.max(0, ...legs.filter(l => l.weight[i]).map(l => {

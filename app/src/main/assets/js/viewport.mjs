@@ -50,7 +50,7 @@ import { collectSceneItems, toArrayBuffer } from './scene-tree.mjs';
 import { mergeVertices } from '../vendor/three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFExporter } from '../vendor/three/examples/jsm/exporters/GLTFExporter.js';
 import { restoreModifiers, createModifier, evaluateModifierStack, updateModifier, moveModifier, removeModifier } from './modifier-core.mjs';
-import {exportCloth,playCloth} from './cloth-bake.mjs';
+import {exportCloth,playCloth,prepareClothPlayback,cancelClothPreparation} from './cloth-bake.mjs';
 import { MATERIAL_PRESETS, createMaterialSettings, updateMaterialSettings } from './material-core.mjs';
 import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices, extrudeSelectedFaces, insetSelectedFaces, bevelSelectedEdges, shouldShowObjectBounds, screenSpaceMarkerRadius } from './mesh-edit-core.mjs';
 import { createAnimationTrack, upsertKeyframe, compileAnimationTrack, animationDuration, animationTimelineEnd } from './animation-core.mjs';
@@ -1865,26 +1865,64 @@ export class ScultaViewport {
     this.frameId = requestAnimationFrame(this.animate);
     if(this.renderingFilm) return;
     const now=performance.now();
-    if(this.performanceProfile) {
+    if(this.performanceProfile&&!this.clothPreparing&&!this.cinematicPreparing) {
       const next=frameDue(this.lastPreviewFrame,now,this.performanceProfile.fps);
       if(next===null) return;
       this.lastPreviewFrame=next;
     }
-    this.controls.update();
-    this.updateAnimationPlayback(now);
+    const cameraChanged=this.controls.update();
+    // A cold or edited cloth clip prepares a small deterministic slice per frame.
+    // Hold timeline time while preparing rather than skipping over part of the animation.
+    let clothPending=false,playbackNow=now;
+    const requestingCloth=this.hasWardrobe&&!this.savingWardrobe&&this.animationPlaying;
+    if(requestingCloth){
+      const wasPreparing=this.clothPreparing;
+      try{
+        const {pending,progress}=prepareClothPlayback(this);
+        clothPending=this.clothPreparing=pending;this.clothProgress=progress;
+        if(pending||wasPreparing){
+          playbackNow=performance.now();this.animationStartedAt=playbackNow-this.animationCurrentTime*1000;
+        }
+        // UI updates need not rebuild all animation panels on every solver slice.
+        if(pending&&(!wasPreparing||now-(this.clothNoticeAt??-Infinity)>=200)||wasPreparing&&!pending){
+          this.clothNoticeAt=now;this.onAnimationChange(this.describeAnimation());
+        }
+      }catch(error){
+        this.clothPreparing=false;this.clothProgress=0;this.stopAnimation();
+        console.error('Cloth preparation failed:',error);
+      }
+    }else if(this.clothPreparing){
+      // Project export temporarily detaches garments, so retain private bake snapshots.
+      if(this.savingWardrobe&&this.animationPlaying){
+        clothPending=true;this.animationStartedAt=now-this.animationCurrentTime*1000;
+      }else{
+        cancelClothPreparation(this);this.clothPreparing=false;this.clothProgress=0;
+        this.onAnimationChange(this.describeAnimation());
+      }
+    }
+    if(!clothPending)this.updateAnimationPlayback(playbackNow);
     this.limbHandles?.sync();
     if(this.hasWardrobe&&!this.savingWardrobe){
       const seconds=Math.max(0,(now-(this.fabricFrame??now))/1000);
       this.fabricFrame=now;
       // A playing clip shows cloth baked at a fixed rate, the same at any frame rate. Stopping leaves it at the playhead.
       const playing=this.animationPlaying||this.cinematicPlaying;
-      const baked=playing||this.clothPlayed?playCloth(this,playing):null;
+      const baked=playing||this.clothPlayed?playCloth(this,false):null;
       this.clothPlayed=playing;
       this.modelRoot?.traverse(object=>{
         const state=outfit(object);
-        if(state&&!baked?.has(object)) simulateOutfit(object,state,seconds,state.playing||this.animationPlaying);
+        // A pending clip owns a private checkpoint. Do not advance a second live simulation
+        // for its garments while waiting for the complete, atomically published bake.
+        if(state&&!baked?.has(object)&&(!(clothPending||this.cinematicPreparing)||state.playing||!this.riggedMeshes?.has(object)))
+          simulateOutfit(object,state,seconds,state.playing||this.animationPlaying);
       });
     }
+    // The authored pose stays frozen while preparation works. Avoid flooding the GPU
+    // with identical frames while still drawing camera gestures and periodic editor updates.
+    if(clothPending||this.cinematicPreparing){
+      if(this.clothLastDraw!=null&&!cameraChanged&&!this.activePointers?.size&&now-this.clothLastDraw<200)return;
+      this.clothLastDraw=now;
+    }else this.clothLastDraw=null;
     this.retopo?.sync();
     this.poseMarks?.sync();
     this.updateVertexMarkerSizes();
@@ -2186,6 +2224,7 @@ export class ScultaViewport {
   }
 
   clearModel() {
+    cancelClothPreparation(this);this.clothPreparing=false;this.clothProgress=0;this.cinematicPreparing=false;
     resetUndoFloor(this);
     this.hasWardrobe=false;
     this.fabricFrame=null;
@@ -4246,6 +4285,8 @@ export class ScultaViewport {
     const selectedBoneTrack = rigState?.tracks.get(rigState.activeBoneId);
     return {
       playing: this.animationPlaying,
+      clothPreparing: !!this.clothPreparing,
+      clothProgress: this.clothProgress??0,
       currentTime: this.animationCurrentTime,
       duration: animationDuration(tracks),
       keyframeCount: tracks.reduce((count, track) => count + track.keyframes.length, 0),
@@ -4351,6 +4392,7 @@ export class ScultaViewport {
   }
 
   playAnimation(loop = true) {
+    this.cancelCinematicCloth?.();
     this.weights?.close();
     const duration = animationDuration(this.allAnimationTracks());
     if (duration <= 0 || !this.describeAnimation().canPlay) throw new Error('Add at least two keyframes on an object before playing.');
@@ -4361,6 +4403,7 @@ export class ScultaViewport {
   }
 
   stopAnimation() {
+    cancelClothPreparation(this);this.clothPreparing=false;this.clothProgress=0;
     this.animationPlaying = false;
     this.onAnimationChange(this.describeAnimation());
     return this.animationCurrentTime;
@@ -4631,6 +4674,7 @@ export class ScultaViewport {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    cancelClothPreparation(this);
     cancelAnimationFrame(this.frameId);
     this.adaptiveWorker?.dispose();this.adaptiveJob=null;
     this.poseMarks?.dispose();

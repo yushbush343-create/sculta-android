@@ -63,7 +63,9 @@ export function quaternionBetweenDirs(a, b) {
   const ub = normVec(b, [0, 0, 0]);
   if (vlen(ua) < 1e-9 || vlen(ub) < 1e-9) return quatIdentity();
   const d = dot(ua, ub);
-  if (d > 0.999999) return quatIdentity();
+  // A 0.0014 rad dead zone can leave ~0.5 mm residual foot drift on
+  // metre-scale rigs. Retain sub-degree corrections except roundoff.
+  if (d > 1 - 1e-12) return quatIdentity();
   if (d < -0.999999) {
     const axis = perpendicularHint(ua);
     return [axis[0], axis[1], axis[2], 0];

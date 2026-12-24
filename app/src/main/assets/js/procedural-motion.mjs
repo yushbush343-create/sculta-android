@@ -8,6 +8,7 @@ import {createAnimationTrack} from './animation-core.mjs';
 import {follow} from './followers.mjs';
 import {compileBehaviour} from './procedural-behaviour.mjs';
 import {steering,closest} from './procedural-path.mjs';
+import {humanLegs,humanUpper} from './procedural-human.mjs';
 
 const TAU=2*Math.PI,G=9.81,V=(x=0,y=0,z=0)=>new Vector3(x,y,z),UP=V(0,1,0),FWD=V(0,0,1);
 const clamp=(v,a=0,b=1)=>Math.min(b,Math.max(a,v)),mix=(a,b,t)=>a+(b-a)*t,ease=t=>{t=clamp(t);return t*t*(3-2*t);},frac=v=>v-Math.floor(v);
@@ -231,6 +232,7 @@ export function proceduralMotion(source,spec={},{height,obstacles=[],movers=[],f
   const floor=Math.min(...legs.map(l=>rig.rest.get(l.bones.at(-1)).p.y)),land=ground(spec.terrain,height),root=rig.order[0];
   for(const l of legs){
     const pts=l.bones.map(id=>rig.rest.get(id).p);l.foot=pts.at(-1);l.reach=pts.slice(1).reduce((n,p,i)=>n+p.distanceTo(pts[i]),0);l.tall=pts[0].y-floor;
+    l.minReach=pts.length===3?Math.abs(pts[0].distanceTo(pts[1])-pts[1].distanceTo(pts[2])):0;
     // Which way the middle joint bends at rest; a straight leg bends its knee forward.
     const line=l.line=pts.at(-1).clone().sub(pts[0]).normalize(),off=pts[1].clone().sub(pts[0]);off.sub(line.clone().multiplyScalar(off.dot(line)));
     l.bend=off.length()>.03*l.reach?off.normalize():FWD.clone();
@@ -247,7 +249,7 @@ export function proceduralMotion(source,spec={},{height,obstacles=[],movers=[],f
   // Whether a level foot put here would straddle a step or a block's edge.
   const straddles=(leg,at,yaw)=>{let last;for(let i=0;i<=8;i++){const p=leg.sole.heel.clone().lerp(leg.sole.tip,i/8).applyAxisAngle(UP,yaw).add(at),y=land(p.x,p.z);if(i&&Math.abs(y-last)>.05*L) return true;last=y;}return false;};
   const centre=legs.reduce((a,l)=>a.add(l.foot),V()).divideScalar(legs.length).setY(0);
-  const byZ=[...legs].sort((a,b)=>b.foot.z-a.foot.z),pairs=Math.ceil(legs.length/2),hops=legs.length===1;
+  const byZ=[...legs].sort((a,b)=>b.foot.z-a.foot.z),pairs=Math.ceil(legs.length/2),hops=legs.length===1,humanoid=humanLegs(legs);
   byZ.forEach((l,i)=>{
     const p=Math.floor(i/2),o=l.foot.x>0||hops?0:.5,at=name=>hops?0:frac(GAITS[name](p,o,pairs));l.pair=p;
     l.walk=at(gait==='auto'?'walk':gait);l.run=at(gait!=='auto'?gait:pairs===2?'trot':'walk');l.gallop=at(gait!=='auto'?gait:pairs===2?'gallop':'walk');
@@ -257,9 +259,15 @@ export function proceduralMotion(source,spec={},{height,obstacles=[],movers=[],f
   const accel=num(spec.accel,2.5,.1,20,'Acceleration');
   const wide=Math.max(...legs.map(l=>Math.abs(l.foot.x-centre.x)))+.18*L;
   const body={wide,centre:[centre.x,centre.z]};
+  // Keep splayed gaits within a dimensionless speed envelope: above it the short stance height causes rapid
+  // target changes and near-folded knees, despite long bones. Preserve requested speed in the authored segments;
+  // report a capped baked pace explicitly rather than silently skipping contacts.
+  const splayed=pairs===2&&legs.some(l=>l.minReach>.30*l.reach);
+  const maxSpeed=pairs>2?1.67*Math.sqrt(G*L):splayed?1.65*Math.sqrt(G*L):Infinity;
   const walk=()=>{
-    const free=travel(segments,accel,1/120);if(!spec.avoid||!(obstacles.length||movers.length)) return free;
-    const steer=steering(obstacles,movers,free.samples,1/120,body);return steer?travel(segments,accel,1/120,steer):free;
+    const pace=Number.isFinite(maxSpeed)?segments.map(s=>({...s,speed:Math.min(s.speed,maxSpeed)})):segments;
+    const free=travel(pace,accel,1/120);if(!spec.avoid||!(obstacles.length||movers.length)) return free;
+    const steer=steering(obstacles,movers,free.samples,1/120,body);return steer?travel(pace,accel,1/120,steer):free;
   };
   let path=walk();
   // Events from the scene depend on where the body goes, which depends on them: take them one at a time, in order.
@@ -276,16 +284,22 @@ export function proceduralMotion(source,spec={},{height,obstacles=[],movers=[],f
   const spot=(leg,t)=>{const b=bodyAt(t),at=b.place(V(leg.foot.x,0,leg.foot.z));at.y=land(at.x,at.z)+leg.foot.y;return {at,yaw:b.yaw};};
 
   // ---- footfalls
+  // A splayed, low body (for example a spider) has long limbs despite its low hip height.
+  // Use geometric reach to budget its stride, rather than forcing many very short steps.
+  const strideScale=pairs>2?Math.max(L,.70*legs.reduce((n,l)=>n+l.reach,0)/legs.length):L;
   const radius=Math.max(...legs.map(l=>Math.hypot(l.foot.x-centre.x,l.foot.z-centre.z))),state=legs.map(l=>({...spot(l,0),cycle:-1,swing:null}));
   const frames=[],plants=[],open=state.map((s,i)=>({bone:legs[i].bones.at(-1),from:0,at:s.at.toArray()}));
   let phi=0,steps=0,minPlanted=legs.length;
+  // A slow turn is a deliberate step, not a walk with tiny forward displacement.
+  const smoothTurn=(v,w)=>ease((Math.abs(w)-.3)/.8)*(1-ease(v/.5));
   for(let k=0;k<=N;k++){
     const t=duration*k/N,b=bodyAt(t),speed=Math.max(b.v,Math.abs(b.w)*radius),froude=speed*speed/(G*L),running=ease((froude-.35)/.3);
     // Four legs break from a trot into a gallop when they outgrow it.
     const gallop=gait==='auto'?(pairs===2&&!hops?ease(froude-2):0):gait==='gallop'?1:0;
     const own={walk:.66,trot:.46,pace:.46,bound:.36,gallop:.26}[gait];
     const duty=num(spec.duty,hops?mix(.5,.3,running):own??mix(mix(pairs===1?.6:.66,pairs===1?.28:pairs===2?.46:.55,running),.26,gallop),.2,.9,'Duty');
-    const stride=L*clamp((pairs===1?2.1:2.3)*froude**.3,.4,3);let period=clamp(stride/Math.max(speed,1e-3),.35,1.1);period=Math.min(period,1.1*L/(duty*Math.max(speed,1e-3)));
+    const stride=strideScale*clamp((pairs===1?2.1:2.3)*(speed*speed/(G*strideScale))**.3,.4,3);let period=clamp(stride/Math.max(speed,1e-3),.35,1.1);period=Math.min(period,1.1*strideScale/(duty*Math.max(speed,1e-3)));
+    const pivot=humanoid?smoothTurn(b.v,b.w):0;
     if(k) phi+=duration/N/period;
     state.forEach((s,i)=>{
       const leg=legs[i],beat=phi+mixPhase(mixPhase(leg.walk,leg.run,running),leg.gallop,gallop),u=frac(beat),cycle=Math.floor(beat);
@@ -309,14 +323,14 @@ export function proceduralMotion(source,spec={},{height,obstacles=[],movers=[],f
         const next=aim();s.swing.to=next.at;s.swing.yaw1=next.yaw;
         if(s.swing.w>=1){s.at=next.at;s.yaw=next.yaw;s.swing=null;open[i]={bone:leg.bones.at(-1),from:t,at:s.at.toArray()};}
       }else if(k&&(u>=duty&&u<duty+.5*(1-duty)&&cycle!==s.cycle||
-          Math.hypot(spot(leg,t).at.x-s.at.x,spot(leg,t).at.z-s.at.z)>.6*L|| // left far behind: step early
+          Math.hypot(spot(leg,t).at.x-s.at.x,spot(leg,t).at.z-s.at.z)>.6*strideScale|| // left far behind: step early
           pairs===1&&(spot(leg,t).at.x-s.at.x)*Math.sin(b.yaw)+(spot(leg,t).at.z-s.at.z)*Math.cos(b.yaw)>.4*L||
           // Speeding up outruns the clock, so a foot the body has passed does not wait for its turn.
-          (pairs===1||b.seg.speed>b.v+.1)&&state.every(o=>!o.swing)&&(spot(leg,t).at.x-s.at.x)*Math.sin(b.yaw)+(spot(leg,t).at.z-s.at.z)*Math.cos(b.yaw)>.34*L)){
+          (pairs===1||b.seg.speed>b.v+.1)&&state.every(o=>!o.swing)&&(spot(leg,t).at.x-s.at.x)*Math.sin(b.yaw)+(spot(leg,t).at.z-s.at.z)*Math.cos(b.yaw)>.34*strideScale)){
         s.cycle=cycle;
         const next=aim(),jitter=.04*L*variation,jx=jitter*(rnd()*2-1),jz=jitter*(rnd()*2-1);
         if(Math.hypot(next.at.x-s.at.x,next.at.z-s.at.z)>.04*L||Math.abs(next.yaw-s.yaw)>.12){
-          s.swing={w:0,jx,jz,from:s.at,to:next.at,yaw0:s.yaw,yaw1:next.yaw,lift:L*(hops?.18:mix(.1,pairs===1?.3:.18,running))*(1+.2*variation*(rnd()*2-1))};
+          s.swing={w:0,jx,jz,from:s.at,to:next.at,yaw0:s.yaw,yaw1:next.yaw,lift:L*(hops?.18:mix(mix(.1,.18,pivot),humanoid?mix(.3,.20,ease((b.v-3.2)/2.5)):pairs===1?.3:.18,running))*(1+.2*variation*(rnd()*2-1))};
           plants.push({...open[i],to:t});open[i]=null;steps++;
         }
       }
@@ -324,7 +338,7 @@ export function proceduralMotion(source,spec={},{height,obstacles=[],movers=[],f
     const feet=state.map((s,i)=>{
       if(!s.swing) return {at:s.at,yaw:s.yaw,down:true};
       // A running heel kicks up as soon as it leaves, so that both feet are clear of the ground together.
-      const {w,from,to,yaw0,yaw1,lift}=s.swing,e=ease(w),at=from.clone().lerp(to,e),arch=Math.sin(Math.PI*w**mix(1,.65,running));
+      const {w,from,to,yaw0,yaw1,lift}=s.swing,e=ease(w),at=from.clone().lerp(to,e),arch=pairs>1?Math.sin(Math.PI*w)**1.5:mix(Math.sin(Math.PI*w**mix(1,.65,running)),Math.sin(Math.PI*mix(w,w**.8,running))**2,humanoid?ease((b.v-3.2)/2.5):0);
       at.y=Math.max(at.y,land(at.x,at.z)+legs[i].foot.y)+lift*arch;
       return {at,yaw:mix(yaw0,yaw1,e),down:w<=0}; // the frame a foot lifts still belongs to its stance
     });
@@ -367,6 +381,10 @@ export function proceduralMotion(source,spec={},{height,obstacles=[],movers=[],f
   const named=re=>rig.order.filter(id=>re.test(rig.byId.get(id).name)||re.test(id)),used=new Set(legs.flatMap(l=>l.bones));
   const spine=named(/^(spine\d*|chest)$/i),head=named(/^(neck|head)$/i),arms=named(/^(left|right)?(upperarm|shoulder)(\.[lr])?$/i).filter(id=>!used.has(id)&&rig.kids.get(id).length);
   const tails=named(/^tail/i),wings=named(/wing/i),depth=(id,list)=>{let n=0;for(let p=rig.parent(id);list.includes(p);p=rig.parent(p)) n++;return n;};
+  const creatureBiped=pairs===1&&!hops&&legs.every(l=>!l.toe)&&arms.length>0&&named(/^Hips$/).length>0&&root==='Root';
+  // Generated six-armed bipeds require distinct vertical arm lanes rather than folding every pair into the
+  // same sagittal plane. The ordinary human arm controller does not know about these extra pairs.
+  const extraArms=creatureBiped?named(/^(left|right)(mid|low)upperarm$/i).filter(id=>!used.has(id)&&rig.kids.get(id).length):[];
   const tailSway=num(spec.tail,14,0,60,'Tail sway'),flap=num(spec.flap?.degrees,wings.length?8:0,0,80,'Flap'),hz=num(spec.flap?.hz,1.2,.1,6,'Flap rate'),phase0=variation*rnd()*TAU;
   const point=(v,name)=>{if(!Array.isArray(v)||v.length!==3||!v.every(Number.isFinite)) throw Error(name+' needs a target [x,y,z].');return V(...v);};
   const hold=(c,name)=>{if(!rig.byId.has(c.bone)||!rig.parent(c.bone)) throw Error(name+' needs a bone with a parent.');return {bone:c.bone,target:point(c.target,name),weight:num(c.weight,1,0,1,name+' weight')};};
@@ -426,11 +444,34 @@ export function proceduralMotion(source,spec={},{height,obstacles=[],movers=[],f
     // Two legs: a walker is highest at mid-stance, a runner lowest there and highest in flight.
     // A walker's rise over the straight leg comes from the legs' own reach.
     r.p.y+=air+(hops?0:stepping*L*(pairs===1?-.035*running*Math.cos(TAU*(2*phi-duty)):mix(mix(.015,.035,running)*Math.sin(TAU*2*phi),.05*Math.cos(TAU*phi),gallop)));
-    spine.forEach(id=>bend(id,V(1,0,0),(.02*breath*(1-stepping)+(pairs===1?.14*running:0))/spine.length,b));
+    if(!humanoid) spine.forEach(id=>bend(id,V(1,0,0),(.02*breath*(1-stepping)+(pairs===1?.14*running:0))/spine.length,b));
     // A gallop or bound gathers and stretches the back once a stride.
     const flex=stepping*(gait==='bound'?1:gallop)*.22*Math.cos(TAU*phi);
     if(flex){spine.forEach(id=>bend(id,V(1,0,0),flex/spine.length,b));head.forEach(id=>bend(id,V(1,0,0),-.6*flex/head.length,b));}
-    for(const id of arms){
+    // Independent spine/neck counter-motion for creatures: coherent weight shifts, not an idle rigid trunk.
+    if(pairs>1||creatureBiped){
+      const wave=Math.sin(TAU*phi),beat=Math.sin(TAU*2*phi),turn=clamp(b.w,-1,1);
+      const sway=stepping*(pairs>2?.09:.07)*wave,
+        pitch=stepping*(pairs>2?.08:.07)*beat+(creatureBiped?.68*running:0);
+      spine.forEach(id=>{bend(id,V(1,0,0),pitch/Math.max(1,spine.length),b);bend(id,V(0,0,1),sway/Math.max(1,spine.length),b);bend(id,UP,.04*turn/Math.max(1,spine.length),b);});
+      head.forEach((id,i)=>{const follow=Math.sin(TAU*phi-.65*(i+1));bend(id,V(1,0,0),stepping*.07*follow-(creatureBiped?.13*running:0),b);bend(id,UP,-.05*turn+.025*stepping*wave,b);});
+    }
+    if(extraArms.length){
+      // Work in current torso axes, preserving lanes as the body leans. Separate elevations and small lateral
+      // reaches keep the middle/lower arms from crossing, while opposite sides counter-swing the stride.
+      for(const id of [...arms,...extraArms]){
+        const elbow=rig.kids.get(id)[0],hand=rig.kids.get(elbow)[0],x=side(id),tier=/low/i.test(id)?2:/mid/i.test(id)?1:0;
+        if(!hand) continue;
+        const swing=x*Math.sin(TAU*phi-tier*.72),amp=stepping*mix(.16,.30,running),
+          frame=rig.world(rig.parent(id)).q.multiply(rig.rest.get(rig.parent(id)).q.clone().invert()),
+          turn=(bone,child,dir)=>rig.turnWorld(bone,arc(rig.world(child).p.sub(rig.world(bone).p),dir.applyQuaternion(frame)));
+        // Upper arms hover high, middle arms extend broadly, low arms drive the run. Elbows lead wrists.
+        turn(id,elbow,V(x*[.92,.82,.60][tier],[.09,-.30,-.85][tier],amp*swing));
+        turn(elbow,hand,V(x*[.36,.70,.40][tier],[.92,-.05,-.78][tier],.24+amp*swing));
+      }
+    }
+    else if(humanoid)humanUpper({rig,spine,head,arms,side,bend,body:b,phase:phi,stepping,running,speed:b.v,breath});
+    else for(const id of arms){
       const elbow=rig.kids.get(id)[0],now=rig.world(elbow).p.sub(rig.world(id).p).normalize(),x=side(id);
       if(now.y>-.6) rig.turnWorld(id,arc(now,V(x*.18,-1,0).applyQuaternion(b.q))); // arms held out come down
       const swing=x*Math.cos(TAU*phi),amount=clamp(1.3*stepping);
@@ -473,6 +514,14 @@ export function proceduralMotion(source,spec={},{height,obstacles=[],movers=[],f
       const smooth=box(want.slice(from,to+1).map(w=>w[i]),1);
       for(let k=from;k<=to;k++){
         const f=foot[k];if(f.pitch>=0&&k>from) f.pitch=Math.max(f.pitch,smooth[k-from]);
+        // Strongly unequal limb segments have a nonzero minimum reach: rolling a long crawler paw over its tip
+        // can lift the ankle into that forbidden inner sphere. Reduce roll while retaining the exact world pivot.
+        if(pairs>1&&leg.minReach>.2*leg.reach&&f.pitch>0){
+          pose(k);const hip=rig.world(leg.bones[0]).p,min=leg.minReach+.12*L;
+          if(hip.distanceTo(pivoted(leg,f,f.pitch))<min){
+            let lo=0,hi=f.pitch;for(let n=0;n<12;n++){const m=(lo+hi)/2;if(hip.distanceTo(pivoted(leg,f,m))>=min) lo=m;else hi=m;}f.pitch=lo;
+          }
+        }
         f.toe=Math.min(f.pitch,0);f.at=f.pitch?pivoted(leg,f,f.pitch):f.flat;
       }
       // What holds still: the heel while the toes are up, the ankle while flat, the ball (or paw tip) while the heel is up.
@@ -493,10 +542,24 @@ export function proceduralMotion(source,spec={},{height,obstacles=[],movers=[],f
     for(let r=1;r<runs.length+1;r++){
       const a=runs[r-1][1],z=runs[r]?.[0]??N+1;if(z-a<2) continue;
       const start=foot[a],end=foot[z]??{pitch:0},y=[];
+      // Reconstruct a complete swing from its immutable stance endpoints. Changing the predicted target every
+      // planning step caused a late foot lurch. A smooth arc has zero vertical velocity at lift and touchdown.
+      const creatureSwing=pairs>1&&z<=N;
+      const targetStart=start.flat??start.at,targetEnd=end.flat??end.at;
+      const lift=creatureSwing?Math.max(0,...foot.slice(a+1,z).map(f=>f.at.y-Math.max(targetStart.y,targetEnd.y,land(f.at.x,f.at.z)+leg.foot.y))):0;
+      const sprint=humanoid&&z<=N?ease((frames[a].b.v-3.2)/2.5):0;
+      const clearance=sprint?Math.max(0,...foot.slice(a+1,z).map(f=>f.at.y-mix(start.flat?.y??start.at.y,end.flat?.y??end.at.y,.5))):0;
       // The swing sets off from where the roll left the ankle and arrives where the next one starts.
       const off=f=>f.flat?f.at.clone().sub(f.flat):V(),left=off(start),next=off(end);
       for(let k=a+1;k<Math.min(z,N+1);k++){
-        const f=foot[k],u=ease((k-a)/(z-a));f.at=f.at.clone().addScaledVector(left,1-u).addScaledVector(next,u);f.level=level(f.at,f.yaw);f.pitch=mix(start.pitch,end.pitch,u);f.toe=mix(0,end.toe??0,u);
+        const f=foot[k],w=(k-a)/(z-a),u=ease(w);
+        if(creatureSwing){
+          f.at=targetStart.clone().lerp(targetEnd,u);f.at.y=Math.max(f.at.y,land(f.at.x,f.at.z)+leg.foot.y)+lift*Math.sin(Math.PI*w)**2;
+          f.yaw=mix(start.yaw,end.yaw,u);
+        }
+        f.at=f.at.clone().addScaledVector(left,1-u).addScaledVector(next,u);
+        if(sprint){const eased=u*.85+w*.15,target=start.at.clone().lerp(end.at,eased);target.y=mix(start.at.y,end.at.y,u)+clearance*Math.sin(Math.PI*w)**2;f.at.lerp(target,sprint);}
+        f.level=level(f.at,f.yaw);f.pitch=mix(start.pitch,end.pitch,u);f.toe=mix(0,end.toe??0,u);
         const turn=rolled(about(UP,f.yaw),f.pitch),{heel,ball,tip}=leg.sole;
         // A last point ahead of the toes, allowed lower by its distance, keeps the shin behind an edge.
         const need=Math.max(...[heel,heel.clone().lerp(ball,.5),ball,tip,tip.clone().setZ(1.6*tip.z)].map((p,j)=>{const at=p.clone().applyQuaternion(turn).add(f.at);return land(at.x,at.z)-(at.y-f.at.y)-(j===4?.55*tip.z:0);}));
@@ -511,7 +574,11 @@ export function proceduralMotion(source,spec={},{height,obstacles=[],movers=[],f
   // ---- hips low enough for every foot, then the legs
   const need=frames.map(({feet},k)=>{
     pose(k);
-    return Math.max(0,...legs.map((l,i)=>{if(!feet[i].down) return 0;const h=rig.world(l.bones[0]).p,f=feet[i].at,d=Math.hypot(h.x-f.x,h.z-f.z),R=.998*l.reach;return d<R?h.y-f.y-Math.sqrt(R*R-d*d):h.y-f.y-.2*l.reach;}));
+    // At sprint speed leave a small flexion reserve even as a leg comes off support: near-straight
+    // IK amplifies a small change in ankle position into a large knee acceleration. Fade the reserve
+    // and airborne reach assistance in with actual speed, so jogging and walk contacts are untouched.
+    const sprint=humanoid?ease((frames[k].b.v-3.2)/2.5):0;
+    return Math.max(0,...legs.map((l,i)=>{const weight=feet[i].down?1:sprint;if(!weight)return 0;const h=rig.world(l.bones[0]).p,f=feet[i].at,d=Math.hypot(h.x-f.x,h.z-f.z),R=mix(.998,.965,sprint)*l.reach;return weight*(d<R?h.y-f.y-Math.sqrt(R*R-d*d):h.y-f.y-.2*l.reach);}));
   });
   const drop=box(need,1),keys=new Map(rig.order.map(id=>[id,[]]));let short=0;
   frames.forEach(({t,b,feet},k)=>{
@@ -535,5 +602,5 @@ export function proceduralMotion(source,spec={},{height,obstacles=[],movers=[],f
   // A bone that never moves needs only its ends.
   const still=list=>list.every(k=>k.transform.position.every((v,i)=>Math.abs(v-list[0].transform.position[i])<1e-9)&&k.transform.quaternion.every((v,i)=>Math.abs(v-list[0].transform.quaternion[i])<1e-9));
   const tracks=[...keys].map(([id,list])=>createAnimationTrack(id,still(list)?[list[0],list.at(-1)]:list));
-  return {tracks,duration,fps,ground:land,report:{events:raised,path:compiled.map(s=>s.name).filter(Boolean),legs:legs.map(l=>l.bones),legHeight:L,steps,plants:contacts,minPlanted,stepUp,accel,yaw:frames.at(-1).b.yaw,maxDrop:Math.max(...drop),short,closest:closestMover}};
+  return {tracks,duration,fps,ground:land,report:{events:raised,path:compiled.map(s=>s.name).filter(Boolean),legs:legs.map(l=>l.bones),legHeight:L,steps,plants:contacts,minPlanted,stepUp,accel,yaw:frames.at(-1).b.yaw,maxDrop:Math.max(...drop),short,closest:closestMover,speedLimit:segments.some(s=>s.speed>maxSpeed)?maxSpeed:null}};
 }

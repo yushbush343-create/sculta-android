@@ -2,6 +2,7 @@
 // and it leaves in a GLB as morph targets.
 import * as T from '../vendor/three/build/three.module.js';
 import {clipPose} from './springs.mjs';
+import {active as facialClip} from './morph.mjs';
 import {advance,capture,outfit,place,reset,saveDrape,vertices} from './wardrobe.mjs';
 
 export const CLOTH_RATE=30;
@@ -9,26 +10,44 @@ export const CLOTH_RATE=30;
 export const CLOTH_SECONDS=30;
 const SETTLE=30;
 
+// A deterministic sequence of solver steps shared by synchronous export and cooperative preview.
+// Suspension occurs only at a complete solver step; the caller restores the live pose/drape.
+function* bakeSteps(mesh,state,pose,duration){
+  const count=Math.max(1,Math.round(duration*CLOTH_RATE)),times=Array.from({length:count+1},(_,k)=>Math.fround(duration*k/count));
+  const bones=()=>[mesh,...mesh.skeleton?.bones??[]].flatMap(b=>b.matrixWorld.elements);
+  pose(times[count]);mesh.updateWorldMatrix(true,true);const end=bones();
+  pose(0);mesh.updateWorldMatrix(true,true);
+  const loop=bones().every((x,i)=>Math.abs(x-end[i])<1e-3);
+  reset(mesh,state);
+  let finished=0;const total=SETTLE+count*(loop?2:1)+1;
+  for(let s=0;s<SETTLE;s++){
+    advance(mesh,state,1/CLOTH_RATE,true);
+    yield ++finished/total;
+  }
+  function* record(){
+    const frames=[capture(mesh,state)];
+    for(let k=1;k<=count;k++){
+      pose(times[k]);advance(mesh,state,1/CLOTH_RATE,true);frames.push(capture(mesh,state));
+      yield ++finished/total;
+    }
+    return frames;
+  }
+  let frames=yield* record();
+  if(loop){
+    // A second cycle, faded into the first so that it ends where it began.
+    const before=frames;frames=yield* record();
+    frames.forEach((parts,k)=>{const t=k/count,w=t*t*(3-2*t);parts.forEach((a,n)=>{for(let i=0;i<a.length;i++) a[i]+=(before[k][n][i]-a[i])*w;});});
+  }
+  return {times,frames,loop};
+}
+
 // pose(t) puts the whole body where it belongs at time t. The live cloth is put back afterwards; the caller restores the pose.
 export function bakeCloth(mesh,state,pose,duration){
   if(!(duration>0&&duration<=CLOTH_SECONDS)) return null;
-  const count=Math.max(1,Math.round(duration*CLOTH_RATE)),times=Array.from({length:count+1},(_,k)=>Math.fround(duration*k/count));
-  const restore=saveDrape(mesh,state),bones=()=>[mesh,...mesh.skeleton?.bones??[]].flatMap(b=>b.matrixWorld.elements);
-  const run=k=>{pose(times[k]);advance(mesh,state,1/CLOTH_RATE,true);return capture(mesh,state);};
+  const restore=saveDrape(mesh,state),steps=bakeSteps(mesh,state,pose,duration);
   try{
-    pose(times[count]);mesh.updateWorldMatrix(true,true);const end=bones();
-    pose(0);mesh.updateWorldMatrix(true,true);
-    const loop=bones().every((x,i)=>Math.abs(x-end[i])<1e-3);
-    reset(mesh,state);
-    for(let s=0;s<SETTLE;s++) advance(mesh,state,1/CLOTH_RATE,true);
-    const record=()=>[capture(mesh,state),...times.slice(1).map((_,k)=>run(k+1))];
-    let frames=record();
-    if(loop){
-      // A second cycle, faded into the first so that it ends where it began.
-      const before=frames;frames=record();
-      frames.forEach((parts,k)=>{const t=k/count,w=t*t*(3-2*t);parts.forEach((a,n)=>{for(let i=0;i<a.length;i++) a[i]+=(before[k][n][i]-a[i])*w;});});
-    }
-    return {times,frames,loop};
+    let next;do{next=steps.next();}while(!next.done);
+    return next.value;
   }finally{restore();}
 }
 
@@ -69,37 +88,117 @@ export function clothMeshes(mesh,state,bakes,poses){
 
 // ---- in the editor ----------------------------------------------------------------------------------------------
 
-const cache=new WeakMap();
+const cache=new WeakMap(),preparations=new WeakMap();
 function* clothed(view){
-  for(const [mesh,rig] of view.riggedMeshes){
-    const state=outfit(mesh),duration=state&&view.springTime(rig);
+  for(const [mesh,rig] of view.riggedMeshes??[]){
+    const state=outfit(mesh),duration=state&&view.springTime?.(rig);
     if(duration) yield {mesh,state,rig,duration};
   }
 }
-// The bake for the clip as it is now, made again after an edit. Nothing for a clip that is too long.
-function current(view,{mesh,state,rig,duration},build){
-  const key=[duration,state,mesh.geometry,view.importedAction?.getClip(),...rig.tracks.values()],held=cache.get(mesh);
-  if(held&&held.key.length===key.length&&key.every((v,i)=>v===held.key[i])) return held.baked;
+function sameKey(a,b){return !!a&&a.length===b.length&&b.every((v,i)=>v===a[i]);}
+// Geometry and all channels participating in the pose (not just the cape owner's rig)
+// invalidate an interrupted bake or a prepared preview. Edits replace track identities.
+function poseKey(view){
+  const key=[view.modelRoot,view.importedAction?.getClip(),...view.animationTracks?.values()??[]];
+  for(const [m,r] of view.riggedMeshes??[])key.push(m,r.rig,m.geometry,m.geometry?.attributes?.position?.version,m.geometry?.index?.version,...r.tracks?.values()??[]);
+  view.modelRoot?.traverse(m=>{
+    // Include worn geometry (and its edits) without the Cape's own dynamic vertex updates.
+    if(m.isSkinnedMesh){
+      const g=m.geometry;key.push(m,g,g.attributes.position?.version,g.index?.version,g.attributes.skinIndex?.version,g.attributes.skinWeight?.version,facialClip(m));
+      for(const a of g.morphAttributes.position??[])key.push(a,a.version);
+    }
+  });
+  return key;
+}
+function bakeKey(view,{mesh,state,rig,duration},key=poseKey(view)){
+  return [duration,state,state.bodyCollider,state.solver,mesh.geometry,rig.rig,...key];
+}
+function current(view,item,build,pose){
+  const {mesh,state,duration}=item,key=bakeKey(view,item,pose),held=cache.get(mesh);
+  if(sameKey(held?.key,key)) return held.baked;
   if(!build) return null;
+  // Direct export may arrive while preview is preparing; discard unfinished work.
+  cancelClothPreparation(view);
   const baked=keepPose(view,()=>bakeCloth(mesh,state,t=>view.applyAnimationPose(t),duration));
   cache.set(mesh,{key,baked});
   return baked;
 }
 function keepPose(view,run){
-  const kept=[];
+  const time=view.importedMixer?.time,kept=[];
   view.modelRoot.traverse(o=>kept.push([o,o.position.clone(),o.quaternion.clone(),o.scale.clone(),o.morphTargetInfluences?.slice()]));
   try{return run();}
   finally{
+    if(time!=null){view.importedAction?.reset().play();view.importedMixer.setTime(time);}
     for(const [o,p,q,s,m] of kept){o.position.copy(p);o.quaternion.copy(q);o.scale.copy(s);if(m) o.morphTargetInfluences.splice(0,m.length,...m);}
     view.modelRoot.updateMatrixWorld(true);
+    for(const r of view.riggedMeshes?.values()??[])r.skeleton?.update();
+    view.selectionBox?.update();
   }
+}
+
+// While working, only privately held velocity/particle snapshots survive across frames.
+// Each slice saves the actual editor state and restores that state even on exceptions.
+function preparation(view,item,key){
+  const {mesh,state,duration}=item;
+  const task={item,key,progress:0,time:0,snapshot:null};
+  task.steps=bakeSteps(mesh,state,t=>{view.applyAnimationPose(t);task.time=t;},duration);
+  return task;
+}
+function prepareSlice(view,task,{budgetMs,stepLimit}){
+  const {item:{mesh,state}}=task;
+  const restore=saveDrape(mesh,state),mode=state.collisionMode,notify=state.onCollisionMode;
+  state.onCollisionMode=null;
+  try{
+    return keepPose(view,()=>{
+      // Reapply the exact pose at the checkpoint before restoring its local-space particles.
+      if(task.snapshot){view.applyAnimationPose(task.time);task.snapshot();}
+      const from=performance.now();
+      let result,step=0;
+      do{
+        result=task.steps.next();step++;
+        if(result.done) return result;
+        task.progress=result.value;
+      }while(step<stepLimit&&performance.now()-from<budgetMs);
+      task.snapshot=saveDrape(mesh,state);
+      return result;
+    });
+  }finally{
+    restore();state.collisionMode=mode;state.onCollisionMode=notify;
+  }
+}
+
+// Run bounded slices on successive preview frames. No timers or hidden playback: Stop
+// and scene replacement drop the unfinished generator immediately; only complete bakes enter cache.
+export function cancelClothPreparation(view){preparations.delete(view);}
+export function prepareClothPlayback(view,{budgetMs=8,stepLimit=8}={}){
+  const items=[...clothed(view)].filter(i=>!i.state.playing&&i.duration<=CLOTH_SECONDS);
+  let tasks=preparations.get(view);
+  if(!tasks){tasks=new Map();preparations.set(view,tasks);}
+  const wanted=new Set(),ready=[],pose=items.length?poseKey(view):null;
+  for(const item of items){
+    const key=bakeKey(view,item,pose),held=cache.get(item.mesh);
+    if(sameKey(held?.key,key)) {ready.push(item);continue;}
+    wanted.add(item.mesh);
+    if(!sameKey(tasks.get(item.mesh)?.key,key))tasks.set(item.mesh,preparation(view,item,key));
+  }
+  for(const mesh of tasks.keys())if(!wanted.has(mesh))tasks.delete(mesh);
+  const task=tasks.values().next().value;
+  if(task){
+    try{
+      const r=prepareSlice(view,task,{budgetMs,stepLimit});
+      if(r.done){cache.set(task.item.mesh,{key:task.key,baked:r.value});tasks.delete(task.item.mesh);ready.push(task.item);}
+    }catch(error){cancelClothPreparation(view);throw error;}
+  }
+  const pending=tasks.size>0,progress=items.length?(ready.length+[...tasks.values()].reduce((n,t)=>n+t.progress,0))/items.length:1;
+  if(!pending)cancelClothPreparation(view);
+  return {pending,progress};
 }
 // Shows the baked cloth at the playhead and returns the meshes it did, which need no live step. build: work it out if missing.
 export function playCloth(view,build){
-  const shown=new Set();
+  const shown=new Set();let pose;
   for(const item of clothed(view)){
     if(item.state.playing) continue;
-    const from=performance.now(),baked=current(view,item,build);
+    const from=performance.now(),baked=current(view,item,build,pose??=poseKey(view));
     // The clip must not skip ahead by the time the bake took.
     if(build) view.animationStartedAt+=performance.now()-from;
     if(!baked) continue;
@@ -114,6 +213,7 @@ export function playCloth(view,build){
 export function exportCloth(view,clips){
   const skip=new Set(),undo=[],added=clips.map(()=>[]);
   const fits=clips.length&&clips.every(c=>c.duration>0)&&clips.reduce((s,c)=>s+c.duration,0)<=CLOTH_SECONDS;
+  const pose=fits?poseKey(view):null;
   if(fits) for(const mesh of view.riggedMeshes.keys()){
     const state=outfit(mesh);
     if(!state) continue;
@@ -121,7 +221,7 @@ export function exportCloth(view,clips){
       const poses=clips.map(c=>clipPose(view.modelRoot,c));
       // Cloth contact magnifies the smallest difference, so where the file plays what the editor plays, its bake is used.
       const rig=view.riggedMeshes.get(mesh);
-      const bake=(c,i)=>c.name==='Timeline'&&!view.importedAction&&c.duration===view.springTime?.(rig)&&current(view,{mesh,state,rig,duration:c.duration},true)||
+      const bake=(c,i)=>c.name==='Timeline'&&!view.importedAction&&c.duration===view.springTime?.(rig)&&current(view,{mesh,state,rig,duration:c.duration},true,pose)||
         bakeCloth(mesh,state,t=>{poses[i](t);view.modelRoot.updateMatrixWorld(true);},c.duration);
       return clothMeshes(mesh,state,clips.map(bake),poses);
     });

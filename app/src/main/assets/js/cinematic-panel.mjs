@@ -12,6 +12,7 @@ import {createAnimationLod} from './animation-lod.mjs';
 import {runCinematicTool} from './cinematic-tools.mjs';
 import {renderOutput} from './render.mjs';
 import {AnimationPNG} from './render-core.mjs';
+import {prepareClothPlayback,cancelClothPreparation} from './cloth-bake.mjs';
 
 const MAX_RENDER_FRAMES=240;
 const MAX_RENDER_BYTES=25*1024*1024;
@@ -119,7 +120,7 @@ export function installCinematic({getView,save,notify,saveFile,dialog}){
   document.querySelector('.animation-panel').append(panel);
   const el=name=>panel.querySelector(`[data-c=${name}]`),status=panel.querySelector('output');
   const history=[];
-  let selected='',preview=null,controller=null,audio=null,buffer=null,bufferData=null,gizmo=null,playing=0;
+  let selected='',preview=null,controller=null,audio=null,buffer=null,bufferData=null,gizmo=null,playing=0,preparing=null;
 
   const view=()=>{
     const v=getView();
@@ -184,6 +185,10 @@ export function installCinematic({getView,save,notify,saveFile,dialog}){
   }
   function stopPreview(){
     playing++;
+    if(preparing){
+      const v=preparing.view;v.cinematicPreparing=false;v.cancelCinematicCloth=null;
+      cancelClothPreparation(v);preparing=null;
+    }
     if(!preview) return;
     const shown=getView();
     if(shown) shown.cinematicPlaying=false;
@@ -207,6 +212,28 @@ export function installCinematic({getView,save,notify,saveFile,dialog}){
     }
     v.stopAnimation();
     const from=time()<sequence.duration?time():0;
+    // Prepare the exact cloth clip before starting the cinematic clock or attached audio.
+    // The timeline and cinematic share the same cache, but never advance both clocks.
+    if(v.hasWardrobe){
+      const pending={view:v,root:v.modelRoot};preparing=pending;v.cinematicPreparing=true;
+      v.cancelCinematicCloth=stopPreview;
+      try{
+        while(turn===playing&&pending.root===v.modelRoot&&sequence===current()&&!v.renderingFilm){
+          await new Promise(resolve=>requestAnimationFrame(resolve));
+          if(turn!==playing||pending.root!==v.modelRoot||sequence!==current()||v.renderingFilm) break;
+          if(v.savingWardrobe) continue;
+          const {pending:more,progress}=prepareClothPlayback(v);
+          if(!more) break;
+          status.textContent='Preparing cloth '+Math.round(progress*100)+'%…';
+        }
+      }finally{
+        if(preparing===pending){
+          v.cinematicPreparing=false;v.cancelCinematicCloth=null;preparing=null;
+          cancelClothPreparation(v);
+        }
+      }
+      if(turn!==playing||pending.root!==v.modelRoot||sequence!==current()||v.renderingFilm) return;
+    }
     const give=borrowCamera(v);
     preview={root:v.modelRoot,give,saved:give.view,id:0,source:null};
     v.cinematicPlaying=true;

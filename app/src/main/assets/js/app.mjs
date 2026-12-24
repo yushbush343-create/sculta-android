@@ -479,11 +479,12 @@ function updateAnimationPanel(state = viewport?.describeAnimation()) {
   el('animation-time').value = String(Math.min(state.currentTime || 0, duration));
   el('animation-time-readout').textContent = (state.currentTime || 0).toFixed(2) + 's / ' + (state.duration || 0).toFixed(2) + 's';
   el('animation-keyframe-count').textContent = (state.selectedKeyframeCount || 0) + ' KEYFRAMES ON SELECTED OBJECT';
-  el('animation-play').disabled = appBusy || !state.canPlay;
-  el('animation-stop').disabled = appBusy || !state.playing;
+  el('animation-play').disabled = appBusy || !state.canPlay || Boolean(state.clothPreparing);
+  el('animation-stop').disabled = appBusy || !(state.playing || state.clothPreparing);
   el('animation-keyframe').disabled = appBusy || !viewport?.selectedObject || viewport.componentMode !== 'object';
   el('animation-time').disabled = appBusy || !state.keyframeCount;
-  el('animation-status').textContent = state.playing ? 'PLAYING' : state.canPlay ? 'READY' : 'ADD TWO KEYFRAMES';
+  const playbackStatus = state.clothPreparing ? `PREPARING CLOTH ${Math.round((state.clothProgress || 0) * 100)}%` : state.playing ? 'PLAYING' : state.canPlay ? 'READY' : 'ADD TWO KEYFRAMES';
+  if (el('animation-status').textContent !== playbackStatus) el('animation-status').textContent = playbackStatus;
   renderRigPanel();
 }
 
@@ -1564,7 +1565,7 @@ el('animation-keyframe').addEventListener('click', () => {
   catch (error) { notify(error.message || String(error), true); }
 });
 el('animation-play').addEventListener('click', () => {
-  try { viewport.playAnimation(el('face-loop').checked); notify('Animation playback started.'); }
+  try { viewport.playAnimation(el('face-loop').checked); notify(viewport.describeAnimation().clothPreparing ? 'Preparing cloth. Stop to cancel.' : 'Animation playback started.'); }
   catch (error) { notify(error.message || String(error), true); }
 });
 el('animation-stop').addEventListener('click', () => { viewport?.stopAnimation(); notify('Animation playback stopped.'); });
