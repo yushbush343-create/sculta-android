@@ -174,7 +174,9 @@ export function installAnimationFile({after,view,save,saveFile,panel=document.cr
   };
   saveButton.onclick=run(v=>{
     const {doc,skipped}=captureAnimation(v);
-    saveFile('sculta-animation.json','application/json',new TextEncoder().encode(serializeAnimationDocument(doc)));
+    const bytes=new TextEncoder().encode(serializeAnimationDocument(doc));
+    if(bytes.length>FILE_LIMIT)throw Error('Animation file would exceed 25 MiB and could not be loaded. Reduce keys first.');
+    saveFile('sculta-animation.json','application/json',bytes);
     save(); // Keeps any new object IDs with the project, so the file still matches after reopening.
     return 'Saved '+doc.animationTracks.length+' object, '+doc.boneTracks.length+' bone and '+
       doc.morphTracks.length+' shape tracks.'+(skipped?' Left out '+skipped+' tracks of deleted objects.':'');
