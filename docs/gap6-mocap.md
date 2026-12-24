@@ -76,3 +76,39 @@ Limits:
 * **G6.15/17 rendered motion.** `python3 tests/gap6-mocap-video.py OUTPUT_DIR` renders the source, the retarget and the foot-locked retarget. Inspected: every fifth frame of the foot-locked clip, and frames 0–31 consecutively (side view) of both clips. Planted ankle drift is 0.0003 units locked against 0.048 unlocked; the mesh goes at most 0.0005 below the floor. No crossed or flipped limbs seen.
 * **Seen and not fixed.** The knee flicks back and forth at toe-off. It is in the unlocked retarget too (largest frame-to-frame velocity change 0.084 units) and foot lock makes it larger (0.112, frame 3), holding the foot while the source has started to move. The trailing foot and shin look bent and pointed: the 17-bone rig has no toe bone and uses automatic weights.
 * Real-time playback was not watched by a person, and the clip is synthetic, so G6.15 and G6.17 are still not accepted on real capture.
+
+## Round 5
+
+### G6.13: what complete needs, and where it stands
+
+| Requirement | Evidence (`tests/gap6-mocap.test.mjs`) |
+| --- | --- |
+| Import BVH, glTF, GLB, binary FBX 7000–7700 | GLB and Blender-written FBX world-space comparisons; BVH joint, rate and duration test |
+| Axes, units, frame rates, hierarchy | BVH up axis and scale (`gap6-bvh.test.mjs`, panel fields); FBX axis settings and unit factor; 24, 60, 120 fps and long-clip resampling; glTF parent and cycle checks |
+| Malformed files | Named cases, plus 60 truncated or bit-flipped copies each of BVH, GLB and FBX: each fails with a message or loads finite values. FBX arrays declaring over 128 MiB are refused before the loader inflates them |
+| Report unsupported features | ASCII FBX, C3D, external buffers, Draco/meshopt, morph channels, cameras, extra takes; other extensions are told the supported four |
+| Investigate C3D and other formats | Below |
+
+**C3D: not imported.** The format ([user guide](https://www.c3d.org/docs/C3D_User_Guide.pdf)) stores 3D point trajectories and analog channels, not a bone hierarchy with rotations. Some labs also store computed angles as points, under their own names. Turning markers into a skeleton needs to know which marker sits where on the body, which differs between labs, and real labelled captures to validate a solver. The panel rejects `.c3d` and says to solve it to BVH first.
+
+**Others, not imported:** TRC (markers, same problem), ASF/AMC (skeletal, superseded in practice by the BVH conversions of the same data), Collada and USD (general scene formats; export GLB), ASCII FBX (export binary).
+
+The phase has implementation, wiring and desktop evidence. Picking these files through Android on a phone is not checked (user only).
+
+### G6.14: what complete needs, and where it stands
+
+| Requirement | Evidence |
+| --- | --- |
+| Noise filtering | ±1° noise on every bone: smoothing 1 leaves at most 0.75 of the RMS joint error |
+| Spike removal | 0.5-unit hip spike removed to under 0.01 |
+| Gap interpolation | Fill tests of rounds 1–4 |
+| Resampling | New "Resample to fps" field. Downsampling fits the keys to all source samples; 30→15 fps stays within 0.01 units and 1°. The panel reports the measured error |
+| Key reduction | Error reported against the reference |
+| Dropout detection limits | A 1–8 key thigh freeze at every start leaves at most 0.02 units; 8 noisy (±0.1°) frozen keys are found and repaired within 2°; dropouts at either end or over the length limit are listed and left unchanged; no false positives on walks at four rates, three lengths and up to ±0.5° noise, nor on the six generated fixture motions |
+
+The older limits "runs to the last key", "longer than 0.5 s", "under three keys" and "noisy frozen values" are replaced by these:
+
+* A real instantaneous pop and return, or a real dead stop and restart between two samples, looks like a dropout. Automatic repair is off by default and lists what it changes.
+* A leap to or from a perfectly still value at either end is reported even if it was intended.
+* A noisy freeze is only found when the bone was moving clearly faster than a quarter of its median speed, and lasts three keys or more.
+* Sweeps used one synthetic walk. Acceptance on real captured noise needs captures the user supplies.
