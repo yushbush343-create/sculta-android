@@ -3,6 +3,9 @@ import {graphDraft} from './graph-draft.mjs';
 import {proceduralData} from './procedural-project.mjs';
 import {cinematicData} from './cinematic.mjs';
 import {validateNla} from './nla-core.mjs';
+import {normalizeSequence} from './media-sequence.mjs';
+import {validateRenderProductionSettings,restoreRenderQueue} from './render-production-ui.mjs';
+import {applyMediaMixSettings} from './media-audio.mjs';
 import {recipe} from './effects-core.mjs';
 import {normalizeAsset as vfxAsset} from './vfx-contract.mjs';
 import {createCustomBrush} from './custom-sculpt-brush.mjs';
@@ -132,6 +135,16 @@ function projectBrush(value){
   return value==null?null:createCustomBrush(value.name,value.settings,value.stamp);
 }
 
+function productionExtension(v){
+ if(v==null)return {};
+ if(!v||typeof v!=='object'||Array.isArray(v))throw Error('Invalid production project settings.');
+ const result={};
+ if(v.sequence)result.sequence=normalizeSequence(v.sequence);
+ if(v.render&&Object.keys(v.render).length)result.render={...validateRenderProductionSettings(v.render),queue:restoreRenderQueue(v.render.queue??[])};
+ if(v.audioSettings){if(!result.sequence)throw Error('Audio settings require a sequence.');applyMediaMixSettings(result.sequence,v.audioSettings);const json=JSON.stringify(v.audioSettings);if(json.length>256000)throw Error('Audio settings exceed project budget.');result.audioSettings=JSON.parse(json);}
+
+ return {production:result};
+}
 export function createProject(input, options = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new TypeError('Project data is required.');
   const now = timestamp(options.now);
@@ -145,6 +158,7 @@ export function createProject(input, options = {}) {
     sceneSnapshot: validateSceneSnapshot(input.sceneSnapshot),
     animationTracks: validateAnimationTracks(input.animationTracks),
     ...workspace(input.workspace),
+    ...productionExtension(input.production),
     importedClip: clipIndex(input.importedClip),
     ...graphDraft(input.graphDraft),
     ...proceduralData(input.procedural),
@@ -179,6 +193,7 @@ export function updateProject(project, changes, options = {}) {
   delete current.stripDraft;
   delete current.sculptBrush;
   delete current.physicsScene;
+  const production=Object.hasOwn(changes,'production')?productionExtension(changes.production):productionExtension(current.production);delete current.production;
   return {
     ...current, ...graph, ...cinematic, ...procedural,
     ...(stripDraft ? {stripDraft} : {}),
@@ -186,6 +201,7 @@ export function updateProject(project, changes, options = {}) {
     ...(sculptBrush?{sculptBrush}:{}),
     ...(physicsScene?{physicsScene}:{}),
     ...workspace(changes.workspace),
+    ...production,
     importedClip: clipIndex(changes.importedClip ?? current.importedClip),
     name: normalizeName(changes.name ?? current.name),
     script: validateScript(changes.script ?? current.script),
@@ -231,6 +247,7 @@ export function parseProject(source) {
     sceneSnapshot: value.version === 1 ? null : validateSceneSnapshot(value.sceneSnapshot),
     animationTracks: value.version < 3 ? [] : validateAnimationTracks(value.animationTracks),
     ...workspace(value.workspace),
+    ...productionExtension(value.production),
     importedClip: clipIndex(value.importedClip),
     ...graphDraft(value.graphDraft),
     ...proceduralData(value.procedural),
