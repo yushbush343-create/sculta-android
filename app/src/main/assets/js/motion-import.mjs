@@ -183,20 +183,23 @@ function checkFbxArrays(bytes, version) {
   catch (error) { throw error instanceof RangeError ? new Error('FBX: the file is damaged or truncated.') : error; }
 }
 
-// FBXLoader ignores the file's axis settings. Read them from the binary GlobalSettings and give the
-// rotation into Y up, Z front. Absent settings mean the file already is.
-function fbxRotation(bytes) {
+// One number from the binary GlobalSettings, or the fallback when the file does not set it.
+function fbxSetting(bytes, name, fallback) {
   const text = new TextDecoder('latin1').decode(bytes), view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const read = (name, fallback) => {
-    let at = text.indexOf('S' + String.fromCharCode(name.length) + '\0\0\0' + name);
-    if (at < 0) return fallback;
-    at += 5 + name.length;
-    while (text[at] === 'S' && at + 5 <= bytes.length) at += 5 + view.getUint32(at + 1, true); // type strings
-    need(text[at] === 'I' && at + 5 <= bytes.length, 'FBX: unreadable axis setting ' + name + '.');
-    return view.getInt32(at + 1, true);
-  };
+  let at = text.indexOf('S' + String.fromCharCode(name.length) + '\0\0\0' + name);
+  if (at < 0) return fallback;
+  at += 5 + name.length;
+  while (text[at] === 'S' && at + 5 <= bytes.length) at += 5 + view.getUint32(at + 1, true); // type strings
+  if (text[at] === 'D' && at + 9 <= bytes.length) return view.getFloat64(at + 1, true);
+  need(text[at] === 'I' && at + 5 <= bytes.length, 'FBX: unreadable setting ' + name + '.');
+  return view.getInt32(at + 1, true);
+}
+
+// FBXLoader ignores the file's axis settings. Give the rotation into Y up, Z front.
+// Absent settings mean the file already is.
+function fbxRotation(bytes) {
   const rows = [['CoordAxis', 0], ['UpAxis', 1], ['FrontAxis', 2]].map(([name, fallback]) => {
-    const axis = read(name, fallback), sign = read(name + 'Sign', 1);
+    const axis = fbxSetting(bytes, name, fallback), sign = fbxSetting(bytes, name + 'Sign', 1);
     need([0, 1, 2].includes(axis) && Math.abs(sign) === 1, 'FBX: invalid axis settings.');
     return [0, 1, 2].map(k => k === axis ? sign : 0);
   });
@@ -222,7 +225,8 @@ async function loadFbx(bytes, { clip, fps, scale }) {
   // FBXLoader hands back a lone top node as the scene itself; that node's own motion must be kept.
   const motion = motionFromObject(new T.Group().add(group), group.animations[clip], { fps, warnings });
   // UnitScaleFactor is centimetres per file unit. Scaling every translation resizes the whole skeleton.
-  const metres = scale * (Number(group.userData.unitScaleFactor) || 1) / 100;
+  // Read from the bytes: FBXLoader loses it when the file has a single top node, as Sculta's own do.
+  const metres = scale * (Number(fbxSetting(bytes, 'UnitScaleFactor', 1)) || 1) / 100;
   const resize = transform => ({ ...transform, position: transform.position.map(v => v * metres) });
   return rotateMotion({ ...motion,
     rig: createRig(motion.rig.bones.map(b => ({ ...b, restTransform: resize(b.restTransform) }))),
