@@ -22,4 +22,10 @@ public class ImportFilePolicyTest {
             assertEquals(1000000, ImportFilePolicy.byteLimit(name, 1000000));
         }
     }
+    @Test
+    public void acceptsBoundedProceduralPresetOnlyByExtension() {
+        assertTrue(ImportFilePolicy.supports("Forest.SCULTAPG"));
+        assertEquals(4194304, ImportFilePolicy.byteLimit("Forest.SCULTAPG", 25 * 1024 * 1024));
+        assertFalse(ImportFilePolicy.supports("Forest.scultapg.exe"));
+    }
 }

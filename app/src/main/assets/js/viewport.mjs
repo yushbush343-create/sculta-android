@@ -1871,6 +1871,7 @@ export class ScultaViewport {
       this.lastPreviewFrame=next;
     }
     const cameraChanged=this.controls.update();
+    this.onProceduralFrame?.(now);
     // A cold or edited cloth clip prepares a small deterministic slice per frame.
     // Hold timeline time while preparing rather than skipping over part of the animation.
     let clothPending=false,playbackNow=now;

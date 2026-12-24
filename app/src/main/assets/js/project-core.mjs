@@ -6,6 +6,8 @@ import {validateNla} from './nla-core.mjs';
 import {normalizeSequence} from './media-sequence.mjs';
 import {validateRenderProductionSettings,restoreRenderQueue} from './render-production-ui.mjs';
 import {applyMediaMixSettings} from './media-audio.mjs';
+import {normalizeGraph} from './pg-runtime.mjs';
+import {registry as pgRegistry} from './pg-registry.mjs';
 import {recipe} from './effects-core.mjs';
 import {normalizeAsset as vfxAsset} from './vfx-contract.mjs';
 import {createCustomBrush} from './custom-sculpt-brush.mjs';
@@ -30,8 +32,8 @@ function normalizeName(value) {
   return name;
 }
 
-function validateScript(value) {
-  if (typeof value !== 'string' || !value.trim()) throw new TypeError('Project script must not be empty.');
+function validateScript(value,allowEmpty=false) {
+  if (typeof value !== 'string' || (!allowEmpty && !value.trim())) throw new TypeError('Project script must not be empty.');
   if (value.length > MAX_SCRIPT_LENGTH) throw new RangeError('Project script is limited to 1 MB.');
   return value;
 }
@@ -127,6 +129,16 @@ function workspace(value) {
   return { workspace: { ...mode, ...(value.effects ? {effects:recipe(value.effects)} : {}), ...(value.vfx ? {vfx:vfxAsset(value.vfx)} : {}), ...(Array.isArray(value.vfxSheets) && value.vfxSheets.length ? {vfxSheets:value.vfxSheets.slice(0,32).map(({options,data}) => ({options:{...options},data:String(data)}))} : {}), ...(value.render ? {render:settings(value.render)} : {}), position: [...position], target: [...target] } };
 }
 
+function geometryGraph(value){
+  return value==null?{}:{proceduralGraph:normalizeGraph(value,pgRegistry,{allowIncomplete:true})};
+}
+// Gap 11 first saved its node graph as "procedural", the name Gap 6 uses for motion behaviours.
+function apart(data){
+  if(!Array.isArray(data?.procedural?.nodes)) return data;
+  const {procedural,...rest}=data;
+  return {...rest,proceduralGraph:procedural};
+}
+
 function clipIndex(value) {
   return Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
@@ -147,6 +159,7 @@ function productionExtension(v){
 }
 export function createProject(input, options = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new TypeError('Project data is required.');
+  input = apart(input);
   const now = timestamp(options.now);
   const id = validateId(options.id ?? `project-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
   return {
@@ -154,11 +167,12 @@ export function createProject(input, options = {}) {
     version: VERSION,
     id,
     name: normalizeName(input.name),
-    script: validateScript(input.script),
+    script: validateScript(input.script,input.proceduralGraph!=null),
     sceneSnapshot: validateSceneSnapshot(input.sceneSnapshot),
     animationTracks: validateAnimationTracks(input.animationTracks),
     ...workspace(input.workspace),
     ...productionExtension(input.production),
+    ...geometryGraph(input.proceduralGraph),
     importedClip: clipIndex(input.importedClip),
     ...graphDraft(input.graphDraft),
     ...proceduralData(input.procedural),
@@ -179,6 +193,7 @@ export function updateProject(project, changes, options = {}) {
   if (!changes || typeof changes !== 'object' || Array.isArray(changes)) {
     throw new TypeError('Project changes are required.');
   }
+  changes = apart(changes);
   const stripDraft=Object.hasOwn(changes,'stripDraft')?validateStripDraft(changes.stripDraft):current.stripDraft;
   const sculptBrush=Object.hasOwn(changes,'sculptBrush')?projectBrush(changes.sculptBrush):current.sculptBrush;
   const graph = graphDraft(Object.hasOwn(changes,'graphDraft')?changes.graphDraft:current.graphDraft);
@@ -194,6 +209,8 @@ export function updateProject(project, changes, options = {}) {
   delete current.sculptBrush;
   delete current.physicsScene;
   const production=Object.hasOwn(changes,'production')?productionExtension(changes.production):productionExtension(current.production);delete current.production;
+  const shapes=Object.hasOwn(changes,'proceduralGraph')?changes.proceduralGraph:current.proceduralGraph;
+  delete current.proceduralGraph;
   return {
     ...current, ...graph, ...cinematic, ...procedural,
     ...(stripDraft ? {stripDraft} : {}),
@@ -202,9 +219,10 @@ export function updateProject(project, changes, options = {}) {
     ...(physicsScene?{physicsScene}:{}),
     ...workspace(changes.workspace),
     ...production,
+    ...geometryGraph(shapes),
     importedClip: clipIndex(changes.importedClip ?? current.importedClip),
     name: normalizeName(changes.name ?? current.name),
-    script: validateScript(changes.script ?? current.script),
+    script: validateScript(changes.script ?? current.script,shapes!=null),
     sceneSnapshot: Object.prototype.hasOwnProperty.call(changes, 'sceneSnapshot')
       ? validateSceneSnapshot(changes.sceneSnapshot)
       : current.sceneSnapshot,
@@ -238,16 +256,18 @@ export function parseProject(source) {
   if (![1, 2, 3, 4, VERSION].includes(value.version)) {
     throw new RangeError(`Unsupported Sculta project version: ${String(value.version)}.`);
   }
+  value = apart(value);
   const project = {
     format: FORMAT,
     version: VERSION,
     id: validateId(value.id),
     name: normalizeName(value.name),
-    script: validateScript(value.script),
+    script: validateScript(value.script,value.proceduralGraph!=null),
     sceneSnapshot: value.version === 1 ? null : validateSceneSnapshot(value.sceneSnapshot),
     animationTracks: value.version < 3 ? [] : validateAnimationTracks(value.animationTracks),
     ...workspace(value.workspace),
     ...productionExtension(value.production),
+    ...geometryGraph(value.proceduralGraph),
     importedClip: clipIndex(value.importedClip),
     ...graphDraft(value.graphDraft),
     ...proceduralData(value.procedural),

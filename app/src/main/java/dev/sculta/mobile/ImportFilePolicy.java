@@ -9,10 +9,13 @@ final class ImportFilePolicy {
         String lower = name.toLowerCase(Locale.ROOT);
         return lower.endsWith(".bvh") || lower.endsWith(".c3d") || lower.endsWith(".fbx") || lower.endsWith(".glb") || lower.endsWith(".obj") || lower.endsWith(".stl")
                 || lower.endsWith(".sculta") || lower.endsWith(".scultaproject")
-                || lower.endsWith(".scultabrush") || lower.endsWith(".txt");
+                || lower.endsWith(".scultabrush") || lower.endsWith(".scultapg") || lower.endsWith(".txt");
     }
 
     static int byteLimit(String name, int normalLimit) {
-        return name.toLowerCase(Locale.ROOT).endsWith(".scultabrush") ? 8192 : normalLimit;
+        String lower = name.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".scultabrush")) return Math.min(8192, normalLimit);
+        if (lower.endsWith(".scultapg")) return Math.min(4194304, normalLimit);
+        return normalLimit;
     }
 }

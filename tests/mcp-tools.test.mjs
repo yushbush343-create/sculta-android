@@ -40,11 +40,12 @@ test('publishes the supported Sculta MCP tool catalogue', () => {
     ...GAP5_MCP_TOOL_NAMES,
     'sculta_cinematic_inspect','sculta_cinematic_set','sculta_cinematic_bake','sculta_roblox_animation_preflight',
     ...GAP7_MCP_TOOL_NAMES,
-    'sculta_vfx_audio_presets', 'sculta_vfx_audio_get', 'sculta_vfx_audio_preset', 'sculta_vfx_audio_set', 'sculta_vfx_audio_measure', 'sculta_vfx_presets', 'sculta_vfx_get', 'sculta_vfx_add_preset', 'sculta_vfx_set', 'sculta_vfx_roblox'
+    'sculta_vfx_audio_presets', 'sculta_vfx_audio_get', 'sculta_vfx_audio_preset', 'sculta_vfx_audio_set', 'sculta_vfx_audio_measure', 'sculta_vfx_presets', 'sculta_vfx_get', 'sculta_vfx_add_preset', 'sculta_vfx_set', 'sculta_vfx_roblox',
+    "sculta_procedural_list_nodes","sculta_procedural_list_presets","sculta_procedural_get_graph","sculta_procedural_validate","sculta_procedural_metrics"
   ]);
   assert.equal(GAP5_MCP_TOOL_NAMES.length, 37);
   assert.equal(GAP7_MCP_TOOL_NAMES.length, 23);
-  assert.equal(SCULTA_TOOLS.length, 111);
+  assert.equal(SCULTA_TOOLS.length, 116);
   assert.equal(new Set(names).size, names.length);
   assert.ok(SCULTA_TOOLS.every((tool) => tool.inputSchema.type === 'object'));
 });
