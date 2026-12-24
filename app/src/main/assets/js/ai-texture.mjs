@@ -5,6 +5,7 @@ import {sceneMetadataFor} from './gap16-scene.mjs';
 import {paintings} from './uv.mjs';
 import {PHOTO_AXES,projectPhotographs} from './ai-texture-projection.mjs';
 import {pairedSeamMetrics,periodicRegionMask} from './ai-texture-seams.mjs';
+import {generateSurfaceTexture} from './ai-texture-surface.mjs';
 import {bakeSelectedMaterial} from './ai-texture-bake.mjs';
 import {compareETCPreview} from './ai-texture-etc-preview.mjs';
 import {requestETC} from './surface-cache.mjs';
@@ -133,6 +134,7 @@ export function mount(root,host){
  const etc=element('input');etc.type='checkbox';etc.setAttribute('aria-label','Save native ETC color preview');const etcLabel=element('label',' Save optional native ETC color preview (128/256 only; source PNGs always retained)');etcLabel.prepend(etc);
  const compare=element('button','Compare ETC color fidelity');compare.type='button';compare.disabled=true;const compareReport=element('div');compareReport.setAttribute('aria-label','ETC fidelity report');
  const preview=element('div'),status=element('p');status.setAttribute('role','status');
+ const surface=element('button','Preview surface-space PBR');surface.type='button';const surfaceReport=element('div');surfaceReport.setAttribute('aria-label','Surface bake metrics');
  const bake=element('button','Bake selected UV material');bake.type='button';
  const generate=element('button','Preview PBR'),remote=element('button','Worker neural diffuse preview'),cancel=element('button','Cancel texture job'),region=element('button','Regenerate UV region'),apply=element('button','Apply to selected mesh'),save=element('button','Save standalone PBR maps'),height=element('button','Export height PNG');
  for(const b of [generate,remote,cancel,region,apply,save,height])b.type='button';
@@ -175,6 +177,16 @@ export function mount(root,host){
    }catch(e){failUI(e);}finally{working=false;generate.disabled=remote.disabled=false;region.disabled=apply.disabled=!prepared;}
  };
  generate.onclick=()=>produce(false);region.onclick=()=>produce(true);
+ surface.onclick=async()=>{
+  if(working)return;working=true;surface.disabled=generate.disabled=apply.disabled=true;
+  try{
+   const chosen=slotValue(),{mesh}=textureTarget(host,undefined,chosen);if(Array.isArray(mesh.material))fail('Surface-space bake requires a single UV atlas.');
+   const stamp=geometryStamp(mesh.geometry),original=mesh.material,ref=reference.files[0]?await decodeTextureImage(reference.files[0]):undefined;
+   textureTarget(host,mesh,chosen);if(chosen!==slotValue()||mesh.material!==original||!stampMatches(mesh.geometry,stamp))fail('Mesh or UV geometry changed; preview again.');
+   const next=generateSurfaceTexture(mesh.geometry,{prompt:prompt.value,size:+size.value,seed:+seed.value},{reference:ref});
+   preparedSlot=chosen;prepared=next;target=mesh;before=original;installed=null;photoGeometry=stamp;show(next);surfaceReport.textContent=JSON.stringify(next.surfaceMetrics);
+  }catch(e){failUI(e);}finally{working=false;surface.disabled=generate.disabled=false;apply.disabled=!prepared;}
+ };
  bake.onclick=()=>{
   if(working)return;
   try{
@@ -262,5 +274,5 @@ export function mount(root,host){
   }catch(e){failUI(e);}finally{compare.disabled=!prepared?.etcPreview;}
  };
  height.onclick=async()=>{try{await host.exportFile('ai-height.png','image/png',await pngBytes(mapCanvas(prepared.maps.height,prepared.size)));}catch(e){failUI(e);}};
- root.append(desc,prompt,size,seed,element('p','Explicit material slot (for multi-material meshes)'),slot,element('p','Reference (optional)'),reference,element('p','Region mask (optional)'),mask,tileLabel,generate,bake,photos,remote,cancel,region,seamButton,seamReport,apply,etcLabel,save,compare,compareReport,height,element('p','Saved standalone PBR materials'),libraryRefresh,librarySelect,libraryPrev,libraryNext,libraryLoad,status,preview);
+ root.append(desc,prompt,size,seed,element('p','Explicit material slot (for multi-material meshes)'),slot,element('p','Reference (optional)'),reference,element('p','Region mask (optional)'),mask,tileLabel,generate,surface,surfaceReport,bake,photos,remote,cancel,region,seamButton,seamReport,apply,etcLabel,save,compare,compareReport,height,element('p','Saved standalone PBR materials'),libraryRefresh,librarySelect,libraryPrev,libraryNext,libraryLoad,status,preview);
 }

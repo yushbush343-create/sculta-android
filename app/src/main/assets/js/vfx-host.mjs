@@ -24,6 +24,8 @@ import { renderAudioQuality } from './vfx-audio-quality.mjs';
 import { renderAudioDocument, encodeAudioWav, importAudioSample } from './vfx-audio-document.mjs';
 
 const store = createVfxStore();
+let reviewedEditor=null;
+export const vfxReviewedEditor=()=>reviewedEditor?.();
 // Reframe when the parts of the effect change, not on every value edit. A replaced effect keeps its id.
 const frameKey = a => [...a.emitters, ...a.volumes].map(x => x.id).join(' ');
 export const vfxAsset = () => store.asset;
@@ -290,5 +292,6 @@ export function bindVfxPanel(getViewport, onChanged, save) {
       store.set(asset, 'import');
     } catch (error) { status(error.message); }
   };
-  return { dispose() { disposed = true; codecAbort?.abort(); stop(); audio.dispose(); document.removeEventListener('visibilitychange', background); window.removeEventListener('sculta-native-pause', silence); baking?.abort(); pacer.dispose(); transport?.dispose(); quality.dispose(); editor?.dispose(); library?.dispose(); soundStudio?.dispose(); eventPanel?.dispose(); characterPanel?.dispose(); } };
+  reviewedEditor=()=>!disposed&&panel.open&&editor&&!baking&&!runtime?.player.playing?{getAsset:()=>store.asset,commit:(next,label)=>editor.commitReviewed(next,label)}:null;
+  return { dispose() { reviewedEditor=null;disposed = true; codecAbort?.abort(); stop(); audio.dispose(); document.removeEventListener('visibilitychange', background); window.removeEventListener('sculta-native-pause', silence); baking?.abort(); pacer.dispose(); transport?.dispose(); quality.dispose(); editor?.dispose(); library?.dispose(); soundStudio?.dispose(); eventPanel?.dispose(); characterPanel?.dispose(); } };
 }

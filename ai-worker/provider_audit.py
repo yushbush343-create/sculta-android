@@ -61,8 +61,22 @@ def local_report(check_weights=False):
         configured=os.environ.get(PATHS[name][-1],'')
         pins=artifact_pins(module)
         report={'id':name,'revision':module.REVISION,'snapshotConfigured':bool(configured),'expectedBytes':sum(v[0] for v in pins.values()),'files':len(pins),'dependencies':dep,'namespacePreflight':sandbox_ok,'weights':'not-checked','inferenceVerified':False}
+        blockers=[]
+        if not sandbox_ok:blockers.append('namespace-not-available')
+        if not configured:blockers.append('snapshot-not-configured')
+        elif not pathlib.Path(configured).is_dir():blockers.append('snapshot-directory-missing')
+        if any(item['status']=='missing' for item in dep.values()):blockers.append('dependency-missing')
+        if any(item['status']=='mismatch' for item in dep.values()):blockers.append('dependency-version-mismatch')
+        if any(item['status']=='unqualified' for item in dep.values()):blockers.append('dependency-version-unqualified')
+        if name=='triposr' and not os.environ.get('SCULTA_TRIPOSR_CODE'):blockers.append('source-checkout-not-configured')
+        if name=='sdxl-material' and os.environ.get('SCULTA_SDXL_LICENSE_ACCEPTED')!='1':blockers.append('operator-license-consent-missing')
         if check_weights and configured:
             report['weights']=verify_snapshot(pathlib.Path(configured),pins)
+            if any(state!='verified' for state in report['weights'].values()):blockers.append('snapshot-integrity-failure')
+        elif configured:blockers.append('snapshot-hashes-not-checked')
+        report['blockers']=blockers
+        # This diagnostic does not load torch or qualify GPU or driver support.
+        report['gpuQualification']='not-checked'
         reports.append(report)
     return {'manifestConsistent':not manifest_errors,'manifestErrors':manifest_errors,'inferenceVerified':False,'providers':reports}
 

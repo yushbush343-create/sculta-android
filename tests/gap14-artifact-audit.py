@@ -37,6 +37,17 @@ class Tests(unittest.TestCase):
             def bad_values(doc):
                 add_sparse(doc);doc['accessors'][0]['sparse']['values']['byteOffset']=8
             with self.assertRaises(ValueError):audit.parse_glb(self.fixture(folder,bad_values,good))
+    def test_fbx_signature_only_is_explicitly_distinguished_from_structural_validation(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder=pathlib.Path(d);file=folder/'test.fbx'
+            file.write_bytes(b'Kaydara FBX Binary  \0\x1a\0'+struct.pack('<I',7400)+b'\0'*64)
+            entry=audit.audit_directory(folder)[0]
+            self.assertEqual(entry['fbxVersion'],7400)
+            self.assertFalse(entry['structuralVerification'])
+            self.assertIn('signature',entry['verification'])
+            for data in (b'not FBX',b'Kaydara FBX Binary  \0\x1a\0'+struct.pack('<I',1)):
+                file.write_bytes(data)
+                with self.assertRaises(ValueError):audit.audit_directory(folder)
     def test_truncation_and_symlink_rejected(self):
         with tempfile.TemporaryDirectory() as d:
             folder=pathlib.Path(d);file=self.fixture(folder); file.write_bytes(file.read_bytes()[:-1])

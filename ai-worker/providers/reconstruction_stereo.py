@@ -125,7 +125,7 @@ class Stereo:
     operations=["multiview-to-3d"]
     license="Sculta original algorithm; NumPy BSD-3-Clause; Pillow HPND"
     model="Rectified stereo dense block correspondence (non-neural)"
-    revision="6"
+    revision="8"
     hardware="CPU; NumPy/Pillow, up to 384x384 pixels, 64 disparity hypotheses"
     def available(self):
         ok=all(importlib.util.find_spec(m) is not None for m in ("numpy","PIL"))
@@ -140,17 +140,44 @@ class Stereo:
         if "groups" in input:
             groups=input.get("groups")
             require(isinstance(groups,list) and 2<=len(groups)<=4 and all(isinstance(g,dict) for g in groups),"Provide 2–4 calibrated stereo groups.")
-            from reconstruction_camera import estimate_camera_transform
+            from reconstruction_camera import estimate_camera_transform,estimate_image_pose,match_anchor_landmarks
             calibrated=[]
             for j,group in enumerate(groups):
                 if "landmarks" in group:
                     require("cameraToWorld" not in group,"Provide explicit extrinsics or landmarks, not both.")
-                    proof=estimate_camera_transform(group["landmarks"],cancelled)
+                    lm=group["landmarks"]
+                    require(isinstance(lm,dict),"Invalid landmark data.")
+                    if "referencePoints" in lm:
+                        from PIL import Image
+                        reference=lm.get("referenceFile")
+                        target=group.get("stereo",{}).get("left")
+                        require(isinstance(reference,str) and isinstance(target,str) and reference in files and target in files and reference!=target,"Missing or repeated anchor reference/target image.")
+                        images=[]
+                        for k in (reference,target):
+                            with Image.open(files[k]) as im:
+                                require(all(16<=v<=384 for v in im.size),"Anchor image size must be 16–384 pixels.")
+                                images.append(np.asarray(im.convert("L"),dtype=np.float32))
+                        matched=match_anchor_landmarks(*images,lm,cancelled)
+                        proof=estimate_image_pose(matched.pop("landmarks"),group.get("stereo"),cancelled)
+                        proof.update(method="anchored-calibrated-pnp",anchorMatches=matched)
+                    elif "imagePoints" in lm:
+                        require("cameraPoints" not in lm,"Provide pixel landmarks or metric camera points, not both.")
+                        from PIL import Image
+                        target=group.get("stereo",{}).get("left")
+                        require(isinstance(target,str) and target in files,"Missing calibrated image file.")
+                        with Image.open(files[target]) as im:w,h=im.size
+                        coords=lm.get("imagePoints")
+                        require(isinstance(coords,list) and 8<=len(coords)<=32 and all(isinstance(p,list) and len(p)==2 and all(type(v) in (int,float) and math.isfinite(v) for v in p) and 0<=p[0]<w and 0<=p[1]<h for p in coords),"Image landmarks must be within the calibrated reference dimensions.")
+                        proof=estimate_image_pose(lm,group.get("stereo"),cancelled)
+                        proof["method"]="calibrated-pnp"
+                    else:
+                        proof=estimate_camera_transform(lm,cancelled)
+                        proof["method"]="metric-rigid-registration"
                     registration.append({"group":j,**proof})
                     calibrated.append({"stereo":group.get("stereo"),"cameraToWorld":{k:proof[k] for k in ("rotation","translation")}})
                 else:calibrated.append(group)
             input={**input,"groups":calibrated}
-            if registration:warnings.append("Rigid camera-to-world estimates use supplied corresponding metric 3D landmarks, not automatic image feature discovery or intrinsic calibration.")
+            if registration:warnings.append("Camera-to-world estimates use supplied corresponding metric 3D or calibrated image-pixel/world landmarks, not unanchored general image feature discovery or intrinsic calibration.")
         if "volume" in input:
             mesh,metrics=self._volume_groups(input,files,progress,cancelled)
             settings.update(method="observed-tsdf",groups=input["groups"],volume=input["volume"])

@@ -466,15 +466,15 @@
       "source": {
         "repository": "https://github.com/yushbush343-create/sculta-android",
         "path": "ai-worker/providers/reconstruction_stereo.py",
-        "revision": "Gap14 in-tree implementation, provider revision 6"
+        "revision": "Gap14 in-tree implementation, provider revision 8"
       },
       "codeLicense": "GPL-3.0",
       "modelWeights": null,
-      "status": "Revision 6 actual local worker and Chromium editor tested; 14 Python stereo/camera tests and 5 JS stereo request tests passed. Bounded TSDF and robust metric-landmark alignment verified.",
+      "status": "Revision 8 actual local worker and Chromium editor tested; bounded observed TSDF, robust calibrated pixel-to-world PnP and reciprocal anchored image patch matching.",
       "limitations": [
-        "Requires externally calibrated rectified cameras, known focal lengths/baselines; residual vertical registration bounded to 8px. Metric 3D landmark pairs estimate rigid extrinsics, not arbitrary image SfM/intrinsic calibration.",
-        "Max 4 groups; observed TSDF with explicit world bounds, resolution 8\u201348 per axis, 350k vertices/500k triangles. Unobserved cells are not extrapolated.",
-        "Occlusions and ambiguous matches rejected; no hidden-surface or general watertight guarantee."
+        "Requires known pinhole intrinsics and calibrated/rectified stereo baselines. PnP uses 8\u201332 measured noncoplanar metric world anchors, known 2D correspondences or local reciprocal reference-patch search. No unanchored wide-baseline feature/SfM or intrinsic calibration.",
+        "Max four groups; observed TSDF with explicit bounds and resolution 8\u201348 per axis, 350k vertices/500k triangles. Unknown grid nodes not extrapolated.",
+        "Ambiguous, occluded and insufficient texture matches rejected; no hidden-surface or general watertight guarantee."
       ]
     }
   ]

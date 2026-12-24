@@ -1,5 +1,11 @@
 // Gap 14: explicit-target and bounded editor operations. All model-generated
 // inputs are untrusted data; do not dispatch arbitrary functions or scripts.
+import {atlas as nativeAtlas} from './atlas.mjs';
+import {Vector3} from '../vendor/three/build/three.module.js';
+import {createWeightBrush} from './character.mjs';
+import {fallbackWeightBone} from './weights.mjs';
+import {normalizeTimeline as normalizeVfxTimeline,isAnimatable as isVfxAnimatable,upsertKey as upsertVfxKey} from './vfx-timeline.mjs';
+import {tidy as tidyVfx,sectionProblems as vfxProblems,freeId as freeVfxId} from './vfx-editor-state.mjs';
 import {createWorldFromPhysicsScene,syncWorldToScene} from './physics-panel.mjs';
 import {sculptBrushDefinition,SCULPT_BRUSH_LIBRARY} from './sculpt-brush-library.mjs';
 import {applyReviewedObjectTrack} from './gap19-host.mjs';
@@ -492,8 +498,124 @@ async function physicsApply(host,a,granted){
  s.physics.setScene(next,{recordUndo:true,updateInitial:true});host.checkpoint?.();
  return {steps:s.steps,dynamicBodies:physicsSummary(next),undo:'native physics scene undo'};
 }
+function vfxEmitterStage(host,a){
+ const v=idlePreview(host),api=host.context?.aiVfxEditor?.(),asset=api?.getAsset?.();
+ require(asset&&api.commit,'AI_BLOCKED','Open the paused VFX workspace and choose an authored effect.');
+ const current=asset.emitters.find(e=>e.id===a.id);require(current,'AI_INVALID','Unknown emitter ID.');
+ const next=structuredClone(asset),emitter=next.emitters.find(e=>e.id===a.id);
+ const edits=Object.keys(a).filter(k=>!['id','token'].includes(k));require(edits.length>0,'AI_INVALID','Supply emitter properties.');
+ for(const k of edits){
+  const val=a[k];
+  if(['enabled','loop'].includes(k)){require(typeof val==='boolean','AI_INVALID','Expected boolean.');emitter[k]=val;}
+  else if(k==='rate'){require(Number.isFinite(val)&&val>=0&&val<=20000,'AI_INVALID','Rate outside allowed bounds.');emitter.spawn.rate=val;}
+  else if(k==='max'){require(Number.isSafeInteger(val)&&val>=1&&val<=25000,'AI_INVALID','Particle limit outside bounds.');emitter.max=val;}
+  else if(k==='delay'||k==='duration'){require(Number.isFinite(val)&&val>=(k==='duration'?.05:0)&&val<=600,'AI_INVALID','Time outside allowed bounds.');emitter[k]=val;}
+  else fail('AI_INVALID','Unsupported emitter property.');
+ }
+ const clean=tidyVfx(next),before=tidyVfx(asset);
+ const problems=new Set(vfxProblems(before));require(vfxProblems(clean).every(x=>problems.has(x)),'AI_INVALID','Emitter settings invalidate dependent timeline or materials.');
+ const fingerprint=JSON.stringify([v.modelRoot.uuid,before,a.id,edits.map(k=>[k,a[k]])]);
+ require(fingerprint.length<=2*1024*1024,'AI_BLOCKED','Effect exceeds reviewed edit budget.');
+ return {api,before,current,clean,id:a.id,fingerprint};
+}
+function vfxEmitterSummary(e){return {id:e.id,name:e.name,enabled:e.enabled,loop:e.loop,max:e.max,delay:e.delay,duration:e.duration,spawn:{rate:e.spawn.rate,perMetre:e.spawn.perMetre,bursts:e.spawn.bursts.length}};}
+async function vfxEmitterPlan(host,a){const s=vfxEmitterStage(host,a),token=await tokenOf(s);require(vfxEmitterStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Effect changed during preview.');return {before:vfxEmitterSummary(s.current),after:vfxEmitterSummary(s.clean.emitters.find(e=>e.id===s.id)),token};}
+async function vfxEmitterApply(host,a,granted){const s=vfxEmitterStage(host,a);require(await tokenOf(s)===a.token&&vfxEmitterStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Effect or playback changed; preview again.');granted();const changed=s.api.commit(s.clean,'Reviewed emitter '+s.id);return {changed,id:s.id,after:vfxEmitterSummary(s.clean.emitters.find(e=>e.id===s.id)),undo:'native VFX editor undo'};}
+const vfxEmitterArgs={id:text(),enabled:{type:'boolean'},loop:{type:'boolean'},rate:{type:'number',minimum:0,maximum:20000},max:int(1,25000),delay:{type:'number',minimum:0,maximum:600},duration:{type:'number',minimum:.05,maximum:600}};
+function vfxKeyStage(host,a){
+ const v=idlePreview(host),api=host.context?.aiVfxEditor?.(),asset=api?.getAsset?.();
+ require(asset&&api.commit,'AI_BLOCKED','Open the paused VFX workspace and choose an authored effect.');
+ require(asset.emitters.some(e=>e.id===a.id)&&isVfxAnimatable(a.path)&&Number.isFinite(a.time)&&a.time>=0&&a.time<=asset.duration&&['add','delete'].includes(a.action),'AI_INVALID','Choose a valid animatable emitter property and exact time.');
+ const before=tidyVfx(asset),timeline=normalizeVfxTimeline(before.timeline,before),idx=timeline.tracks.findIndex(t=>t.emitter===a.id&&t.path===a.path),old=timeline.tracks[idx];
+ let track;
+ if(a.action==='add'){
+  require(typeof a.value==='string'&&a.value.length<=256,'AI_INVALID','Supply a numeric JSON scalar or vector matching the animated property.');
+  let value;try{value=JSON.parse(a.value);}catch{fail('AI_INVALID','Invalid numeric JSON value.');}
+  require(Number.isFinite(value)||Array.isArray(value)&&value.length>=1&&value.length<=4&&value.every(Number.isFinite),'AI_INVALID','Invalid key value.');
+  let ease;if(a.ease!==undefined){require(typeof a.ease==='string'&&a.ease.length<=128,'AI_INVALID','Ease JSON exceeds budget.');try{ease=JSON.parse(a.ease);}catch{fail('AI_INVALID','Invalid ease JSON.');}require(Array.isArray(ease)&&ease.length===4&&ease.every(n=>Number.isFinite(n)&&n>=0&&n<=1),'AI_INVALID','Ease requires four unit-interval numbers.');}
+  track=upsertVfxKey(old??{id:freeVfxId('track',timeline.tracks.map(t=>t.id)),emitter:a.id,path:a.path,keys:[]},{time:a.time,value,...(ease?{ease}:{})});
+ }else{require(a.value===undefined&&a.ease===undefined&&old?.keys.some(k=>k.time===a.time),'AI_INVALID','Choose exact existing key; omit value and ease for delete.');const remain=old.keys.filter(k=>k.time!==a.time);track=remain.length?{...old,keys:remain}:null;}
+ const tracks=timeline.tracks.slice();if(idx<0)tracks.push(track);else if(track)tracks[idx]=track;else tracks.splice(idx,1);
+ const clean={...before,timeline:normalizeVfxTimeline({...timeline,tracks},before)};
+ const fingerprint=JSON.stringify([v.modelRoot.uuid,before,a.id,a.path,a.time,a.action,a.value,a.ease]);require(fingerprint.length<=2*1024*1024,'AI_BLOCKED','Effect exceeds reviewed edit budget.');
+ return {api,clean,old,track,fingerprint};
+}
+async function vfxKeyPlan(host,a){const s=vfxKeyStage(host,a),token=await tokenOf(s);require(vfxKeyStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Timeline changed during preview.');return {beforeKeys:s.old?.keys.length??0,afterKeys:s.track?.keys.length??0,token};}
+async function vfxKeyApply(host,a,granted){const s=vfxKeyStage(host,a);require(await tokenOf(s)===a.token&&vfxKeyStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Timeline or playback changed; preview again.');granted();return {changed:s.api.commit(s.clean,'Reviewed VFX key '+a.path),keys:s.track?.keys.length??0,undo:'native VFX editor undo'};}
+const vfxKeyArgs={id:text(),path:text(96),action:{type:'string',enum:['add','delete']},time:{type:'number',minimum:0,maximum:600},value:text(256),ease:text(128)};
+function weightStage(host,a){
+ const v=idlePreview(host),mesh=v.modelRoot.getObjectByProperty('uuid',a.id),state=v.riggedMeshes.get(mesh);
+ require(mesh===v.selectedObject&&mesh?.isSkinnedMesh&&state&&v.componentMode==='object'&&!mesh.userData.scultaVolume&&!mesh.userData.scultaVolumes&&!state.springs&&!state.followers?.length&&!v.importedMixer&&!v.hasWardrobe,'AI_BLOCKED','Choose an editable standalone skinned mesh in Object mode without followers, cloth or corrective volume.');
+ for(let p=mesh;p;p=p.parent){require(!organization.get(p)?.locked&&p.visible!==false,'AI_BLOCKED','Rig locked or hidden.');if(p===v.modelRoot)break;}
+ const g=mesh.geometry,{position:p,skinIndex:j,skinWeight:w}=g.attributes,count=p?.count;
+ require(count>0&&count<=40000&&g.index?.count<=240000&&j?.itemSize===4&&w?.itemSize===4&&j.count===count&&w.count===count&&[p,j,w].every(x=>!x.isInterleavedBufferAttribute&&!x.normalized&&x.array.every(Number.isFinite))&&!v.geometryShared?.(mesh),'AI_BLOCKED','Choose an independent bounded mesh with standard four-slot skin attributes.');
+ const ids=state.skeleton.bones.map(b=>b.userData.scultaBoneId),bone=ids.indexOf(a.bone);
+ require(bone>=0&&state.bones.has(a.bone)&&ids.length<=256&&new Set(ids).size===ids.length&&j.array.every(x=>Number.isSafeInteger(x)&&x>=0&&x<ids.length)&&w.array.every(x=>x>=0&&x<=1),'AI_INVALID','Invalid explicit bone or weight slots.');
+ require([a.x,a.y,a.z,a.radius,a.strength].every(Number.isFinite)&&[a.x,a.y,a.z].every(n=>Math.abs(n)<=1e6)&&a.radius>0&&a.radius<=100&&a.strength>=0&&a.strength<=1&&['add','subtract','replace','smooth'].includes(a.mode),'AI_INVALID','Weight brush requires bounded local-rest coordinates, radius, strength and mode.');
+ const limit=a.limit??4;require(Number.isSafeInteger(limit)&&limit>=2&&limit<=4,'AI_INVALID','Influence cap must be 2–4.');
+ const fingerprint=JSON.stringify([v.modelRoot.uuid,mesh.uuid,g.uuid,ids,Array.from(p.array),Array.from(g.index.array),Array.from(j.array),Array.from(w.array),a.bone,a.x,a.y,a.z,a.radius,a.strength,a.mode,limit]);
+ return {v,mesh,state,g,fingerprint,bone,ids,limit,prior:[j.array.slice(),w.array.slice()]};
+}
+function weightPreview(s,a){
+ const copy=s.g.clone();try{
+  const center=new Vector3(a.x,a.y,a.z),fallback=fallbackWeightBone(s.bone,s.ids.length,s.ids.indexOf(s.state.rig.rootId));
+  const changedVertices=createWeightBrush(copy)(s.bone,center,a.radius,a.strength,a.mode,s.limit,fallback);
+  return {changedVertices,after:[copy.attributes.skinIndex.array.slice(),copy.attributes.skinWeight.array.slice()]};
+ }finally{copy.dispose();}
+}
+function installWeights(mesh,weights){const g=mesh.geometry;g.attributes.skinIndex.array.set(weights[0]);g.attributes.skinWeight.array.set(weights[1]);g.attributes.skinIndex.needsUpdate=g.attributes.skinWeight.needsUpdate=true;mesh.computeBoundingSphere();mesh.computeBoundingBox();}
+async function weightPlan(host,a){const s=weightStage(host,a),result=weightPreview(s,a),token=await tokenOf(s);require(weightStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Skin weights changed during preview.');return {changedVertices:result.changedVertices,token,coordinates:'mesh-local rest geometry'};}
+async function weightApply(host,a,granted){const s=weightStage(host,a);require(await tokenOf(s)===a.token&&weightStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Skin weights or rig changed; preview again.');const result=weightPreview(s,a);granted();if(!result.changedVertices)return {changedVertices:0};
+ const entry={kind:'ai-weight-brush',mesh:s.mesh,state:s.state,geometry:s.g,prior:s.prior,expected:result.after,hadEdits:s.v.hasEdits};
+ installWeights(s.mesh,result.after);s.v.editHistory.push(entry);s.v.trimEditHistory();s.v.hasEdits=true;publish(s.v);host.checkpoint?.();return {changedVertices:result.changedVertices,undo:'native viewport history'};
+}
+export function swapReviewedWeightHistory(v,entry){
+ const {mesh,geometry:g,state,expected,prior}=entry;
+ require(v.riggedMeshes.get(mesh)===state&&mesh.geometry===g&&!v.animationPlaying&&[g.attributes.skinIndex.array,g.attributes.skinWeight.array].every((x,i)=>x.length===expected[i].length&&x.every((n,j)=>n===expected[i][j])),'AI_STALE','Live skin weights no longer match the reviewed edit.');
+ const inverse={...entry,prior:expected,expected:prior,hadEdits:v.hasEdits};installWeights(mesh,prior);return inverse;
+}
+const coord={type:'number',minimum:-1e6,maximum:1e6},weightArgs={id:text(),bone:text(),x:coord,y:coord,z:coord,radius:{type:'number',minimum:.000001,maximum:100},strength:unit,mode:{type:'string',enum:['add','subtract','replace','smooth']},limit:int(2,4)};
+function sfxCueStage(host,a){
+ const v=idlePreview(host),api=host.context?.aiVfxEditor?.(),asset=api?.getAsset?.();
+ require(asset&&api.commit,'AI_BLOCKED','Open a paused VFX editor containing authored SFX cues.');
+ const current=asset.sfx?.find(c=>c.id===a.id);require(current,'AI_INVALID','Choose an existing authored cue ID.');
+ const keys=Object.keys(a).filter(k=>!['id','token'].includes(k));
+ require(keys.length&&keys.every(k=>['gain','pitch','enabled','time','priority'].includes(k)),'AI_INVALID','Supply cue playback properties only; sound source unchanged.');
+ const before=tidyVfx(asset),next=structuredClone(before),cue=next.sfx.find(c=>c.id===a.id);
+ for(const k of keys){const x=a[k];require(k==='enabled'?typeof x==='boolean':typeof x==='number'&&Number.isFinite(x),'AI_INVALID','Invalid cue property.');cue[k]=x;}
+ const clean=tidyVfx(next),after=clean.sfx.find(c=>c.id===a.id);
+ const fingerprint=JSON.stringify([v.modelRoot.uuid,before,a.id,keys.map(k=>[k,a[k]])]);require(fingerprint.length<=2*1024*1024,'AI_BLOCKED','Effect exceeds reviewed edit budget.');
+ return {api,clean,current,after,fingerprint};
+}
+async function sfxCuePlan(host,a){const s=sfxCueStage(host,a),token=await tokenOf(s);require(sfxCueStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Sound cue changed during preview.');return {before:s.current,after:s.after,token};}
+async function sfxCueApply(host,a,granted){const s=sfxCueStage(host,a);require(await tokenOf(s)===a.token&&sfxCueStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Effect or cue changed; preview again.');granted();return {changed:s.api.commit(s.clean,'Reviewed sound cue '+a.id),after:s.after,undo:'native VFX editor undo'};}
+const sfxCueArgs={id:text(),gain:unit,pitch:{type:'number',minimum:.5,maximum:2},time:{type:'number',minimum:0,maximum:600},enabled:{type:'boolean'},priority:{type:'number',minimum:-100,maximum:100}};
+function uvStage(host,a){
+ const v=idlePreview(host),mesh=v.modelRoot.getObjectByProperty('uuid',a.id);eligible(v,mesh);
+ require(v.selectedObject===mesh&&v.componentMode==='object'&&!v.animationTracks?.size&&!v.importedClips?.length&&!v.riggedMeshes?.size,'AI_BLOCKED','Select an unanimated independent static mesh in Object mode.');
+ const g=mesh.geometry,m=mesh.material,p=g.attributes.position;
+ require(g.index&&g.index.count<=120000&&p.count<=60000&&m?.isMeshStandardMaterial&&!Array.isArray(m)&&!['map','normalMap','roughnessMap','metalnessMap','emissiveMap','aoMap','alphaMap','bumpMap','displacementMap','lightMap'].some(k=>m[k])&&!v.modifierStacks.get(a.id)?.length&&!levelsFor.has(mesh)&&!regions.has(g)&&!faces.has(mesh)&&!layersFor.has(mesh)&&!mesh.userData.scultaMask?.some(Boolean),'AI_BLOCKED','Only untextured single-slot indexed meshes without modifiers, masks, face sets, layers or shape keys; no existing maps will be overwritten.');
+ require([256,512,1024].includes(a.size),'AI_INVALID','Choose bounded atlas resolution.');
+ require(Object.keys(g.attributes).every(k=>['position','normal','uv','color'].includes(k))&&Object.values(g.attributes).every(x=>!x.isInterleavedBufferAttribute&&!x.normalized&&x.array.every(Number.isFinite)),'AI_BLOCKED','Unsupported or nonfinite geometry attributes.');
+ mesh.updateWorldMatrix(true,false);
+ const fingerprint=JSON.stringify([v.modelRoot.uuid,mesh.uuid,g.uuid,mesh.matrixWorld.toArray(),Object.entries(g.attributes).map(([k,x])=>[k,Array.from(x.array)]),Array.from(g.index.array),m.uuid,m.version,m.color.toArray(),m.vertexColors,a.size]);
+ return {v,mesh,g,fingerprint};
+}
+async function uvPlan(host,a){const s=uvStage(host,a),r=nativeAtlas([s.mesh]),token=await tokenOf(s);require(uvStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Mesh changed during atlas preview.');return {islands:r.islands,coverage:Math.round(r.coverage*100),size:a.size,token};}
+async function uvApply(host,a,granted){const s=uvStage(host,a);require(await tokenOf(s)===a.token&&uvStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Mesh or material changed; preview again.');require(host.context?.unwrap,'AI_UNAVAILABLE','Native atlas editor unavailable.');granted();const result=host.context.unwrap({target:'selected',size:a.size});return {...result,undo:'native surface history'};}
+const uvArgs={id:text(),size:{type:'integer',enum:[256,512,1024]}};
 const tool=(name,description,read,properties,required,run)=>({name,description,read,properties,required,run});
 export const tools=[
+ tool('ai_uv_atlas_plan','Preview real native UV atlas island layout and coverage on explicit untextured selected static mesh; no mutation.',true,uvArgs,['id','size'],uvPlan),
+ tool('ai_uv_atlas_apply','Bake native UV atlas and existing base color on reviewed explicit unchanged untextured static mesh, preserving native surface undo.',false,{...uvArgs,token:digest},['id','size','token'],uvApply),
+ tool('ai_sfx_cue_plan','Preview existing authored sound cue gain, pitch, time, priority or enabled setting; no sound generation, playback or source replacement.',true,sfxCueArgs,['id'],sfxCuePlan),
+ tool('ai_sfx_cue_apply','Apply reviewed authored cue playback settings via native VFX history while retaining its sound source. Does not audition or generate sound.',false,{...sfxCueArgs,token:digest},['id','token'],sfxCueApply),
+ tool('ai_weight_brush_plan','Preview native skin weight brush on clone using explicit editable bone ID and mesh-local rest XYZ center. Bounded radius, strength, mode and influence limit.',true,weightArgs,['id','bone','x','y','z','radius','strength','mode'],weightPlan),
+ tool('ai_weight_brush_apply','Apply reviewed exact native weight brush result on unchanged rig and skin buffers, with native undo/redo.',false,{...weightArgs,token:digest},['id','bone','x','y','z','radius','strength','mode','token'],weightApply),
+ tool('ai_vfx_key_plan','Preview native VFX timeline key add/replace/delete for one explicit emitter animatable setting. JSON numeric value, optional four-number easing.',true,vfxKeyArgs,['id','path','action','time'],vfxKeyPlan),
+ tool('ai_vfx_key_apply','Apply reviewed VFX timeline parameter key via native live editor undo/redo, validating emitter setting ranges and exact authored document digest.',false,{...vfxKeyArgs,token:digest},['id','path','action','time','token'],vfxKeyApply),
+ tool('ai_vfx_emitter_plan','Preview explicit native VFX emitter enable, loop, rate, particle cap and duration changes on a paused open effect. No document mutation.',true,vfxEmitterArgs,['id'],vfxEmitterPlan),
+ tool('ai_vfx_emitter_apply','Apply reviewed exact effect emitter property change through the live VFX editor native undo/redo history.',false,{...vfxEmitterArgs,token:digest},['id','token'],vfxEmitterApply),
  tool('ai_physics_step_plan','Preview 1–120 actual fixed rigid-body solver steps from the current independent physics document without mutating it. Paused scene only; excludes bound viewport objects and unsupported subsystems.',true,{steps:int(1,120)},['steps'],physicsPlan),
  tool('ai_physics_step_apply','Install the exact reviewed rigid-body simulation snapshot using native physics scene undo/redo; does not continue a running solver cache.',false,{steps:int(1,120),token:digest},['steps','token'],physicsApply),
  tool('ai_rig_pose_plan','Preview explicit native bone pose using real joint limits; returns clamped XYZ degrees without changing the selected bone.',true,rigPoseArgs,['id','bone','x','y','z'],rigPosePlan),

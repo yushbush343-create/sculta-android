@@ -136,7 +136,7 @@ try{
  await c.getByLabel('Volume minimum Y').fill('-.4');await c.getByLabel('Volume maximum Y').fill('.4');
  await c.getByLabel('Volume minimum Z').fill('-2.2');await c.getByLabel('Volume maximum Z').fill('-1.8');
  await c.getByLabel('Volume grid resolution').fill('32');await c.getByLabel('Volume truncation').fill('.08');
- await c.getByLabel('Group 2 matching 3D landmarks JSON (optional)').fill(JSON.stringify({cameraPoints:[[0,0,-2],[.3,0,-2],[0,.3,-2],[0,0,-1.7],[.2,.2,-2]],worldPoints:[[.1,0,-2],[.4,0,-2],[.1,.3,-2],[.1,0,-1.7],[.8,.2,-2]],threshold:.005}));
+ await c.getByLabel('Group 2 matching 3D or image-pixel landmarks JSON (optional)').fill(JSON.stringify({cameraPoints:[[0,0,-2],[.3,0,-2],[0,.3,-2],[0,0,-1.7],[.2,.2,-2]],worldPoints:[[.1,0,-2],[.4,0,-2],[.1,.3,-2],[.1,0,-1.7],[.8,.2,-2]],threshold:.005}));
  await c.getByLabel('Allow these specific files').check();
  await c.getByRole('button',{name:'Reconstruct',exact:true}).tap({force:true,timeout:60000});
  await page.waitForFunction(()=>[...document.querySelectorAll('#gap14-root [role=status]')].some(e=>e.textContent.includes('Observed TSDF:')),{},{timeout:120000});
@@ -144,6 +144,31 @@ try{
  assert.match(formReport,/38% observed grid/);assert.match(formReport,/248 boundary edges/);assert.match(formReport,/4\/5 inliers, RMS 0.00000/);
  await page.screenshot({path:join(out,'stereo-tsdf-panel.png'),timeout:90000});
  assert.deepEqual(errors,[]);console.log('TSDF FORM PASS',formReport);
+ // Image-pixel correspondences to measured world points estimate the same pose.
+ const cameraPoints=[[-.32,-.21,-2.4],[.32,-.21,-2.4],[-.32,.21,-2.4],[.32,.21,-2.4],[-.23,-.17,-1.6],[.23,-.17,-1.6],[-.23,.17,-1.6],[.23,.17,-1.6],[.12,.04,-2.1],[-.14,-.05,-1.9]];
+ const worldPoints=cameraPoints.map(([x,y,z])=>[x+.1,y,z]);
+ const imagePoints=cameraPoints.map(([x,y,z])=>[120*x/-z+48,32-120*y/-z]);
+ imagePoints[3]=[imagePoints[3][0]+20,imagePoints[3][1]-15];
+ await c.getByLabel('Group 2 matching 3D or image-pixel landmarks JSON (optional)').fill(JSON.stringify({imagePoints,worldPoints,threshold:.5}));
+ await c.getByLabel('Allow these specific files').check();
+ await c.getByRole('button',{name:'Reconstruct',exact:true}).tap({force:true,timeout:60000});
+ await page.waitForFunction(()=>[...document.querySelectorAll('#gap14-root [role=status]')].some(e=>e.textContent.includes('9/10 inliers')),{},{timeout:120000});
+ const pixelReport=await c.locator('[role=status]').textContent();assert.match(pixelReport,/9\/10 inliers, RMS 0.00000 px/);
+ assert.match(pixelReport,/248 boundary edges/);
+ await page.screenshot({path:join(out,'stereo-pnp-panel.png'),timeout:90000});
+ assert.deepEqual(errors,[]);console.log('PNP FORM PASS',pixelReport);
+ const referencePoints=[];for(const y of [12,24,38,50])for(const x of [15,35,55,75])referencePoints.push([x,y]);
+ const anchorWorld=referencePoints.map(([x,y],j)=>{const z=1.75+.12*(j%3);return [(x-48)*z/120+.1,(32-y)*z/120,-z];});
+ // Use the actual group 1 right camera as anchor reference (same pose as group 2 left in fixture), not a prefilled target match.
+ await c.getByLabel('Group 2 matching 3D or image-pixel landmarks JSON (optional)').fill(JSON.stringify({referenceFile:'back',referencePoints,worldPoints:anchorWorld,radius:6,threshold:.5}));
+ await c.getByLabel('Allow these specific files').check();
+ await c.getByRole('button',{name:'Reconstruct',exact:true}).tap({force:true,timeout:60000});
+ await page.waitForFunction(()=>[...document.querySelectorAll('#gap14-root [role=status]')].some(e=>e.textContent.includes('16/16 anchored matches')),{},{timeout:120000});
+ const anchorReport=await c.locator('[role=status]').textContent();assert.match(anchorReport,/16\/16 inliers, RMS 0.00000 px/);
+ await page.screenshot({path:join(out,'stereo-anchored-panel.png'),timeout:90000});
+ assert.deepEqual(errors,[]);console.log('ANCHOR FORM PASS',anchorReport);
+
+
 
 
 }finally{await browser.close();server.close();child.kill();await rm(tmp,{recursive:true,force:true});}

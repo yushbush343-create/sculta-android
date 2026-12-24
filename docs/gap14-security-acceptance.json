@@ -32,7 +32,7 @@
         "python tests/ai-worker-test.py",
         "node --test tests/ai-jobs.test.mjs"
       ],
-      "limitation": "OS memory/CPU/GPU/disk quotas required for actual inference process peak resource enforcement."
+      "limitation": "OS memory/CPU/GPU/disk quotas required for actual inference process peak resource enforcement. Bounded content-addressed inputs are rehashed at submission, resume, and execution; actual corrupt input regression verified."
     },
     {
       "id": "IO-02",
@@ -102,7 +102,7 @@
         "python tests/ai-worker-test.py",
         "ai-worker/README.md"
       ],
-      "limitation": "Built-in learned providers require Linux bubblewrap subprocess and network namespace preflight; sanitized environment, restricted mounts, process limits and cancellation. Host denied NETLINK_ROUTE; fail-closed verified but actual namespace containment, aggregate cgroup/GPU quotas, transitive licensing and real learned inference remain unverified. Actual local registry health reports all three learned adapters unavailable and calibrated stereo, visual hull and reference motion available. Host/child namespace IDs, file bounds and process cleanup are covered by focused tests; positive containment remains unavailable. Authorized Colab T4 also denies unshare -Urn; no learned inference attempted and runtime released."
+      "limitation": "Built-in learned providers require Linux bubblewrap subprocess and network namespace preflight; sanitized environment, restricted mounts, process limits and cancellation. Host denied NETLINK_ROUTE; fail-closed verified but actual namespace containment, aggregate cgroup/GPU quotas, transitive licensing and real learned inference remain unverified. Actual local registry health reports all three learned adapters unavailable and calibrated stereo, visual hull and reference motion available. Host/child namespace IDs, file bounds and process cleanup are covered by focused tests; positive containment remains unavailable. Authorized Colab T4 also denies unshare -Urn; no learned inference attempted and runtime released. Fifth swarm rejects overlapping private storage and runtime/code mounts; requires four changed namespace inodes and loopback-only network/no routes. Positive OS containment still unavailable."
     },
     {
       "id": "DEPLOY-01",

@@ -303,7 +303,7 @@ export const AI_TOOL_DEFINITIONS=[
  },
  {
   "name": "sculta_ai_mesh_fill_hole_copy",
-  "description": "After explicit confirmation, cap one isolated simple planar boundary or all (up to four) confirmed unintended rims on a small untextured static mesh, producing a separate undoable copy. Rejects UV/rig data or uncertain topology.",
+  "description": "After explicit confirmation, cap one isolated simple planar boundary or all (up to four) confirmed unintended rims on a small untextured static mesh, producing a separate undoable copy. Optional allowMildWarp accepts bounded warp up to 3%. Rejects UV/rig data or uncertain topology.",
   "read": false,
   "inputSchema": {
    "type": "object",
@@ -312,6 +312,9 @@ export const AI_TOOL_DEFINITIONS=[
      "type": "boolean"
     },
     "allHoles": {
+     "type": "boolean"
+    },
+    "allowMildWarp": {
      "type": "boolean"
     }
    },
@@ -329,6 +332,40 @@ export const AI_TOOL_DEFINITIONS=[
    "type": "object",
    "properties": {},
    "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_mesh_intersecting_components",
+  "description": "Read closed component IDs, bounds and internal intersection count to explicitly choose unwanted shell. Does not modify geometry.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_mesh_remove_intersecting_component",
+  "description": "After explicit confirmation, remove only specified unwanted closed intersecting component from separate static mesh copy. Inspect component IDs and bounds first.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "component": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 1999
+    },
+    "confirmRemoval": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "component",
+    "confirmRemoval"
+   ],
    "additionalProperties": false
   }
  },
@@ -376,13 +413,21 @@ export const AI_TOOL_DEFINITIONS=[
  },
  {
   "name": "sculta_ai_reconstruct_quad_copy",
-  "description": "Pair all compatible source triangles into a native editable quad-panel copy preserving positions, UVs and face attributes. Optional guideEdges JSON array of source vertex-ID pairs protects existing edge flow. Refuses incomplete pairing.",
+  "description": "Pair all compatible source triangles into a native editable quad-panel copy preserving positions, UVs and face attributes. Optional guideEdges JSON array of source vertex-ID pairs and autoFlowAxis (0=X,1=Y,2=Z) preserve existing aligned limb edge flow. Refuses incomplete pairing.",
   "read": false,
   "inputSchema": {
    "type": "object",
    "properties": {
     "guideEdges": {
      "type": "string"
+    },
+    "autoFlowAxis": {
+     "type": "integer",
+     "enum": [
+      0,
+      1,
+      2
+     ]
     }
    },
    "required": [],
@@ -1009,6 +1054,504 @@ export const AI_TOOL_DEFINITIONS=[
    },
    "required": [
     "id"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_uv_atlas_plan",
+  "description": "Preview real native UV atlas island layout and coverage on explicit untextured selected static mesh; no mutation.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "size": {
+     "type": "integer",
+     "enum": [
+      256,
+      512,
+      1024
+     ]
+    }
+   },
+   "required": [
+    "id",
+    "size"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_uv_atlas_apply",
+  "description": "Bake native UV atlas and existing base color on reviewed explicit unchanged untextured static mesh, preserving native surface undo.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "size": {
+     "type": "integer",
+     "enum": [
+      256,
+      512,
+      1024
+     ]
+    },
+    "token": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    }
+   },
+   "required": [
+    "id",
+    "size",
+    "token"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_sfx_cue_plan",
+  "description": "Preview existing authored sound cue gain, pitch, time, priority or enabled setting; no sound generation, playback or source replacement.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "gain": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "pitch": {
+     "type": "number",
+     "minimum": 0.5,
+     "maximum": 2
+    },
+    "time": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 600
+    },
+    "enabled": {
+     "type": "boolean"
+    },
+    "priority": {
+     "type": "number",
+     "minimum": -100,
+     "maximum": 100
+    }
+   },
+   "required": [
+    "id"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_sfx_cue_apply",
+  "description": "Apply reviewed authored cue playback settings via native VFX history while retaining its sound source. Does not audition or generate sound.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "gain": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "pitch": {
+     "type": "number",
+     "minimum": 0.5,
+     "maximum": 2
+    },
+    "time": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 600
+    },
+    "enabled": {
+     "type": "boolean"
+    },
+    "priority": {
+     "type": "number",
+     "minimum": -100,
+     "maximum": 100
+    },
+    "token": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    }
+   },
+   "required": [
+    "id",
+    "token"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_weight_brush_plan",
+  "description": "Preview native skin weight brush on clone using explicit editable bone ID and mesh-local rest XYZ center. Bounded radius, strength, mode and influence limit.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "bone": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "x": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "y": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "z": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "radius": {
+     "type": "number",
+     "minimum": 0.000001,
+     "maximum": 100
+    },
+    "strength": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "mode": {
+     "type": "string",
+     "enum": [
+      "add",
+      "subtract",
+      "replace",
+      "smooth"
+     ]
+    },
+    "limit": {
+     "type": "integer",
+     "minimum": 2,
+     "maximum": 4
+    }
+   },
+   "required": [
+    "id",
+    "bone",
+    "x",
+    "y",
+    "z",
+    "radius",
+    "strength",
+    "mode"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_weight_brush_apply",
+  "description": "Apply reviewed exact native weight brush result on unchanged rig and skin buffers, with native undo/redo.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "bone": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "x": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "y": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "z": {
+     "type": "number",
+     "minimum": -1000000,
+     "maximum": 1000000
+    },
+    "radius": {
+     "type": "number",
+     "minimum": 0.000001,
+     "maximum": 100
+    },
+    "strength": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "mode": {
+     "type": "string",
+     "enum": [
+      "add",
+      "subtract",
+      "replace",
+      "smooth"
+     ]
+    },
+    "limit": {
+     "type": "integer",
+     "minimum": 2,
+     "maximum": 4
+    },
+    "token": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    }
+   },
+   "required": [
+    "id",
+    "bone",
+    "x",
+    "y",
+    "z",
+    "radius",
+    "strength",
+    "mode",
+    "token"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_vfx_key_plan",
+  "description": "Preview native VFX timeline key add/replace/delete for one explicit emitter animatable setting. JSON numeric value, optional four-number easing.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "path": {
+     "type": "string",
+     "maxLength": 96,
+     "minLength": 1
+    },
+    "action": {
+     "type": "string",
+     "enum": [
+      "add",
+      "delete"
+     ]
+    },
+    "time": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 600
+    },
+    "value": {
+     "type": "string",
+     "maxLength": 256,
+     "minLength": 1
+    },
+    "ease": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    }
+   },
+   "required": [
+    "id",
+    "path",
+    "action",
+    "time"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_vfx_key_apply",
+  "description": "Apply reviewed VFX timeline parameter key via native live editor undo/redo, validating emitter setting ranges and exact authored document digest.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "path": {
+     "type": "string",
+     "maxLength": 96,
+     "minLength": 1
+    },
+    "action": {
+     "type": "string",
+     "enum": [
+      "add",
+      "delete"
+     ]
+    },
+    "time": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 600
+    },
+    "value": {
+     "type": "string",
+     "maxLength": 256,
+     "minLength": 1
+    },
+    "ease": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "token": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    }
+   },
+   "required": [
+    "id",
+    "path",
+    "action",
+    "time",
+    "token"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_vfx_emitter_plan",
+  "description": "Preview explicit native VFX emitter enable, loop, rate, particle cap and duration changes on a paused open effect. No document mutation.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "enabled": {
+     "type": "boolean"
+    },
+    "loop": {
+     "type": "boolean"
+    },
+    "rate": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 20000
+    },
+    "max": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 25000
+    },
+    "delay": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 600
+    },
+    "duration": {
+     "type": "number",
+     "minimum": 0.05,
+     "maximum": 600
+    }
+   },
+   "required": [
+    "id"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_vfx_emitter_apply",
+  "description": "Apply reviewed exact effect emitter property change through the live VFX editor native undo/redo history.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "enabled": {
+     "type": "boolean"
+    },
+    "loop": {
+     "type": "boolean"
+    },
+    "rate": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 20000
+    },
+    "max": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 25000
+    },
+    "delay": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 600
+    },
+    "duration": {
+     "type": "number",
+     "minimum": 0.05,
+     "maximum": 600
+    },
+    "token": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    }
+   },
+   "required": [
+    "id",
+    "token"
    ],
    "additionalProperties": false
   }

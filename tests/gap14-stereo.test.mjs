@@ -44,3 +44,21 @@ test('calibrated groups accept metric landmark pairs as alternate extrinsics',()
  assert.throws(()=>stereoGroupRequest({...args,groups:[groups[0],{...groups[1],landmarks:repeated}]}),/distinct/i);
 
 });
+
+test('calibrated pixel-to-world landmarks accept 8+ measured noncoplanar pairs',()=>{
+ const t={rotation:[1,0,0,0,1,0,0,0,1],translation:[0,0,0]};
+ const landmarks={imagePoints:Array.from({length:8},(_,i)=>[20+i,30+i]),worldPoints:Array.from({length:8},(_,i)=>[i%2,Math.floor(i/2)%2,-1-Math.floor(i/4)]),threshold:.5};
+ const groups=[{stereo:opts.stereo,cameraToWorld:t},{stereo:{...opts.stereo,right:'r2'},landmarks}];
+ const args={...opts,groups,voxelSize:.01,files:{...opts.files,r2:'c'.repeat(64)}};
+ assert.deepEqual(stereoGroupRequest(args).input.groups[1].landmarks,landmarks);
+ assert.throws(()=>stereoGroupRequest({...args,groups:[groups[0],{...groups[1],landmarks:{...landmarks,imagePoints:landmarks.imagePoints.slice(0,6)}}]}),/finite calibrated/i);
+});
+
+test('anchored registration references an uploaded calibration image',()=>{
+ const t={rotation:[1,0,0,0,1,0,0,0,1],translation:[0,0,0]};
+ const lm={referenceFile:'anchor',referencePoints:Array.from({length:8},(_,i)=>[20+i,30+i]),worldPoints:Array.from({length:8},(_,i)=>[i%2,Math.floor(i/2)%2,-1-Math.floor(i/4)]),radius:16,threshold:.5};
+ const groups=[{stereo:opts.stereo,cameraToWorld:t},{stereo:{...opts.stereo,right:'r2'},landmarks:lm}];
+ const args={...opts,groups,voxelSize:.01,files:{...opts.files,r2:'c'.repeat(64),anchor:'d'.repeat(64)}};
+ assert.equal(stereoGroupRequest(args).files.anchor,'d'.repeat(64));
+ assert.throws(()=>stereoGroupRequest({...args,groups:[groups[0],{...groups[1],landmarks:{...lm,referenceFile:'missing'}}]}),/missing/i);
+});

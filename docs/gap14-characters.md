@@ -92,3 +92,33 @@ node --test tests/gap14-geometry.test.mjs tests/limb.test.mjs tests/skinned-clip
 CHROMIUM=/tmp/chromium node tests/gap14-registered-rig-lod-browser.mjs
 CHROMIUM=/tmp/chromium node tests/gap14-character-browser.mjs
 ```
+
+## Fifth swarm: scoped native skin weighting and joint validation (G14.24)
+
+Actual fitted quadruped/spider rigs received native touch weight painting
+with exact undo/redo, normalized maximum error 3.45e-8/3.35e-8, manual
+120-degree request clamped to authored 35-degree limit, keyed opposing bends.
+Project reopen preserved indices, limits and track counts; maximum weight
+perturbation 2.33e-10. Blender 4.3.2 imported both 19/26-bone rigs, skinned
+geometry and actions. Deliberately aggressive manual painting exposes strain
+(e.g. spider one collapsed face, four compressed), accurately diagnosed
+rather than hidden. Original bind feet posed +/-35/70 degrees without risk
+in measured categories, but extreme 120-degree rotations exposed failures.
+
+An explicit optional bind-proposal refinement tests 35/70/120-degree
+isolated poses and branch-local influence weights; accepts measurable
+improvement only when no sampled strain category worsens. Spider 14 flagged
+vertices, 216 candidates: at 35 degrees stretched edges 7→5; at 70 degrees
+compressed faces 7→5 and stretch 28→25; at 120 degrees compressed faces
+14→9 and stretch 56→45, compressed edges 3→2, collapsed faces unchanged
+at 2. Quadruped no safe improvement, original preserved. Actual preview,
+reviewed copy and undo/redo passed. Existing user-painted weights are not
+silently changed. Supported human/creature weighting, joint limits,
+manual override and measured corrective workflows are software-verified.
+Extreme arbitrary anatomy, garment intersections and all-pose deformation
+quality remain limitations. G14.25 learned motion inference remains open.
+
+```sh
+node --test tests/gap14-creature-fit.test.mjs tests/gap14-creature-weight-repair.test.mjs
+CHROMIUM=/tmp/chromium GAP14_CREATURE_REFINE_CHECK=1 GAP14_CREATURE_DEFORM_CHECK=1 node tests/gap14-creature-fit-browser.mjs
+```

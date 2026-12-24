@@ -236,3 +236,55 @@ test('reviewed rigid-body steps preview actual solver and apply native host undo
  await assert.rejects(run('ai_physics_step_apply',args),e=>e.code==='AI_STALE');
  assert.equal(phys.undo().ok,true);assert.deepEqual(phys.getScene(),start);
 });
+test('reviewed VFX emitter edits use native editor transaction, stale token rejected',async()=>{
+ const {host}=fixture(),{getPreset}=await import('../app/src/main/assets/js/vfx-presets.mjs'),{VFX_PRESETS}=await import('../app/src/main/assets/js/vfx-presets.mjs');
+ let asset=getPreset(VFX_PRESETS[0].id);let commits=0;
+ host.context={aiVfxEditor:()=>({getAsset:()=>asset,commit:next=>{asset=next;commits++;return true;}})};
+ const run=(n,a,g=()=>{})=>tools.find(t=>t.name===n).run(host,a,g);
+ const id=asset.emitters[0].id,a={id,rate:17,enabled:false};
+ const p=await run('ai_vfx_emitter_plan',a);
+ assert.equal(p.after.spawn.rate,17);assert.equal(commits,0);
+ await assert.rejects(run('ai_vfx_emitter_apply',{...a,token:p.token},()=>{throw Error('revoked')}),/revoked/);
+ await run('ai_vfx_emitter_apply',{...a,token:p.token});assert.equal(commits,1);assert.equal(asset.emitters[0].enabled,false);
+ await assert.rejects(run('ai_vfx_emitter_apply',{...a,token:p.token}),e=>e.code==='AI_STALE');
+});
+test('reviewed VFX timeline changes use native normalized key tracks and preserve other fields',async()=>{
+ const {host}=fixture(),{getPreset,VFX_PRESETS}=await import('../app/src/main/assets/js/vfx-presets.mjs');
+ let asset=getPreset(VFX_PRESETS[0].id);host.context={aiVfxEditor:()=>({getAsset:()=>asset,commit:next=>{asset=next;return true;}})};
+ const run=(n,a,g=()=>{})=>tools.find(t=>t.name===n).run(host,a,g),a={id:asset.emitters[0].id,path:'spawn.rate',action:'add',time:0,value:'7'};
+ const p=await run('ai_vfx_key_plan',a);assert.equal(p.afterKeys,1);
+ await run('ai_vfx_key_apply',{...a,token:p.token});assert.equal(asset.timeline.tracks.find(t=>t.emitter===a.id&&t.path===a.path).keys[0].value,7);
+ await assert.rejects(run('ai_vfx_key_plan',{...a,path:'__proto__.x'}),e=>e.code==='AI_INVALID');
+ const b={...a,time:0.25,value:'11'},q=await run('ai_vfx_key_plan',b);assert.equal(q.afterKeys,2);
+ await run('ai_vfx_key_apply',{...b,token:q.token});await assert.rejects(run('ai_vfx_key_apply',{...b,token:q.token}),e=>e.code==='AI_STALE');
+ const del={id:a.id,path:a.path,action:'delete',time:0};const r=await run('ai_vfx_key_plan',del);await run('ai_vfx_key_apply',{...del,token:r.token});assert.equal(r.afterKeys,1);
+});
+test('reviewed skin weight brush previews cloned geometry and native keyed mesh undo',async()=>{
+ const {host,v,b}=fixture();v.animationCurrentTime=0;v.describeAnimation=()=>{};
+ const bone=new THREE.Bone(),other=new THREE.Bone();bone.userData.scultaBoneId='bone';other.userData.scultaBoneId='other';b.add(bone);b.add(other);b.isSkinnedMesh=true;b.computeBoundingSphere=()=>{};b.computeBoundingBox=()=>{};
+ const n=b.geometry.attributes.position.count,idx=new Uint16Array(n*4),weights=new Float32Array(n*4);
+ for(let k=0;k<n;k++)weights[k*4]=1;
+ b.geometry.setAttribute('skinIndex',new THREE.BufferAttribute(idx,4));b.geometry.setAttribute('skinWeight',new THREE.BufferAttribute(weights,4));
+ v.riggedMeshes.set(b,{rig:{rootId:'bone'},bones:new Map([['bone',bone],['other',other]]),skeleton:{bones:[bone,other]},tracks:new Map()});
+ const run=(n,a,g=()=>{})=>tools.find(t=>t.name===n).run(host,a,g),a={id:b.uuid,bone:'other',x:0,y:0,z:0,radius:2,strength:1,mode:'add'};
+ const p=await run('ai_weight_brush_plan',a);assert.ok(p.changedVertices>0);assert.equal(weights[0],1);
+ await run('ai_weight_brush_apply',{...a,token:p.token});assert.notDeepEqual(Array.from(weights),Array.from({length:n*4},(_,i)=>i%4===0?1:0));
+ const {swapReviewedWeightHistory}=await import('../app/src/main/assets/js/ai-mcp-automation.mjs');const inverse=swapReviewedWeightHistory(v,v.editHistory.at(-1));assert.equal(weights[0],1);
+ swapReviewedWeightHistory(v,inverse);assert.ok(v.editHistory.length===1);
+});
+test('reviewed existing SFX cue configuration never generates or plays audio',async()=>{
+ const {host}=fixture(),{getPreset,VFX_PRESETS}=await import('../app/src/main/assets/js/vfx-presets.mjs');
+ let asset={...getPreset(VFX_PRESETS[0].id),sfx:[{id:'cue',sound:'wind',time:0,gain:.5,pitch:1,enabled:true}]};host.context={aiVfxEditor:()=>({getAsset:()=>asset,commit:next=>{asset=next;return true;}})};
+ const run=(n,a,g=()=>{})=>tools.find(t=>t.name===n).run(host,a,g),a={id:'cue',gain:.25,pitch:1.2,enabled:false};
+ const p=await run('ai_sfx_cue_plan',a);assert.equal(p.after.gain,.25);assert.equal(p.after.sound,'wind');
+ await run('ai_sfx_cue_apply',{...a,token:p.token});assert.equal(asset.sfx[0].enabled,false);
+ await assert.rejects(run('ai_sfx_cue_apply',{...a,token:p.token}),e=>e.code==='AI_STALE');
+});
+test('reviewed native UV atlas preview is read-only and rejects stale source',async()=>{
+ const {host,v,b}=fixture();b.material=new THREE.MeshStandardMaterial();let calls=0;host.context={unwrap:()=>{calls++;return {parts:1};}};
+ const run=(n,a,g=()=>{})=>tools.find(t=>t.name===n).run(host,a,g),a={id:b.uuid,size:256};
+ const p=await run('ai_uv_atlas_plan',a);assert.ok(p.islands>=1);assert.equal(calls,0);
+ await assert.rejects(run('ai_uv_atlas_apply',{...a,token:p.token},()=>{throw Error('revoked')}),/revoked/);
+ b.position.x+=1;await assert.rejects(run('ai_uv_atlas_apply',{...a,token:p.token}),e=>e.code==='AI_STALE');b.position.x-=1;
+ await run('ai_uv_atlas_apply',{...a,token:p.token});assert.equal(calls,1);
+});

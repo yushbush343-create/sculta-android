@@ -35,6 +35,16 @@ class TestProviderAudit(unittest.TestCase):
             next(p for p in data['providers'] if p['id']=='shap-e')['modelWeights']['files'][0]['sha256']='0'*64
             path.write_text(json.dumps(data))
             self.assertIn('shap-e:pins',provider_audit.audit_manifest(path))
+    def test_readiness_reports_specific_blockers_without_claiming_inference(self):
+        with patch.object(provider_audit.Sandbox,'probe',return_value=(False,'namespace-not-available')),patch.dict('os.environ',{'SCULTA_SHAPE_E_SNAPSHOT':'','SCULTA_TRIPOSR_CODE':'','SCULTA_TRIPOSR_SNAPSHOT':'','SCULTA_SDXL_LICENSE_ACCEPTED':'0','SCULTA_SDXL_SNAPSHOT':''}):
+            report=provider_audit.local_report()
+        entries={r['id']:r for r in report['providers']}
+        for name,entry in entries.items():
+            self.assertIn('namespace-not-available',entry['blockers'])
+            self.assertIn('snapshot-not-configured',entry['blockers'])
+            self.assertFalse(entry['inferenceVerified'])
+        self.assertIn('operator-license-consent-missing',entries['sdxl-material']['blockers'])
+        self.assertIn('source-checkout-not-configured',entries['triposr']['blockers'])
     def test_default_report_never_checks_weights(self):
         with patch.object(provider_audit,'verify_snapshot',side_effect=AssertionError('Unexpected file verification')):
             report=provider_audit.local_report()

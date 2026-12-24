@@ -125,6 +125,27 @@ class StereoTest(unittest.TestCase):
         self.assertEqual(recovered["metrics"]["landmarkRegistration"][0]["inliers"],7)
         self.assertLess(recovered["metrics"]["landmarkRegistration"][0]["rmsResidual"],1e-8)
         self.assertEqual(recovered["metrics"]["nonManifoldEdges"],0)
+        # Pose from actual image pixel/world correspondences; one wrong match.
+        camera=np.random.default_rng(19).uniform([-.3,-.2,-2.4],[.35,.2,-1.6],size=(12,3))
+        world=camera+[.1,0,0];pixels=np.column_stack((120*camera[:,0]/-camera[:,2]+48,32-120*camera[:,1]/-camera[:,2]))
+        pixels[2]+=[20,-15]
+        group["landmarks"]={"imagePoints":pixels.tolist(),"worldPoints":world.tolist(),"threshold":.5}
+        recovered=self.runjob();proof=recovered["metrics"]["landmarkRegistration"][0]
+        self.assertEqual(proof["method"],"calibrated-pnp");self.assertEqual(proof["inliers"],11)
+        self.assertLess(proof["rmsResidualPixels"],1e-5)
+        self.assertEqual(recovered["metrics"]["nonManifoldEdges"],0)
+        # Local anchored patch matching from a separately captured reference to group 2 left.
+        raw=np.asarray(Image.open(self.files["l2"]).convert("RGB"))
+        coords=[[x,y] for y in (12,24,38,50) for x in (15,35,55,75)]
+        # Use known 3D calibration target positions on two depths, independent of image fixture mesh geometry.
+        camera=np.array([[(x-48)*z/120,(32-y)*z/120,-z] for j,(x,y) in enumerate(coords) for z in [1.75+.12*(j%3)]])
+        anchors=camera+[.1,0,0]
+        self.files["anchor"]=self.out/"anchor.png";Image.fromarray(raw).save(self.files["anchor"])
+        group["landmarks"]={"referenceFile":"anchor","referencePoints":coords,"worldPoints":anchors.tolist(),"radius":6,"threshold":.5}
+        result=self.runjob();proof=result["metrics"]["landmarkRegistration"][0]
+        self.assertEqual(proof["method"],"anchored-calibrated-pnp")
+        self.assertEqual(proof["anchorMatches"]["matches"],16);self.assertGreater(proof["anchorMatches"]["meanCorrelation"],.99)
+        self.assertLess(proof["rmsResidualPixels"],1e-5)
         self.input["volume"]["resolution"]=1000
         with self.assertRaisesRegex(ValueError,"resolution"):self.runjob()
     def test_observed_tsdf_two_depth_surfaces_no_fake_bridge(self):

@@ -115,6 +115,15 @@ class WorkerTest(unittest.TestCase):
         self.assertEqual(self.call('HEAD',f'/v1/files/{sha}?project=p')[0],400)
         self.assertEqual(self.call('POST','/v1/jobs',self.job(files={'ref':sha}))[0],422)
         self.assertEqual(asset.read_bytes(),b'private')
+    def test_resume_rejects_changed_content_addressed_input(self):
+        original=b'original asset';sha=hashlib.sha256(original).hexdigest()
+        self.assertEqual(self.call('PUT',f'/v1/files/{sha}?project=p',original)[0],201)
+        j=self.submit(files={'ref':sha},input={'delay':True})
+        self.assertEqual(self.call('POST',f"/v1/jobs/{j['id']}/cancel?project=p",{})[0],200)
+        self.wait(j['id'],'cancelled')
+        (self.w.files/'p'/sha).write_bytes(b'modified asset')
+        self.assertEqual(self.call('POST',f"/v1/jobs/{j['id']}/resume?project=p",{})[0],422)
+        self.assertEqual(self.call('POST','/v1/jobs',self.job(key='new',files={'ref':sha}))[0],422)
     def test_concurrent_duplicate_upload_and_submit_are_idempotent(self):
         data=b'parallel upload';sha=hashlib.sha256(data).hexdigest()
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as e:

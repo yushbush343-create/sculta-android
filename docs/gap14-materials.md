@@ -160,3 +160,23 @@ CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/gap14-material-bake-touch.py
 CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/gap14-etc-library-touch.py
 CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/gap14-etc-preview-browser.py
 ```
+
+## Fifth swarm: geometry-space prompt/reference material paths
+
+An editable surface-space procedural/reference PBR bake evaluates geometric
+positions and triplanar normals rather than independently stamping UV charts.
+Paired geometric seam bands, chart gutters, bounded UV coverage and tangent
+normal normalization preserve coherent maps. Actual curved hinge editor
+fixture: 23,460 covered, 2,248 padded, 1,585 corrected seam texels, zero
+overlaps; mean RGB seam delta .055827, max .226562, mean/max decoded normal
+length error .001475/.004680. Final integrated Chromium project save/reopen
+preserved five native map slots; 292,340-byte GLB and independent Blender
+import of linked PBR maps in earlier fixture. Scale-independent equality
+from 1e-9 to 1e9 and Float32 max-scale normalization tested; overflowing
+extents rejected. This is procedural prompt/reference generation, not
+learned texture inference; G14.19 remains open.
+
+```sh
+node --test tests/gap14-surface-texture.test.mjs
+CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/gap14-surface-texture-touch.py
+```

@@ -27,7 +27,7 @@ Each phase requires real editor integration, tests, documentation and reproducib
 - [x] ~~G14.13 Parametric human and creature generation with editable proportions.~~
 - [x] ~~G14.14 Face, eyes, mouth, hair and clothing integration with existing character tools.~~
 - [x] ~~G14.15 Mesh diagnostics: degeneracy, non-manifold edges, intersections, normals and disconnected components.~~
-- [ ] G14.16 Automated cleanup, hole repair and topology correction with before/after metrics.
+- [x] ~~G14.16 Automated cleanup, hole repair and topology correction with before/after metrics.~~
 - [ ] G14.17 Retopology with edge-flow constraints, silhouette preservation and editable output.
 - [ ] G14.18 UV unwrapping, baking, LODs and deformation-ready topology validation.
 
@@ -39,7 +39,7 @@ Each phase requires real editor integration, tests, documentation and reproducib
 
 #### Rigging and animation
 - [x] ~~G14.23 Automatic skeleton proposal for humanoids and supported creature classes.~~
-- [ ] G14.24 Skin weighting, joint constraints and deformation tests; manual override.
+- [x] ~~G14.24 Skin weighting, joint constraints and deformation tests; manual override.~~
 - [ ] G14.25 Text-to-motion and reference-motion adapters with editable keyframes.
 - [x] ~~G14.26 Retargeting, root motion, foot locking and collision-aware cleanup.~~
 - [x] ~~G14.27 Integrate existing animation graph, facial tools and timeline; validate exports.~~
@@ -570,3 +570,70 @@ Remaining 15 phases in the acceptance matrix: 05, 09, 10, 16–19, 24, 25,
 33, 34, 39–42. Next: improve arbitrary topology/registration and broader
 editor MCP, then learned model and production validation with a compatible
 isolated runtime, physical Android and Studio.
+
+## Fifth swarm (seven waves): checkpoint after 386386a
+
+**29/42 software-verified.** G14.16 and G14.24 now meet the core documented
+software functionality for supported inputs; specific unsupported cases
+remain recorded in linked evidence. No general production or parity claim.
+Six agents implemented, tested, and cross-reviewed; exact final app source
+was frozen before the full regression.
+
+- G14.09/10: calibrated pixel-to-world PnP and reciprocal local patch
+  matching with measured metric reference anchors. Actual editor 16/16
+  matches, RMS 0.00000px, observed TSDF boundaries preserved. No arbitrary
+  camera calibration or hidden geometry.
+- G14.16: native ordinary cleanup, mildly warped hole caps and explicit
+  removal of unwanted intersecting closed shell; actual 3→0 intersections,
+  source intact, native undo/redo. Arbitrary connected/rigged/textured
+  repair unsupported. G14.17 auto aligned limb flow 32 editable quads,
+  72 existing edges protected; arbitrary anatomy remains.
+- G14.19: curved surface-space UV/reference PBR, gutter and seam correction;
+  actual 1,585 corrected seam pixels, project reopen, 5 texture maps.
+  No neural inference.
+- G14.24: actual manual quadruped and spider weight touches, exact undo/redo,
+  normalized weights, 120→35° clamp, keyed deformations and project reopen.
+  Automatic isolated bind refinement reduces spider stretch 56→45 and
+  compressed faces 14→9 at extreme sampled angle, remaining two collapsed
+  faces not hidden. Quadruped no safe improvement, source unchanged.
+- G14.33/34: 208 native typed MCP operations, 85 individually evidenced.
+  Reviewed VFX emitter and animation keys, skin weight brush, UV atlas,
+  and existing SFX metadata; no generated/played audio in QA.
+- G14.39: four actual generated binary FBX assets independently imported in
+  Blender 4.3.2. Investigator, nurse, hound and spider respectively 18,18,22,31
+  bones; selected clips 1.066667,2,1.2,.433333 s with correct duration,
+  max normalized weight error 4.52e-8, no nonfinite deformed vertices in
+  three sampled frames; actions and movement present. Live Studio remains
+  unverified. Reproduce with
+  `CHROMIUM=/tmp/chromium GAP14_QA_DIR=/tmp/g14/character-qa node tests/gap14-character-assets-browser.mjs`
+  then `GAP14_QA_DIR=/tmp/g14/character-qa blender -b --factory-startup -P tests/gap14-character-fbx-blender.py`.
+  The offline artifact auditor checks FBX signature/version/size/hash,
+  not structural validity; Blender provides independent structure evidence.
+- G14.41: private worker data cannot overlap mounted runtime/worker paths;
+  namespace probe requires loopback-only network and all four changed
+  namespace inodes. Content-addressed inputs rehashed on submit, resume,
+  and execution; actual corrupt-file regression passes. Provider readiness
+  reports explicit blockers without credentials. Positive isolation,
+  learned inference, production hosting and hardware checks still open.
+
+Verification:
+- Frozen app source `FFMPEG=/usr/bin/ffmpeg LUAU=/path/to/luau npm run check`:
+  **3,081 passed / 3,099 total, zero failures, 18 Xvfb/driver skips**.
+  Actual Chromium SwiftShader independent GPU parity test passed all 17
+  simulation cases, preview/context-loss/fallback, no page or GL errors.
+  FFmpeg codec 6/6 and standalone Luau 4/4. Not physical hardware evidence.
+- `npm run gap14:check`: **149/149**. 14 Python modules **80/80**.
+  Direct Android JUnit **25/25**. Actual final browser geometry, creature,
+  stereo, surface material and four MCP workflows passed.
+- APK QA97 direct SDK35 isolated debug, package `dev.sculta.mobile.gap14qa4`;
+  **645 packaged assets byte-identical**, ZIP CRC/alignment, v2/v3 signature
+  and manifest verified. SHA256
+  `406cfc5c6eebcacf587df8957dd9af6fb527830cc4c76567b1f3ea401af0e8b1`.
+  New isolated QA track (cannot upgrade QA3 with a different signer). No
+  official Gradle release, physical phone or Roblox Studio verified. Rust
+  source unchanged, engine recovered from QA96, no fresh Rust rebuild.
+
+Remaining 13 phases: 05, 09, 10, 17–19, 25, 33, 34, 39–42.
+Actual neural inference still requires an approved compatible isolated worker;
+Colab T4 reservation was released in previous swarm. No new paid compute or
+weight downloads. See acceptance matrix and per-domain documented caveats.

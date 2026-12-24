@@ -386,6 +386,7 @@ export function mountVfxEditor(root, { getAsset, setAsset, NODE_TYPES = {}, vali
       if (JSON.stringify(next) !== JSON.stringify(store.asset)) { store.reset(next); stopPreview(); say(''); }
       render();
     },
+    commitReviewed(next,label) { if(disposed) throw Error('Effect editor closed.'); return commit(next,label); },
     dispose() { disposed = true; stopPreview(); board.dispose(); shell.remove(); }
   };
 }

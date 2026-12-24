@@ -2,6 +2,12 @@
 import json, os, pathlib, resource, socket, sys
 from importlib import import_module
 
+def validate_namespace_evidence(host,child,interfaces,ipv4_routes,ipv6_routes):
+    isolated=(len(host)==4 and len(child)==4 and all(type(a) is int and type(b) is int and a!=b for a,b in zip(host,child)))
+    # Linux loopback may have ::1 or rejection routes; none may use an external interface.
+    no_ipv6_egress=all(route.split() and route.split()[-1]=='lo' for route in ipv6_routes)
+    return {'networkBlocked':interfaces=={'lo'} and not ipv4_routes and no_ipv6_egress,'namespacesIsolated':isolated}
+
 def main():
     resource.setrlimit(resource.RLIMIT_CORE,(0,0))
     resource.setrlimit(resource.RLIMIT_CPU,(900,900))
@@ -15,11 +21,12 @@ def main():
     if mode=='security-test':
         # No external traffic: newly created net namespace must not see host routes or interfaces.
         interfaces={n for _,n in socket.if_nameindex()}
-        routes=pathlib.Path('/proc/net/route').read_text().splitlines()
+        ipv4_routes=pathlib.Path('/proc/net/route').read_text().splitlines()[1:]
+        ipv6=pathlib.Path('/proc/net/ipv6_route')
+        ipv6_routes=ipv6.read_text().splitlines() if ipv6.exists() else []
         req=json.loads(pathlib.Path('/control/request.json').read_text())
         host=req.get('hostNamespaces',[])
-        isolated=len(host)==4 and all(a!=b for a,b in zip(host,Sandbox.namespace_signature()))
-        result={'networkBlocked':interfaces<= {'lo'} and len(routes)<=1,'namespacesIsolated':isolated}
+        result=validate_namespace_evidence(host,Sandbox.namespace_signature(),interfaces,ipv4_routes,ipv6_routes)
     else:
         p=next(p for p in import_module('providers.'+ADAPTERS[ident]).PROVIDERS if p.id==ident)
         if mode=='probe':

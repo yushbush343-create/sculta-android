@@ -145,3 +145,28 @@ CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/ai-mcp-stroke.py
 CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/ai-mcp-rig-keyframe.py
 CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/ai-mcp-physics-step.py
 ```
+
+## Fifth swarm: 208 typed tools
+
+Exact phone/relay schema and live 390x844 editor inventory: 208 typed tools
+(87 read-only, 121 reviewed), 85 with individual test evidence, 123 registered
+without individual proof. Mounted controls 1,675, 77 exact mapped, 1,598
+unmapped/unsupported including navigation and form inputs. Twelve new tools
+include explicit shell inspect/remove; aligned limb flow extends existing retopology
+geometry operations where supported, plus ten native MCP operations:
+ai_vfx_emitter_plan/apply, ai_vfx_key_plan/apply, ai_weight_brush_plan/apply,
+ai_sfx_cue_plan/apply, ai_uv_atlas_plan/apply. Actual paused VFX emitter and
+timeline changes, staged native selected skinned weight painting with
+normalized four-influence cap and exact undo/redo, existing disabled SFX
+cue metadata only, and native UV atlas creation for static untextured
+meshes verified. All review tokens bind exact authored state and reject stale
+or denied actions; no audio synthesis or audition required. Full dynamic
+editor coverage remains partial.
+
+```sh
+node --test tests/ai-mcp-automation.test.mjs
+CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/ai-mcp-vfx-emitter.py
+CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/ai-mcp-weight.py
+CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/ai-mcp-sfx-cue.py
+CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/ai-mcp-uv.py
+```

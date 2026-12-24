@@ -3,6 +3,7 @@ from unittest.mock import patch
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/'ai-worker'))
 from sandbox import Sandbox, SandboxError
 from server import Worker, ApiError
+from sandbox_child import validate_namespace_evidence
 
 class SandboxTests(unittest.TestCase):
     def test_missing_namespace_runtime_fails_closed(self):
@@ -67,6 +68,19 @@ class SandboxTests(unittest.TestCase):
             for i in range(73):
                 (out/str(i)).write_text('x')
             with self.assertRaises(SandboxError):Sandbox.check_live_output(out,None)
+    def test_namespace_evidence_requires_actual_loopback_and_no_ipv6_egress(self):
+        host=[1,2,3,4];child=[11,12,13,14]
+        self.assertTrue(validate_namespace_evidence(host,child,{'lo'},[],[])['networkBlocked'])
+        self.assertFalse(validate_namespace_evidence(host,child,{'lo','eth0'},[],[])['networkBlocked'])
+        self.assertFalse(validate_namespace_evidence(host,child,{'lo'},['eth0 00000000'],[])['networkBlocked'])
+        self.assertFalse(validate_namespace_evidence(host,child,{'lo'},[],['00000000000000000000000000000000 00 00000000000000000000000000000000 00 00000000000000000000000000000000 00000000 00000000 00000000 00000000 eth0'])['networkBlocked'])
+        self.assertFalse(validate_namespace_evidence(host,[1,12,13,14],{'lo'},[],[])['namespacesIsolated'])
+    def test_system_and_worker_mount_cannot_contain_private_root(self):
+        with tempfile.TemporaryDirectory() as directory:
+            control=pathlib.Path(directory)
+            for private in (pathlib.Path('/usr/local/private-sculta'),pathlib.Path(__file__).resolve().parents[1]/'ai-worker/private'):
+                with self.assertRaises(SandboxError):
+                    Sandbox(private).command('shap-e','security-test',control,{},None)
     def test_live_namespace_or_explicit_denial(self):
         sandbox=Sandbox(); ok, reason=sandbox.probe()
         if not ok:

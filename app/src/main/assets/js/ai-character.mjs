@@ -10,6 +10,7 @@ import {humanTextures} from './human-skin.mjs';
 import {recipe} from './character-recipe.mjs';
 import {autoRigCreature,CREATURE_TEMPLATES} from './creature-autorig.mjs';
 import {fitCreatureLandmarks,verifyLandmarkFit} from './ai-character-fit.mjs';
+import {refineCreatureWeights} from './ai-creature-weights.mjs';
 import {HUMANOID,startRigSession,validateSkeleton,bindSkeleton,rigPositions} from './autorig.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 
@@ -101,9 +102,10 @@ function target(host){
  need(mesh.geometry.attributes.position.count<=150000,'Rig proposal exceeds 150,000 vertices.');
  return {v,mesh};
 }
-export function proposeRig(mesh,{type='human',pose='t',template='auto',landmarks}={}){
+export function proposeRig(mesh,{type='human',pose='t',template='auto',landmarks,refineJoint,refineAxis='y'}={}){
  const positions=rigPositions(mesh.geometry.getAttribute('position'));
  if(type==='human'){
+   need(!refineJoint,'Creature weight refinement requires a creature template.');
    const session=startRigSession(positions,pose),manual=objectArg(landmarks,'Landmarks');
    for(const [id,point] of Object.entries(manual)){
      need(HUMANOID.some(([k])=>k===id)&&Array.isArray(point)&&point.length===3&&point.every(Number.isFinite),'Invalid humanoid landmark '+id);
@@ -124,7 +126,10 @@ export function proposeRig(mesh,{type='human',pose='t',template='auto',landmarks
  const result=fit.accepted||hasManual?autoRigCreature(data,{template:base.value.template,manualLandmarks:joints}):base;
  need(result.ok,result.issues?.[0]?.message??'Creature rig proposal failed.');
  const {rig,binding,extension,verification}=result.value;
- return {type,rig,binding,public:{joints:extension.landmarks,template:result.value.template,confidence:fit.accepted?.8:Math.min(base.value.confidence,.4),verification,usedManualFallback:!fit.accepted||hasManual,fit:{accepted:fit.accepted,...fit.metrics,reason:fit.reason},warnings:[...base.issues,...(hasManual?[{message:'Manual landmarks applied. Review the skeleton before binding.'}]:[])]}};
+ const axes={x:[1,0,0],y:[0,1,0],z:[0,0,1]};
+ need(!refineJoint||Object.hasOwn(axes,refineAxis),'Invalid creature refinement axis.');
+ const refined=refineJoint?refineCreatureWeights(data,rig,binding,{joint:refineJoint,axis:axes[refineAxis]}):null;
+ return {type,rig,binding:refined?.binding??binding,public:{weightRefinement:refined?.report,joints:extension.landmarks,template:result.value.template,confidence:fit.accepted?.8:Math.min(base.value.confidence,.4),verification,usedManualFallback:!fit.accepted||hasManual,fit:{accepted:fit.accepted,...fit.metrics,reason:fit.reason},warnings:[...base.issues,...(hasManual?[{message:'Manual landmarks applied. Review the skeleton before binding.'}]:[])]}};
 }
 function uniqueName(root,name){let stem=name,i=2;while(root.getObjectByName(name))name=stem+' '+i++;return name;}
 async function bindCopy(host,args,granted){
@@ -196,9 +201,10 @@ export function mount(root,host){
  },status);
  action(root,'Create rigged character',()=>{if(!window.confirm('Replace the current scene with the generated character? Save a project first to keep it.'))throw Error('Cancelled; scene unchanged.');return createScene(host,{...args(),replace:true},()=>{});},status);
  const rigType=pick(root,'Skeleton type',['human','creature']),pose=pick(root,'Humanoid rest pose',['t','a']),template=pick(root,'Creature template',['auto',...CREATURE_TEMPLATES]),landmarks=field(root,'Joint overrides (JSON)','textarea',{value:'{}',rows:4});
+ const refineJoint=field(root,'Optional creature weight refinement joint','input',{value:'',maxLength:128}),refineAxis=pick(root,'Creature refinement local axis',['x','y','z']);refineAxis.value='y';
  let proposal=null;
- const rigArgs=()=>({type:rigType.value,pose:pose.value,template:template.value,landmarks:landmarks.value});
- action(root,'Propose joints on selected mesh',()=>{const {mesh}=target(host);const result=proposeRig(mesh,rigArgs()).public;proposal=mesh;landmarks.value=JSON.stringify(result.joints);return result;},status);
- action(root,'Bind approved rig copy',()=>{if(proposal!==target(host).mesh)throw Error('Preview joints on this mesh first.');if(!window.confirm('Bind a new skinned copy with the proposed joints?'))throw Error('Cancelled.');return bindCopy(host,{...rigArgs(),reviewed:true},()=>{});},status);
+ const rigArgs=()=>({type:rigType.value,pose:pose.value,template:template.value,landmarks:landmarks.value,refineJoint:refineJoint.value.trim(),refineAxis:refineAxis.value});
+ action(root,'Propose joints on selected mesh',()=>{const {mesh}=target(host);const result=proposeRig(mesh,rigArgs()).public;landmarks.value=JSON.stringify(result.joints);proposal={mesh,refinement:JSON.stringify([rigArgs(),result.weightRefinement??null])};return result;},status);
+ action(root,'Bind approved rig copy',()=>{if(proposal?.mesh!==target(host).mesh)throw Error('Preview joints on this mesh first.');if(refineJoint.value.trim()){const now=proposeRig(proposal.mesh,rigArgs()).public;need(proposal.refinement===JSON.stringify([rigArgs(),now.weightRefinement??null]),'Weight refinement or landmarks changed; preview again.');}if(!window.confirm('Bind a new skinned copy with the proposed joints?'))throw Error('Cancelled.');return bindCopy(host,{...rigArgs(),reviewed:true},()=>{});},status);
  root.append(status);
 }

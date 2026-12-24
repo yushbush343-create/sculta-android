@@ -147,3 +147,46 @@ python tests/gap14-stereo.py
 node --test tests/gap14-stereo.test.mjs tests/gap14-reconstruct.test.mjs
 CHROMIUM=/tmp/chromium node tests/gap14-stereo-browser.mjs
 ```
+
+## Fifth swarm: calibrated pixel PnP, anchored matching and mesh repair
+
+Provider revision 8 accepts 8–32 noncoplanar known metric world landmarks and
+their calibrated image pixels. Normalized DLT, bounded six-point consensus,
+cheirality and SE(3) reprojection refinement reject outliers. Known rotated
+camera recovered within 1e-6; 20/22 inliers. Optional local 9×9
+zero-mean normalized correlation with ±4–64 px search, peak uniqueness,
+texture checks and reciprocal matching finds 2D target correspondences
+from supplied reference image/world anchors. Real Chromium form matched
+16/16 anchors at reported RMS 0.00000 px and retained observed TSDF
+248 boundary edges / 38% coverage. Repeated tiles, blank occlusion, invalid
+bounds/radius and malformed input reject. Multiple supplied camera images and
+metric anchors are necessary. Intrinsic calibration and unrestricted
+feature-based SfM remain open (G14.09/10).
+
+G14.16 software integration verified for explicitly supported bounded static
+meshes: duplicate and degenerate removal, winding, planar and mildly warped
+simple hole caps (<=3% rim diameter warp, complete signed projection/topology
+diagnostics), and removal of a user-identified unwanted intersecting closed
+shell. Actual mobile Chromium repaired 8-vertex warped mesh 10→12 triangles,
+4→0 boundary edges with original colors and positions. Explicit shell removal
+on a detached copy reduced two shells/8 triangles/3 intersection pairs to
+one shell/4 triangles/0 pairs; original intact, native undo/redo. No arbitrary
+connected-surface Boolean repair, strongly warped rims, nonmanifold,
+textured or rigged mesh repair certified. No production parity claim.
+
+G14.17 aligned limb flow preserves native longitudinal/circumferential edges
+using a specified axis, accepts complete quad pairing only. Actual 8-sided
+5-ring tube generated 32 editable quads from 64 triangles, 40 retained
+vertices and 72 protected edges; not arbitrary anatomical retopology.
+
+Reproduce:
+```sh
+python tests/gap14-camera-pnp.py
+python tests/gap14-camera-registration.py
+python tests/gap14-stereo.py
+node --test tests/gap14-stereo.test.mjs tests/gap14-reconstruct.test.mjs tests/gap14-geometry.test.mjs
+CHROMIUM=/tmp/chromium node tests/gap14-stereo-browser.mjs
+CHROMIUM=/tmp/chromium node tests/gap14-warped-hole-browser.mjs
+CHROMIUM=/tmp/chromium node tests/gap14-intersection-cleanup-browser.mjs
+CHROMIUM=/tmp/chromium node tests/gap14-auto-flow-browser.mjs
+```

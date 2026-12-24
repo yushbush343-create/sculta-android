@@ -120,13 +120,26 @@ def inspect_png(path):
         size=list(image.size);image.verify()
     return {'dimensions':size}
 
+def inspect_fbx(path):
+    size=record(path)['bytes']
+    with pathlib.Path(path).open('rb') as f:
+        head=f.read(27)
+    if size<40 or len(head)!=27 or head[:23]!=b'Kaydara FBX Binary  \0\x1a\0':
+        raise ValueError('Invalid binary FBX signature or length')
+    version=struct.unpack('<I',head[23:])[0]
+    if not 7000<=version<=7700:raise ValueError('Unsupported FBX binary version')
+    # Signature/version/length are only a basic transport sanity check. Full
+    # node/property, geometry, skin and animation validation requires Blender.
+    return {'fbxVersion':version,'verification':'binary-signature-and-size-only','structuralVerification':False}
+
 def audit_directory(directory,records=None):
     directory=pathlib.Path(directory); results=[]
     for path in sorted(directory.iterdir()):
-        if path.suffix.lower() not in ('.glb','.png','.scultaproject'):continue
+        if path.suffix.lower() not in ('.glb','.png','.scultaproject','.fbx'):continue
         item={'name':path.name,**record(path)}
-        if path.suffix=='.glb':item.update(parse_glb(path))
-        elif path.suffix=='.png':item.update(inspect_png(path))
+        if path.suffix.lower()=='.glb':item.update(parse_glb(path))
+        elif path.suffix.lower()=='.fbx':item.update(inspect_fbx(path))
+        elif path.suffix.lower()=='.png':item.update(inspect_png(path))
         if records is not None:
             expected=records.get(path.name)
             if expected is None or any(item[k]!=expected[k] for k in ('bytes','sha256')):raise ValueError('Artifact checksum differs: '+path.name)

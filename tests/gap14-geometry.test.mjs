@@ -196,3 +196,36 @@ test('nonmanifold edge blocks both cap and winding correction for the intended r
  await assert.rejects(()=>geo.fillPlanarHoles(source),/repair other topology errors/i);
  assert.equal(source.indices.length,9);
 });
+test('mild nonplanar hole cap is explicit, bounded, and retains actual warped vertices',async()=>{
+ const positions=[0,0,0,1,0,0,1,1,0,0,1,0,0,0,1,1,0,1,1,1,1.025,0,1,1],indices=[0,2,1,0,3,2,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7];
+ const source={positions,indices};
+ await assert.rejects(()=>geo.fillPlanarHoles(source),/planar/i);
+ const r=await geo.fillPlanarHoles(source,{allowMildWarp:true});
+ assert.equal(r.before.boundaryEdges,4);assert.equal(r.after.boundaryEdges,0);
+ assert.equal(r.after.intersectionPairs,0);assert.deepEqual(r.mesh.positions,positions);assert.equal(r.addedTriangles,2);
+ const extreme={...source,positions:positions.slice()};extreme.positions[20]=1.7;
+ await assert.rejects(()=>geo.fillPlanarHoles(extreme,{allowMildWarp:true}),/planar|warp/i);
+});
+test('confirmed debris removal removes only explicitly selected intersecting closed component and preserves attributes',()=>{
+ const p=[...tetra.positions,...tetra.positions.map((x,i)=>x*.7+.15)],ix=[...tetra.indices,...tetra.indices.map(i=>i+4)];
+ const source={positions:p,indices:ix,colors:[...Array(12).fill(.2),...Array(12).fill(.8)]};
+ const summary=geo.intersectingComponents(source);
+ assert.equal(summary.components.length,2);assert.ok(summary.intersectionPairs>0);
+ const repaired=geo.removeIntersectingComponent(source,{component:1});
+ assert.equal(repaired.after.intersectionPairs,0);assert.equal(repaired.after.connectedComponents,1);
+ assert.deepEqual(repaired.mesh.positions,tetra.positions);assert.deepEqual(repaired.mesh.colors,Array(12).fill(.2));
+ assert.equal(source.indices.length,24);
+ const clean={...source,positions:[...tetra.positions,...tetra.positions.map(x=>x+3)]};
+ assert.throws(()=>geo.removeIntersectingComponent(clean,{component:1}),/intersect/i);
+});
+test('automatic limb-axis flow protects longitudinal and circumferential edges and generates native quads',async()=>{
+ const T=await import('../app/src/main/assets/vendor/three/build/three.module.js'),{pairSourceTriangles,inspect}=await import('../app/src/main/assets/js/retopo.mjs');
+ const p=[],ix=[],n=8,rows=5;
+ for(let y=0;y<rows;y++)for(let i=0;i<n;i++){const a=i*2*Math.PI/n;p.push(Math.cos(a),y*.8,Math.sin(a));}
+ for(let y=0;y<rows-1;y++)for(let i=0;i<n;i++){const a=y*n+i,b=y*n+(i+1)%n,c=b+n,d=a+n;ix.push(a,d,c,a,c,b);}
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setIndex(ix);
+ const cage=pairSourceTriangles(g,{autoFlowAxis:1});
+ assert.equal(inspect(cage).quads,n*(rows-1));assert.equal(cage.renderIndices.length,ix.length);
+ assert.ok(cage.autoFlowProtectedEdges>=n*rows+n*(rows-1));
+ for(const f of cage.faces){const heights=f.map(id=>cage.points[id][1]);assert.equal(new Set(heights).size,2);assert.equal(heights.filter(y=>y===Math.min(...heights)).length,2);}
+});

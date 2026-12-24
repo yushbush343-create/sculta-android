@@ -87,7 +87,7 @@ export function inspect({points,edges,faces,bands}) {
 
 // Pair adjacent compatible triangles; this preserves the existing positions
 // and surfaces. Unlike guided projection, holes or concavities need no rays.
-export function pairSourceTriangles(geometry,{keepRenderSeams=false,faceIds,materialIds,guideEdges=[]}={}){
+export function pairSourceTriangles(geometry,{keepRenderSeams=false,faceIds,materialIds,guideEdges=[],autoFlowAxis}={}){
   const index=geometry?.index,position=geometry?.attributes.position;
   const total=index?.count??position?.count??0;
   check(position?.itemSize===3&&total>=3&&total%3===0&&total<=30000,
@@ -124,6 +124,21 @@ export function pairSourceTriangles(geometry,{keepRenderSeams=false,faceIds,mate
     const mapped=edge.map(v=>remap.get(v));
     check(mapped[0]!==mapped[1],'Guide edge collapses after source mapping.');
     guides.add(key(...mapped));
+  }
+  let autoFlowProtectedEdges=0;
+  if(autoFlowAxis!==undefined){
+    check(Number.isInteger(autoFlowAxis)&&autoFlowAxis>=0&&autoFlowAxis<3,'Invalid flow axis.');
+    const topologyEdges=new Set();
+    for(const edge of rawEdges){
+      const [a,b]=edge.split(',').map(Number).map(i=>remap.get(i));
+      if(a===b)continue;
+      const id=key(a,b);if(topologyEdges.has(id))continue;topologyEdges.add(id);
+      const delta=points[b].map((v,k)=>v-points[a][k]),length=Math.hypot(...delta);
+      // Keep existing longitudinal and cross-sectional edges; only oblique
+      // diagonals may disappear. This is for straight aligned limb/ring grids.
+      const alignment=Math.abs(delta[autoFlowAxis])/length;
+      if(alignment<=.08||alignment>=.995){guides.add(id);autoFlowProtectedEdges++;}
+    }
   }
   const {faces,twin,next,origin}=buildSculptConnectivity(Float32Array.from(points.flat()),indices);
   const vectors=points.map(vector),candidates=[];
@@ -199,6 +214,7 @@ export function pairSourceTriangles(geometry,{keepRenderSeams=false,faceIds,mate
   }
   const draft={points,edges:[],faces:faces.flatMap((f,i)=>selected.has(i)?[selected.get(i).corners]:used.has(i)?[]:[f])};
   inspect(draft);
+  if(autoFlowAxis!==undefined)draft.autoFlowProtectedEdges=autoFlowProtectedEdges;
   if(used.size===faces.length&&[...selected.values()].every(choice=>choice.original)){
     const packed=[],labels=faceIds?new Uint8Array(faces.length):null,slots=materialIds?new Uint8Array(faces.length):null;
     for(let i=0;i<faces.length;i++)if(selected.has(i)){

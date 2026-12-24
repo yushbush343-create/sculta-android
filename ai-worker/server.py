@@ -168,7 +168,9 @@ class Worker:
         if jid not in self.pending:self.pending.add(jid);self.queue.put_nowait(jid)
     def file_ready(self,project,sha):
         folder=self.files/project
-        return safe_folder(folder) and safe_file(folder/sha)
+        file=folder/sha
+        try:return safe_folder(folder) and safe_file(file) and file.stat().st_size<=MAX_FILE and hmac.compare_digest(hash_file(file),sha)
+        except OSError:return False
     def save(self,jid):
         atomic_json(self.jobs/jid/'state.json',self.states[jid])
     def status(self,jid,project):
@@ -194,7 +196,7 @@ class Worker:
             p=self.providers.get(request['provider'])
             require(p is not None and request['operation'] in p.operations,422,'Unknown provider or unsupported operation.')
             yes,reason=self.available(p);require(yes,422,str(reason)[:300])
-            require(all(self.file_ready(request['project'],v) for v in request['files'].values()),422,'Missing uploaded files.')
+            require(all(self.file_ready(request['project'],v) for v in set(request['files'].values())),422,'Missing or corrupted uploaded files.')
             jid=uuid.uuid4().hex;(self.jobs/jid).mkdir(mode=0o700)
             status=dict(id=jid,state='queued',progress=0,message='Queued',error=None,manifest=None)
             self.states[jid]=dict(request=request,status=status);self.save(jid);self.enqueue(jid)
@@ -215,6 +217,8 @@ class Worker:
             s=self.status(jid,project)
             if s['state'] in ('queued','running','succeeded'):return s
             require(not self.stopping and self.size()<MAX_DISK,429,'Worker unavailable or storage limit reached.')
+            request=self.states[jid]['request']
+            require(all(self.file_ready(project,sha) for sha in set(request['files'].values())),422,'Missing or corrupted uploaded files.')
             self.cancelled.discard(jid)
             self.states[jid]['status'].update(state='queued',progress=0,message='Queued (restart from saved request)',error=None,manifest=None)
             self.save(jid);self.enqueue(jid);return self.status(jid,project)
@@ -244,6 +248,7 @@ class Worker:
                 out.mkdir(mode=0o700)
                 p=self.providers[x['provider']]
                 yes,reason=self.available(p);require(yes,422,str(reason)[:300])
+                require(all(self.file_ready(x['project'],v) for v in set(x['files'].values())),422,'Missing or corrupted uploaded files.')
                 files={k:self.files/x['project']/v for k,v in x['files'].items()}
                 if p.id in LEARNED_PROVIDERS:
                     progress(.01,'Executing isolated local provider')

@@ -46,7 +46,7 @@ import {ImportPreflight} from './gap15-import-async.mjs';
 import {rejectUnsupportedSkinSets} from './import-skin-limits.mjs';
 import {sceneMetadataFor,restoreSceneMetadata,validateSceneManagement,sceneGraphFromObjects,updateSceneMetadata,validateLinkedProject} from './gap16-scene.mjs';
 import {undoManagedSceneEdit} from './gap16-panel.mjs';
-import {undoBatch,swapReviewedRigHistory} from './ai-mcp-automation.mjs';
+import {undoBatch,swapReviewedRigHistory,swapReviewedWeightHistory} from './ai-mcp-automation.mjs';
 import {swapAddonHistory,swapAddonAnimationHistory,retireAddonHistory} from './gap19-host.mjs';
 import {swapAddonEffectsHistory} from './effects.mjs';
 import {syncOriginalFaceDetails} from './original-face-motion.mjs';
@@ -4084,6 +4084,7 @@ export class ScultaViewport {
     const entry = last;
     if(entry.kind==='gap16-management')return undoManagedSceneEdit(this,entry,source,destination);
     if(entry.kind==='ai-motion'){const inverse=swapAiMotionHistory(this,entry);source.pop();destination.push(stamp(inverse,entry));this.hasEdits=Boolean(entry.hadEdits||this.editHistory.length||this.sculptUndoHistory.length);this.onAnimationChange(this.describeAnimation());this.onEditChange(this.describeEditState());return true;}
+    if(entry.kind==='ai-weight-brush'){const inverse=swapReviewedWeightHistory(this,entry);source.pop();destination.push(stamp(inverse,entry));this.hasEdits=Boolean(entry.hadEdits||this.editHistory.length||this.sculptUndoHistory.length);this.onEditChange(this.describeEditState());return true;}
     if(entry.kind==='ai-rig-key'||entry.kind==='ai-rig-pose'){const inverse=swapReviewedRigHistory(this,entry);source.pop();destination.push(stamp(inverse,entry));this.hasEdits=Boolean(entry.hadEdits||this.editHistory.length||this.sculptUndoHistory.length);this.onAnimationChange(this.describeAnimation());this.onEditChange(this.describeEditState());return true;}
     if(entry.kind==='ai-batch')return undoBatch(this,entry,source,destination);
     if(entry.kind==='addon'||entry.kind==='addon-animation'||entry.kind==='addon-effects'){

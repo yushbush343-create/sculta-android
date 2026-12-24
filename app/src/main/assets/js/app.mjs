@@ -59,7 +59,7 @@ import { bindOriginalCharacter } from './original-character-editor.mjs';
 import { bindGap5RigPanel } from './gap5-rig-host.mjs';
 import { bindGap7PhysicsPanel } from './gap7-physics-host.mjs';
 import { bindAiPanel } from './ai-host.mjs';
-import { bindVfxPanel, loadVfx, vfxAsset, vfxSheets } from './vfx-host.mjs';
+import { bindVfxPanel, loadVfx, vfxAsset, vfxSheets, vfxReviewedEditor } from './vfx-host.mjs';
 
 const DEFAULT_FLANGE = `units("mm")
 flange = box(80, 40, 8)
@@ -952,7 +952,7 @@ function importMesh() {
 
 
 const mcpContext = {
-  aiAssetHost:()=>assetHost, aiProcedural:()=>pgEditor, aiMediaHost:()=>productionHost,
+  aiAssetHost:()=>assetHost, aiProcedural:()=>pgEditor, aiMediaHost:()=>productionHost, aiVfxEditor:vfxReviewedEditor,
   aiLoadProcedural:graph=>{if(!pgEditor)throw Error("Procedural editor unavailable.");pgDraft=graph;pgEditor.loadGraph(graph);clearPgPreview();scheduleCheckpoint();},
   checkpoint:()=>scheduleCheckpoint(),
   // The phone review dialog replaces the usual overwrite prompt.

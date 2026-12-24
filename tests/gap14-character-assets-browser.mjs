@@ -13,7 +13,7 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromiu
 const output=process.env.GAP14_QA_DIR??'/tmp/g14/character-qa';await mkdir(output,{recursive:true});
 try{
  const page=await browser.newPage({viewport:{width:960,height:960}});page.on('pageerror',e=>console.error('PAGE ERROR',e.message));await page.goto('http://127.0.0.1:'+server.address().port+'/benchmark');
- await page.evaluate(async()=>{window.T=await import('/vendor/three/build/three.module.js');window.AI=await import('/js/ai-character.mjs');window.Exporter=(await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js')).GLTFExporter;});
+ await page.evaluate(async()=>{window.T=await import('/vendor/three/build/three.module.js');window.AI=await import('/js/ai-character.mjs');window.Exporter=(await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js')).GLTFExporter;window.fbx=(await import('/js/binary-fbx.mjs')).binaryFbx;});
  const configs=[
   {type:'human',preset:'Investigator',seed:1,controls:JSON.stringify({surface:'512',rig:'light',detail:'light'}),motion:'walk'},
   {type:'human',preset:'Night nurse',seed:2,controls:JSON.stringify({surface:'512',rig:'light',detail:'light',swing:0}),motion:'wave'},
@@ -38,10 +38,10 @@ try{
    const screenshot=renderer.domElement.toDataURL('image/png').split(',')[1];
    mixer.stopAllAction();root.updateMatrixWorld(true);
    const glb=new Uint8Array(await new window.Exporter().parseAsync(root,{binary:true,animations:clips}));
-   let chunks=[];for(let i=0;i<glb.length;i+=16384)chunks.push(String.fromCharCode(...glb.subarray(i,i+16384)));const data=btoa(chunks.join(''));
-   renderer.dispose();return {screenshot,data,draft,elapsed,meshCount,triangles,vertices,invalid,maxWeightError,bones:root.getObjectByName('Body').skeleton.bones.length,clip:clip.name,duration:clip.duration,tracks:clip.tracks.length};
+   const pack=bytes=>{let chunks=[];for(let i=0;i<bytes.length;i+=16384)chunks.push(String.fromCharCode(...bytes.subarray(i,i+16384)));return btoa(chunks.join(''));};const data=pack(glb),fbx=pack(new Uint8Array(window.fbx(root,clips,{axis:'Y'})));
+   renderer.dispose();return {screenshot,data,fbx,draft,elapsed,meshCount,triangles,vertices,invalid,maxWeightError,bones:root.getObjectByName('Body').skeleton.bones.length,clip:clip.name,duration:clip.duration,tracks:clip.tracks.length};
   },cfg);assert.equal(result.invalid,0);assert.ok(result.maxWeightError<1e-5);assert.ok(result.triangles>1000&&result.tracks>0&&result.bones>10);
-  const stem=cfg.preset.toLowerCase().replaceAll(' ','-');await writeFile(output+'/'+stem+'.png',Buffer.from(result.screenshot,'base64'));await writeFile(output+'/'+stem+'.glb',Buffer.from(result.data,'base64'));delete result.screenshot;delete result.data;stats.push(result);console.log(stem,JSON.stringify(result));
+  const stem=cfg.preset.toLowerCase().replaceAll(' ','-');await writeFile(output+'/'+stem+'.png',Buffer.from(result.screenshot,'base64'));await writeFile(output+'/'+stem+'.glb',Buffer.from(result.data,'base64'));await writeFile(output+'/'+stem+'.fbx',Buffer.from(result.fbx,'base64'));delete result.screenshot;delete result.data;delete result.fbx;stats.push(result);console.log(stem,JSON.stringify(result));
  }
  await writeFile(output+'/benchmarks.json',JSON.stringify(stats,null,2));console.log('PASS 4 animated character benchmarks.');
 }finally{await browser.close();server.close();}

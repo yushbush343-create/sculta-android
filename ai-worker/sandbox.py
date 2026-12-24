@@ -23,6 +23,11 @@ class Sandbox:
     def command(self, provider, mode, control, files, out):
         executable=shutil.which('bwrap')
         if not executable or sys.platform!='linux':raise SandboxError('Linux bubblewrap is required for learned providers.')
+        worker=pathlib.Path(__file__).resolve().parent
+        # The whole read-only system runtime and reviewed worker package are
+        # visible inside the sandbox; forbid private data anywhere beneath them.
+        protected_mounts=[worker,*[pathlib.Path(p).resolve() for p in ('/usr','/bin','/lib','/lib64','/sbin','/etc/ld.so.cache') if pathlib.Path(p).exists()]]
+        if any(self.private_overlap(p) for p in protected_mounts):raise SandboxError('Private worker storage overlaps a sandbox runtime mount.')
         cmd=[executable,'--unshare-all','--unshare-user','--unshare-net','--disable-userns','--die-with-parent','--new-session','--cap-drop','ALL','--clearenv',
              '--ro-bind','/usr','/usr','--proc','/proc','--dev','/dev','--size',str(512*1024**2),'--tmpfs','/tmp','--dir','/models','--dir','/inputs']
         for path in ('/bin','/lib','/lib64','/sbin','/etc/ld.so.cache'):
@@ -37,7 +42,6 @@ class Sandbox:
             if str(p) in ('/','/opt','/home','/tmp','/var','/etc','/workspace',str(pathlib.Path.home()),str(pathlib.Path.cwd())) or not p.is_dir() or self.private_overlap(p):
                 raise SandboxError('Configure a dedicated Python interpreter directory.')
             cmd+=['--ro-bind',str(p),str(p)]
-        worker=pathlib.Path(__file__).resolve().parent
         # Only reviewed code subdirectory is exposed; not Git metadata or working storage.
         cmd+=['--ro-bind',str(worker),'/worker','--bind',str(control),'/control']
         env=self.environment(provider)

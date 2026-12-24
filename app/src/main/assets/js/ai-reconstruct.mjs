@@ -1,6 +1,6 @@
 // Calibrated foreground reconstruction. No external uploads without explicit consent.
 import {jobRequest} from './ai-contract.mjs';
-import {diagnoseMesh,diagnoseRigPose,auditRigLodCandidate,repairMesh,repairWinding,selectedMeshData,fillPlanarHoles,makeLodCopy} from './ai-geometry.mjs';
+import {diagnoseMesh,intersectingComponents,removeIntersectingComponent,diagnoseRigPose,auditRigLodCandidate,repairMesh,repairWinding,selectedMeshData,fillPlanarHoles,makeLodCopy} from './ai-geometry.mjs';
 const CAMERAS=['front','back','right','left','top','bottom'];
 const ID=/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const SHA=/^[0-9a-f]{64}$/;
@@ -65,15 +65,28 @@ export function stereoGroupRequest({groups,voxelSize,volume,seed=0,files,project
     if(g?.landmarks!==undefined){
       check(g.cameraToWorld===undefined,'Provide explicit extrinsics or landmarks, not both.');
       const lm=g.landmarks;
-      check(lm&&['cameraPoints','worldPoints'].every(k=>Array.isArray(lm[k])&&lm[k].length>=4&&lm[k].length<=24&&lm[k].every(p=>Array.isArray(p)&&p.length===3&&p.every(v=>Number.isFinite(v)&&Math.abs(v)<=1e5)))&&lm.cameraPoints.length===lm.worldPoints.length,'Provide 4–24 finite paired 3D landmarks.');
-      check(Number.isFinite(lm.threshold)&&lm.threshold>=1e-6&&lm.threshold<=10,'Invalid landmark residual threshold.');
-      for(const cloud of [lm.cameraPoints,lm.worldPoints]){
-        const distinct=cloud.every((p,i)=>cloud.slice(i+1).every(q=>Math.hypot(...p.map((x,k)=>x-q[k]))>=Math.max(1e-8,lm.threshold*.01)));
-        check(distinct,'Provide distinct landmark locations; repeated points cannot inflate consensus.');
+      if(lm?.referencePoints!==undefined){
+        check(lm.imagePoints===undefined&&lm.cameraPoints===undefined,'Provide one landmark matching method.');
+        const ref=lm.referenceFile;
+        check(typeof ref==='string'&&ID.test(ref)&&SHA.test(files?.[ref]??'')&&ref!==g.stereo?.left,'Missing anchor reference image.');
+        const validPoints=(a,d)=>Array.isArray(a)&&a.length>=8&&a.length<=32&&a.every(p=>Array.isArray(p)&&p.length===d&&p.every(v=>Number.isFinite(v)&&Math.abs(v)<=1e5&&(d!==2||v>=0&&v<=383)));
+        check(validPoints(lm.referencePoints,2)&&validPoints(lm.worldPoints,3)&&lm.referencePoints.length===lm.worldPoints.length&&(lm.targetHints===undefined||validPoints(lm.targetHints,2)&&lm.targetHints.length===lm.referencePoints.length),'Provide 8–32 reference/world anchors and optional target hints.');
+        check(Number.isInteger(lm.radius)&&lm.radius>=4&&lm.radius<=64&&Number.isFinite(lm.threshold)&&lm.threshold>=.05&&lm.threshold<=5,'Invalid anchor radius or reprojection threshold.');
+        const pair=stereoRequest({stereo:g.stereo,seed,files,project,idempotencyKey,consent});Object.assign(mergedFiles,pair.files,{[ref]:files[ref]});
+        return {stereo:pair.input.stereo,landmarks:{referenceFile:ref,referencePoints:lm.referencePoints.map(p=>[...p]),worldPoints:lm.worldPoints.map(p=>[...p]),...(lm.targetHints?{targetHints:lm.targetHints.map(p=>[...p])}:{}),radius:lm.radius,threshold:lm.threshold}};
       }
 
+      const pixel=lm?.imagePoints!==undefined;
+      check(!(pixel&&lm?.cameraPoints!==undefined),'Provide pixel landmarks or metric camera points, not both.');
+      const key=pixel?'imagePoints':'cameraPoints',min=pixel?8:4,max=pixel?32:24;
+      check(lm&&[key,'worldPoints'].every(k=>Array.isArray(lm[k])&&lm[k].length>=min&&lm[k].length<=max&&lm[k].every(p=>Array.isArray(p)&&p.length===(k==='imagePoints'?2:3)&&p.every(v=>Number.isFinite(v)&&Math.abs(v)<=1e5&&(k!=='imagePoints'||v>=0&&v<=383))))&&lm[key].length===lm.worldPoints.length,'Provide finite calibrated image/world or metric landmark pairs.');
+      check(Number.isFinite(lm.threshold)&&lm.threshold>=(pixel?.05:1e-6)&&lm.threshold<=(pixel?5:10),'Invalid landmark residual threshold.');
+      for(const cloud of [lm[key],lm.worldPoints]){
+        const distinct=cloud.every((p,i)=>cloud.slice(i+1).every(q=>Math.hypot(...p.map((x,k)=>x-q[k]))>=Math.max(1e-8,pixel?0:lm.threshold*.01)));
+        check(distinct,'Provide distinct landmark locations; repeated points cannot inflate consensus.');
+      }
       const pair=stereoRequest({stereo:g.stereo,seed,files,project,idempotencyKey,consent});Object.assign(mergedFiles,pair.files);
-      return {stereo:pair.input.stereo,landmarks:{cameraPoints:lm.cameraPoints.map(p=>[...p]),worldPoints:lm.worldPoints.map(p=>[...p]),threshold:lm.threshold}};
+      return {stereo:pair.input.stereo,landmarks:{[key]:lm[key].map(p=>[...p]),worldPoints:lm.worldPoints.map(p=>[...p]),threshold:lm.threshold}};
     }
     const t=g?.cameraToWorld;
     check(t&&Array.isArray(t.rotation)&&t.rotation.length===9&&Array.isArray(t.translation)&&t.translation.length===3&&[...t.rotation,...t.translation].every(v=>Number.isFinite(v)&&Math.abs(v)<=1e5),'Invalid camera-to-world extrinsics.');
@@ -206,9 +219,9 @@ export const tools=[{
     }catch(e){mesh.geometry.dispose();mesh.material.dispose();throw e;}
   }
 },{
-  name:'ai_mesh_fill_hole_copy',description:'After explicit confirmation, cap one isolated simple planar boundary or all (up to four) confirmed unintended rims on a small untextured static mesh, producing a separate undoable copy. Rejects UV/rig data or uncertain topology.',
-  properties:{confirmHole:{type:'boolean'},allHoles:{type:'boolean'}},required:['confirmHole'],read:false,
-  async run(host,{confirmHole,allHoles=false},granted){
+  name:'ai_mesh_fill_hole_copy',description:'After explicit confirmation, cap one isolated simple planar boundary or all (up to four) confirmed unintended rims on a small untextured static mesh, producing a separate undoable copy. Optional allowMildWarp accepts bounded warp up to 3%. Rejects UV/rig data or uncertain topology.',
+  properties:{confirmHole:{type:'boolean'},allHoles:{type:'boolean'},allowMildWarp:{type:'boolean'}},required:['confirmHole'],read:false,
+  async run(host,{confirmHole,allHoles=false,allowMildWarp=false},granted){
     check(confirmHole===true,'Confirm that this open rim is an unintended hole.');
     const v=host.view(),source=v?.selectedObject,geometry=source?.geometry;
     check(source?.isMesh&&geometry?.index&&v.modelRoot&&typeof v.placeRetopoCopy==='function','Select an indexed static mesh.');
@@ -228,12 +241,12 @@ export const tools=[{
         return saved===undefined?now===undefined:now!==undefined&&saved.length===now.length&&saved.every((x,i)=>x===now[i]);
       })&&JSON.stringify(data.materials)===JSON.stringify(live.materials),'Geometry attributes changed during repair.');
     };
-    exact();const result=await fillPlanarHoles(data,{maxLoops:allHoles===true?4:1});exact();
+    exact();const result=await fillPlanarHoles(data,{maxLoops:allHoles===true?4:1,allowMildWarp:allowMildWarp===true});exact();
     const mesh=createAiMesh({...result.mesh,name:(source.name||'Mesh').slice(0,100)+' capped copy'},THREE);
     try{
       granted();exact();v.placeRetopoCopy(source,mesh);
       const uuid=host.insertMesh(mesh,source.userData.scultaProvenance);
-      return {uuid,before:result.before,after:result.after,closedLoops:result.closedLoops,addedTriangles:result.addedTriangles,warnings:result.warnings};
+      return {uuid,before:result.before,after:result.after,closedLoops:result.closedLoops,maxRelativeWarp:result.maxRelativeWarp,addedTriangles:result.addedTriangles,warnings:result.warnings};
     }catch(e){mesh.geometry.dispose();mesh.material.dispose();throw e;}
   }
 },{
@@ -264,6 +277,41 @@ export const tools=[{
       granted();exact();v.placeRetopoCopy(source,mesh);
       const uuid=host.insertMesh(mesh,source.userData.scultaProvenance);
       return {uuid,before:result.before,after:result.after,flippedFaces:result.flippedFaces,warnings:result.warnings};
+    }catch(e){mesh.geometry.dispose();mesh.material.dispose();throw e;}
+  }
+},{
+  name:'ai_mesh_intersecting_components',description:'Read closed component IDs, bounds and internal intersection count to explicitly choose unwanted shell. Does not modify geometry.',
+  properties:{},required:[],read:true,
+  run(host){return intersectingComponents(selectedMeshData(host.view()?.selectedObject,{repair:true}));}
+},{
+  name:'ai_mesh_remove_intersecting_component',description:'After explicit confirmation, remove only specified unwanted closed intersecting component from separate static mesh copy. Inspect component IDs and bounds first.',
+  properties:{component:{type:'integer',minimum:0,maximum:1999},confirmRemoval:{type:'boolean'}},required:['component','confirmRemoval'],read:false,
+  async run(host,{component,confirmRemoval},granted){
+    check(confirmRemoval===true,'Confirm that the selected intersecting shell is unwanted.');
+    const v=host.view(),source=v?.selectedObject,geometry=source?.geometry;
+    check(source?.isMesh&&geometry?.index&&v.modelRoot&&typeof v.placeRetopoCopy==='function','Select an indexed static mesh.');
+    check(!host.busy?.()&&v.componentMode==='object'&&!v.sculptMode&&!v.paint&&!v.weights&&!v.retopo&&!v.animationPlaying,'Finish active editor tools first.');
+    const data=selectedMeshData(source,{repair:true}),beforeProject=projectId(host);
+    const [{createAiMesh},THREE,{levelsFor},{layersFor},{regions},{organization},{sceneMetadataFor}]=await Promise.all([
+      import('./ai-mesh-result.mjs'),import('../vendor/three/build/three.module.js'),
+      import('./multires.mjs'),import('./sculpt-layers.mjs'),import('./regions.mjs'),import('./outliner.mjs'),import('./gap16-scene.mjs')]);
+    const exact=()=>{
+      check(beforeProject===projectId(host)&&v===host.view()&&source===v.selectedObject&&geometry===source.geometry,'Selection or project changed.');
+      check(!levelsFor.has(source)&&!layersFor.has(source)&&!regions.has(geometry)&&!v.modifierStacks?.get(source.uuid)?.length,'Protected geometry requires native tools.');
+      for(let o=source;o;o=o.parent){const id=o.userData?.scultaAnimationId;check(!organization.get(o)?.locked&&!sceneMetadataFor(o)?.locked,'Unlock this object first.');check(!id||!v.animationTracks?.get(id)?.keyframes?.length,'Animated objects require native repair.');}
+      check(data.indices.length===geometry.index.count&&data.indices.every((x,i)=>x===geometry.index.getX(i)),'Geometry changed during repair.');
+      const live=selectedMeshData(source,{repair:true});
+      check(['positions','uvs','colors','normals'].every(name=>{
+        const saved=data[name],now=live[name];
+        return saved===undefined?now===undefined:now!==undefined&&saved.length===now.length&&saved.every((x,i)=>x===now[i]);
+      })&&JSON.stringify(data.materials)===JSON.stringify(live.materials),'Geometry attributes changed during repair.');
+    };
+    exact();const result=removeIntersectingComponent(data,{component});exact();
+    const mesh=createAiMesh({...result.mesh,name:(source.name||'Mesh').slice(0,100)+' debris removed copy'},THREE);
+    try{
+      granted();exact();v.placeRetopoCopy(source,mesh);
+      const uuid=host.insertMesh(mesh,source.userData.scultaProvenance);
+      return {uuid,before:result.before,after:result.after,removedComponent:result.removedComponent,removedTriangles:result.removedTriangles,warnings:result.warnings};
     }catch(e){mesh.geometry.dispose();mesh.material.dispose();throw e;}
   }
 },{
@@ -308,8 +356,8 @@ export const tools=[{
     host.checkpoint?.();return result;
   }
 },{
-  name:'ai_reconstruct_quad_copy',description:'Pair all compatible source triangles into a native editable quad-panel copy preserving positions, UVs and face attributes. Optional guideEdges JSON array of source vertex-ID pairs protects existing edge flow. Refuses incomplete pairing.',
-  properties:{guideEdges:{type:'string'}},required:[],read:false,
+  name:'ai_reconstruct_quad_copy',description:'Pair all compatible source triangles into a native editable quad-panel copy preserving positions, UVs and face attributes. Optional guideEdges JSON array of source vertex-ID pairs and autoFlowAxis (0=X,1=Y,2=Z) preserve existing aligned limb edge flow. Refuses incomplete pairing.',
+  properties:{guideEdges:{type:'string'},autoFlowAxis:{type:'integer',enum:[0,1,2]}},required:[],read:false,
   async run(host,args,granted){
     const v=host.view(),source=v?.selectedObject;
     check(source?.isMesh&&v.modelRoot&&typeof v.makePairedSurface==='function','Select an editable static mesh.');
@@ -323,7 +371,7 @@ export const tools=[{
     const faceIds=regions.get(geometry)?.ids.slice(),materialIds=projectMaterialIds(source);
     const keepRenderSeams=!!geometry.attributes.uv||!!geometry.attributes.uv1;
     const guideEdges=args.guideEdges===undefined?[]:JSON.parse(args.guideEdges);
-    const cage=pairSourceTriangles(geometry,{keepRenderSeams,faceIds,materialIds,guideEdges});
+    const cage=pairSourceTriangles(geometry,{keepRenderSeams,faceIds,materialIds,guideEdges,autoFlowAxis:args.autoFlowAxis});
     check(cage.renderIndices,'Not all triangles could be safely paired. Use manual or guided retopology.');
     granted();
     const copy=v.makePairedSurface(source,cage.renderIndices,cage.renderFaceIds,cage.renderMaterialIds);
@@ -331,7 +379,7 @@ export const tools=[{
     cages.set(copy,editable);
     try{
       const uuid=host.insertMesh(copy,source.userData.scultaProvenance);
-      return {uuid,quadPanels:cage.faces.length,triangles:renderIndices.length/3,sourceGeometryPreserved:true,protectedGuideEdges:guideEdges.length,limitations:'Compatible triangle pairing only; not anatomical edge-flow generation.'};
+      return {uuid,quadPanels:cage.faces.length,triangles:renderIndices.length/3,sourceGeometryPreserved:true,protectedGuideEdges:guideEdges.length,autoFlowProtectedEdges:cage.autoFlowProtectedEdges??0,limitations:'Compatible triangle pairing only; not anatomical edge-flow generation.'};
     }catch(e){copy.geometry.dispose();for(const m of Array.isArray(copy.material)?copy.material:[copy.material])m.dispose();throw e;}
   }
 }];
@@ -378,8 +426,8 @@ export function mount(root,host){
   const group2Baseline=number(volumeBox,'Group 2 stereo baseline',.1,.00001,1000,.001);
   const group2Rotation=el('input');group2Rotation.type='text';group2Rotation.value='[1,0,0,0,1,0,0,0,1]';label(volumeBox,'Group 2 rotation JSON',group2Rotation);
   const group2Translation=['X','Y','Z'].map((axis,i)=>number(volumeBox,'Group 2 translation '+axis,i===0?.1:0,-1e5,1e5,.01));
-  const group2Landmarks=el('textarea');group2Landmarks.placeholder='Optional {cameraPoints:[[x,y,z],...],worldPoints:[[x,y,z],...],threshold:0.005}';label(volumeBox,'Group 2 matching 3D landmarks JSON (optional)',group2Landmarks);
-  volumeBox.append(el('p','If supplied, metric 3D landmark pairs estimate group 2 rigid pose and override rotation/translation. Requires at least four corresponding non-collinear measured points; this does not discover landmarks in photos.'));
+  const group2Landmarks=el('textarea');group2Landmarks.placeholder='Optional {imagePoints:[[u,v],...],worldPoints:[[x,y,z],...],threshold:0.5} or {cameraPoints:[[x,y,z],...],worldPoints:...,threshold:0.005}';label(volumeBox,'Group 2 matching 3D or image-pixel landmarks JSON (optional)',group2Landmarks);
+  volumeBox.append(el('p','If supplied, metric 3D landmark pairs estimate group 2 rigid pose and override rotation/translation. Use 4+ metric 3D pairs, 8+ noncoplanar pixel/world pairs, or referenceFile (front or uploaded top), referencePoints, worldPoints, optional targetHints, radius (4–64px) and threshold (0.05–5px) for local reciprocal matching. Not arbitrary-photo matching.'));
   volumeMode.onchange=()=>{volumeBox.hidden=!volumeMode.checked;};
   provider.onchange=()=>{frame.disabled=provider.value!=='local-visual-hull';if(frame.disabled)frame.checked=false;stereoBox.hidden=provider.value!=='local-calibrated-stereo';};
   const bounds=['Width X','Height Y','Depth Z'].map((s,i)=>number(root,s,i===1?2:1,.001,1000,.01));
@@ -406,21 +454,29 @@ export function mount(root,host){
   const winding=el('button','Repair winding (copy)');winding.type='button';
   const hole=el('button','Cap one unintended planar hole (copy)');hole.type='button';
   const holes=el('button','Cap all unintended planar holes (copy)');holes.type='button';
+  const warpedHole=el('button','Cap one mildly warped hole (copy)');warpedHole.type='button';
+  const componentScan=el('button','Inspect intersecting closed components');componentScan.type='button';
+  const componentId=el('input');componentId.type='number';componentId.min='0';componentId.max='1999';componentId.step='1';componentId.setAttribute('aria-label','Unwanted intersecting component ID');
+  const componentRemove=el('button','Remove selected unwanted intersecting component (copy)');componentRemove.type='button';
   const lod=el('button','Create 50% LOD copy');lod.type='button';
   const bake=el('button','Bake selected colors to UV atlas');bake.type='button';
   const quad=el('button','Create paired quad copy');quad.type='button';
+  const axisFlow=el('select');axisFlow.setAttribute('aria-label','Automatic aligned limb flow axis');for(const [value,labelText] of [['','Off'],['0','X'],['1','Y'],['2','Z']]){const option=el('option',labelText);option.value=value;axisFlow.append(option);}
   const guideEdges=el('input');guideEdges.placeholder='[[0,1],[1,2]]';guideEdges.setAttribute('aria-label','Protected source edge vertex IDs (JSON)');
   const quality=el('pre');quality.setAttribute('aria-live','polite');
-  root.append(el('p','Mesh diagnostics and conservative repair. Texture, rig and editor-specific data are not modified; use native tools for those objects.'),diagnosis,rigDiagnosis,rigLod,rigCopy,repair,winding,hole,holes,bake,el('p','Optional protected source edges by vertex ID (JSON pairs). Existing edges only.'),guideEdges,quad,lod,quality);
+  root.append(el('p','Mesh diagnostics and conservative repair. Texture, rig and editor-specific data are not modified; use native tools for those objects.'),diagnosis,rigDiagnosis,rigLod,rigCopy,repair,winding,hole,holes,warpedHole,componentScan,componentId,componentRemove,bake,el('p','Optional protected source edges by vertex ID (JSON pairs). Existing edges only.'),guideEdges,axisFlow,quad,lod,quality);
   const diagTool=tools.find(t=>t.name==='ai_mesh_diagnose'),repairTool=tools.find(t=>t.name==='ai_mesh_repair_copy');
   diagnosis.onclick=()=>{try{quality.textContent=JSON.stringify(diagTool.run(host),null,2);}catch(e){quality.textContent=e.message;}};
   rigDiagnosis.onclick=async()=>{rigDiagnosis.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_rig_pose_diagnose').run(host,{},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{rigDiagnosis.disabled=false;}};
   rigLod.onclick=async()=>{rigLod.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_rig_lod_audit').run(host,{ratio:.5,maxError:.01}),null,2);}catch(e){quality.textContent=e.message;}finally{rigLod.disabled=false;}};
   rigCopy.onclick=async()=>{rigCopy.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_rig_lod_copy').run(host,{ratio:.5,maxError:.01},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{rigCopy.disabled=false;}};
   bake.onclick=async()=>{bake.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_reconstruct_bake_uv').run(host,{size:512},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{bake.disabled=false;}};
-  quad.onclick=async()=>{quad.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_reconstruct_quad_copy').run(host,{guideEdges:guideEdges.value.trim()||'[]'},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{quad.disabled=false;}};
+  quad.onclick=async()=>{quad.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_reconstruct_quad_copy').run(host,{guideEdges:guideEdges.value.trim()||'[]',...(axisFlow.value!==''?{autoFlowAxis:Number(axisFlow.value)}:{})},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{quad.disabled=false;}};
   winding.onclick=async()=>{winding.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_mesh_winding_copy').run(host,{},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{winding.disabled=false;}};
   hole.onclick=async()=>{if(!globalThis.confirm('Close one unintended planar opening in a separate mesh copy? This cannot identify artist-intended openings.'))return;hole.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_mesh_fill_hole_copy').run(host,{confirmHole:true},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{hole.disabled=false;}};
+  warpedHole.onclick=async()=>{if(!globalThis.confirm('Close one unintended mildly warped opening in a separate copy? This rejects warps above 3% of rim diameter.'))return;warpedHole.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_mesh_fill_hole_copy').run(host,{confirmHole:true,allowMildWarp:true},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{warpedHole.disabled=false;}};
+  componentScan.onclick=()=>{try{quality.textContent=JSON.stringify(tools.find(t=>t.name==='ai_mesh_intersecting_components').run(host),null,2);}catch(e){quality.textContent=e.message;}};
+  componentRemove.onclick=async()=>{const id=Number(componentId.value);if(!componentId.value.trim()||!Number.isInteger(id)||id<0){quality.textContent='Inspect components and choose an explicit unwanted shell ID.';return;}if(!globalThis.confirm('Remove unwanted closed component '+id+' in a separate copy?'))return;componentRemove.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_mesh_remove_intersecting_component').run(host,{component:id,confirmRemoval:true},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{componentRemove.disabled=false;}};
   holes.onclick=async()=>{if(!globalThis.confirm('Close all (up to four) unintended planar openings in a separate mesh copy? Use only when every opening is unwanted.'))return;holes.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_mesh_fill_hole_copy').run(host,{confirmHole:true,allHoles:true},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{holes.disabled=false;}};
   lod.onclick=async()=>{lod.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_mesh_lod_copy').run(host,{ratio:.5,maxError:.01},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{lod.disabled=false;}};
   repair.onclick=async()=>{repair.disabled=true;try{quality.textContent=JSON.stringify(await repairTool.run(host,{},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{repair.disabled=false;}};
@@ -450,7 +506,7 @@ export function mount(root,host){
     const metrics=result.metrics??{};
     const iou=Object.entries(metrics.silhouetteIoU??{}).map(([d,v])=>d+' '+Math.round(v*100)+'%').join(', ');
     const reg=Object.entries(metrics.calibration??{}).filter(([,x])=>x.method==='color-frame').map(([d,x])=>d+' '+x.residualPixels.toFixed(2)+'px marker residual').join(', ');
-    report.textContent=(iou?'Silhouette agreement: '+iou+'. Observed surface: '+Math.round((metrics.observedSurfaceFraction??0)*100)+'%. ':metrics.observedGridFraction!==undefined?'Observed TSDF: '+metrics.groups+' groups, '+Math.round(metrics.observedGridFraction*100)+'% observed grid; '+metrics.boundaryEdges+' boundary edges. ':metrics.groups!==undefined?'Calibrated group fusion: '+metrics.groups+' groups, '+metrics.mergedVertices+' vertices welded. ':metrics.consistentMatchFraction!==undefined?'Consistent stereo matches: '+Math.round(metrics.consistentMatchFraction*100)+'%. Depth range: '+metrics.depthRange.map(x=>x.toFixed(3)).join(' – ')+' scene units. ':'Learned reconstruction: no measured hidden geometry or silhouette agreement. ')+(reg?'Registered frames: '+reg+'. ':'')+(metrics.landmarkRegistration?.length?' Landmark pose estimates: '+metrics.landmarkRegistration.map(x=>x.inliers+'/'+x.totalLandmarks+' inliers, RMS '+x.rmsResidual.toFixed(5)).join('; ')+'. ':'')+(metrics.verticalRegistration?' Stereo row offset: '+metrics.verticalRegistration.offsetPixels+'px. ':'')+(metrics.cameraCount>2?' Fused '+metrics.cameraCount+' cameras; shared support '+Math.round(metrics.fusedOverlapFraction*100)+'%. ':'')+(result.warnings??[]).join(' ');
+    report.textContent=(iou?'Silhouette agreement: '+iou+'. Observed surface: '+Math.round((metrics.observedSurfaceFraction??0)*100)+'%. ':metrics.observedGridFraction!==undefined?'Observed TSDF: '+metrics.groups+' groups, '+Math.round(metrics.observedGridFraction*100)+'% observed grid; '+metrics.boundaryEdges+' boundary edges. ':metrics.groups!==undefined?'Calibrated group fusion: '+metrics.groups+' groups, '+metrics.mergedVertices+' vertices welded. ':metrics.consistentMatchFraction!==undefined?'Consistent stereo matches: '+Math.round(metrics.consistentMatchFraction*100)+'%. Depth range: '+metrics.depthRange.map(x=>x.toFixed(3)).join(' – ')+' scene units. ':'Learned reconstruction: no measured hidden geometry or silhouette agreement. ')+(reg?'Registered frames: '+reg+'. ':'')+(metrics.landmarkRegistration?.length?' Landmark pose estimates: '+metrics.landmarkRegistration.map(x=>x.inliers+'/'+x.totalLandmarks+' inliers, RMS '+(x.rmsResidualPixels!==undefined?x.rmsResidualPixels.toFixed(5)+' px':x.rmsResidual.toFixed(5))+(x.anchorMatches?' ('+x.anchorMatches.matches+'/'+x.anchorMatches.totalAnchors+' anchored matches)':'')).join('; ')+'. ':'')+(metrics.verticalRegistration?' Stereo row offset: '+metrics.verticalRegistration.offsetPixels+'px. ':'')+(metrics.cameraCount>2?' Fused '+metrics.cameraCount+' cameras; shared support '+Math.round(metrics.fusedOverlapFraction*100)+'%. ':'')+(result.warnings??[]).join(' ');
     apply.disabled=false;
   }
   async function waitFor(status){
@@ -475,12 +531,12 @@ export function mount(root,host){
       const views=selected.map(({direction})=>({direction,file:direction,...(frame.checked?{calibration:'color-frame'}:{}),...(background?{background,tolerance:Number(tolerance.value)}:{})}));
       const stereo=providerId==='local-calibrated-stereo'?{left:'front',right:'back',autoVerticalRegistration:autoRegister.checked,...Object.fromEntries(Object.entries(stereoFields).map(([k,v])=>[k,Number(v.value)]))}:null;
       if(stereo){
-        check(selected.length>=2&&selected.length<=4&&selected.some(x=>x.direction==='front')&&selected.some(x=>x.direction==='back')&&selected.every(x=>['front','back','right','left'].includes(x.direction)),'Stereo requires front/back, optionally right/left partner images.');
+        check(selected.length>=2&&selected.length<=(volumeMode.checked?5:4)&&selected.some(x=>x.direction==='front')&&selected.some(x=>x.direction==='back')&&selected.every(x=>(volumeMode.checked?['front','back','right','left','top']:['front','back','right','left']).includes(x.direction)),'Stereo requires front/back, optionally right/left partner images.');
         stereo.partners=selected.filter(x=>Object.hasOwn(partnerBaselines,x.direction)).map(x=>({right:x.direction,baseline:Number(partnerBaselines[x.direction].value),minDisparity:stereo.minDisparity,maxDisparity:stereo.maxDisparity,autoVerticalRegistration:autoRegister.checked}));
       }
       let groups,volume;
       if(stereo&&volumeMode.checked){
-        check(selected.length===4,'Observed TSDF requires front/back and right/left as two separate stereo pairs.');
+        check(['front','back','right','left'].every(k=>selected.some(x=>x.direction===k)),'Observed TSDF requires front/back and right/left as two separate stereo pairs.');
         const {partners,...base}=stereo;
         const identity=[1,0,0,0,1,0,0,0,1];
         groups=[{stereo:base,cameraToWorld:{rotation:identity,translation:[0,0,0]}},

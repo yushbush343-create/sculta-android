@@ -177,6 +177,57 @@ export function repairWinding(data){
   return {mesh,before,after,flippedFaces,warnings:['Consistent winding, not guaranteed outward orientation. Original positions and indexed vertex/face data retained; normals regenerated if faces flipped. No repair of crossings or topology beyond winding.']};
 }
 
+// Explicit component IDs follow first face order. Never infer which shell
+// is unwanted, and never delete an unconfirmed overlapping component.
+function closedIntersectingParts(data){
+  const t=topology(data),before=t.metrics;
+  check(before.intersectionsChecked&&before.triangles<=2000,'Component cleanup requires a bounded intersection scan.');
+  check(!before.boundaryEdges&&!before.nonManifoldEdges&&!before.windingEdges&&!before.disconnectedVertexFans&&!before.isolatedVertices&&!before.degenerateTriangles&&!before.duplicateTriangles,'Requires closed manifold components.');
+  const parents=new DSU(before.triangles);
+  for(const edge of t.edges.values())parents.join(edge[0].face,edge[1].face);
+  const parts=new Map();
+  for(let f=0;f<before.triangles;f++){const k=parents.find(f);if(!parts.has(k))parts.set(k,[]);parts.get(k).push(f);}
+  const groups=[...parts.values()];
+  return {before,groups};
+}
+function subsetMesh(data,faces){
+  const {positions,indices}=data,ids=new Set();
+  for(const f of faces)for(let k=0;k<3;k++)ids.add(indices[3*f+k]);
+  const used=new Map([...ids].sort((a,b)=>a-b).map((id,i)=>[id,i]));
+  const next=faces.flatMap(f=>[0,1,2].map(k=>used.get(indices[3*f+k])));
+  const compact=(src,width)=>[...used.keys()].flatMap(v=>Array.from(src.slice(v*width,(v+1)*width)));
+  const result={...data,positions:compact(positions,3),indices:next};
+  for(const [name,width] of [['colors',3],['uvs',2],['normals',3]])if(data[name]){
+    check(data[name].length===positions.length/3*width,'Invalid component attribute buffer.');
+    result[name]=compact(data[name],width);
+  }
+  if(data.materialIndices)result.materialIndices=faces.map(f=>data.materialIndices[f]);
+  return result;
+}
+export function intersectingComponents(data){
+  const {before,groups}=closedIntersectingParts(data);
+  const components=groups.map((faces,id)=>{
+    const mesh=subsetMesh(data,faces),metrics=diagnoseMesh(mesh),lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+    for(let i=0;i<mesh.positions.length;i++){const k=i%3;lo[k]=Math.min(lo[k],mesh.positions[i]);hi[k]=Math.max(hi[k],mesh.positions[i]);}
+    return {id,faces:faces.length,bounds:{min:lo,max:hi},internalIntersections:metrics.intersectionPairs};
+  });
+  return {components,intersectionPairs:before.intersectionPairs};
+}
+export function removeIntersectingComponent(data,{component}={}){
+  check(!data.skinIndices&&!data.skinWeights&&!data.morphAttributes&&!data.materialIndices,'Rigged or material-indexed meshes require native tools.');
+  const {before,groups}=closedIntersectingParts(data);
+  check(groups.length>1&&Number.isInteger(component)&&component>=0&&component<groups.length,'Select an explicit component ID on a multi-shell mesh.');
+  check(before.intersectionPairs>0,'No detected component intersections.');
+  // Removing a chosen component is accepted only if all remaining geometry
+  // was already clean and all detected intersection pairs are eliminated.
+  const removed=diagnoseMesh(subsetMesh(data,groups[component]));
+  check(removed.intersectionPairs===0,'Selected component contains internal intersections.');
+  const mesh=subsetMesh(data,groups.flatMap((faces,id)=>id===component?[]:faces));
+  const after=diagnoseMesh(mesh);
+  check(after.intersectionPairs===0&&after.intersectionsChecked&&!after.boundaryEdges&&!after.nonManifoldEdges&&!after.windingEdges&&!after.disconnectedVertexFans&&!after.degenerateTriangles&&!after.duplicateTriangles&&after.connectedComponents===before.connectedComponents-1,'Removing this component does not fully resolve detected intersections.');
+  return {mesh,before,after,removedComponent:component,removedTriangles:groups[component].length,warnings:['Only the explicitly chosen closed shell was removed. No inferred Boolean union or connected-surface repair.']};
+}
+
 // Convert one selected static mesh into diagnostic data. Repair copies a bounded
 // untextured mesh only; richer editor objects stay on their original native tools.
 export function selectedMeshData(mesh,{repair=false}={}){
@@ -203,7 +254,7 @@ export function selectedMeshData(mesh,{repair=false}={}){
 // safety constraints. Caller must explicitly select single or all unintended rims.
 export async function fillSingleHole(data){return fillPlanarHoles(data,{maxLoops:1});}
 
-export async function fillPlanarHoles(data,{maxLoops=4}={}){
+export async function fillPlanarHoles(data,{maxLoops=4,allowMildWarp=false}={}){
   check(Number.isInteger(maxLoops)&&maxLoops>=1&&maxLoops<=4,'1–4 loops supported.');
   check(!data.uvs&&!data.skinIndices&&!data.skinWeights&&!data.morphAttributes&&!data.materialIndices,'UV, rig and special face attributes require the native manual repair workflow.');
   const t=topology(data),before=t.metrics;
@@ -223,6 +274,7 @@ export async function fillPlanarHoles(data,{maxLoops=4}={}){
   check(rings.length<=maxLoops,maxLoops===1?'Requires exactly one boundary loop.':'Too many boundary loops.');
   const added=rings.reduce((sum,r)=>sum+r.length-2,0);
   check(before.triangles+added<=2000,'Capped mesh exceeds intersection verification limit.');
+  const planes=[];
   for(const ring of rings){
     const p=ring.map(i=>Array.from(data.positions.slice(i*3,i*3+3))),o=p[0];
     const offsets=p.map(v=>minus(v,o)),diameter=Math.max(...offsets.map(magnitude));
@@ -230,12 +282,14 @@ export async function fillPlanarHoles(data,{maxLoops=4}={}){
     const len=magnitude(n),epsilon=diameter*diameter*1e-10;
     check(diameter>0&&len>epsilon,'Rim is degenerate.');
     const normal=n.map(v=>v/len);
-    check(offsets.every(v=>Math.abs(dot(v,normal))<=diameter*1e-4),'Hole rim is not planar enough for safe repair.');
+    const warp=Math.max(...offsets.map(v=>Math.abs(dot(v,normal))))/diameter;
+    check(warp<=(allowMildWarp===true?.03:1e-4),'Hole rim is not planar enough for safe repair; exceeds permitted warp.');
+    planes.push({normal,warp});
     // Project onto a stable orthonormal basis. Reject crossing/touching
     // nonadjacent edges and zero-length edges, but allow simple concavity.
     const first=offsets[1],firstLen=magnitude(first);
     check(firstLen>diameter*1e-10,'Rim has a coincident edge.');
-    const u=first.map(v=>v/firstLen),v=cp(normal,u),polygon=offsets.map(x=>[dot(x,u),dot(x,v)]);
+    const planarFirst=first.map((x,k)=>x-dot(first,normal)*normal[k]),u=planarFirst.map(x=>x/magnitude(planarFirst)),v=cp(normal,u),polygon=offsets.map(x=>[dot(x,u),dot(x,v)]);
     const orient=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
     const tol=diameter*1e-10;
     const contains=(a,b,c)=>Math.abs(orient(a,b,c))<=epsilon&&[0,1].every(k=>c[k]>=Math.min(a[k],b[k])-tol&&c[k]<=Math.max(a[k],b[k])+tol);
@@ -254,12 +308,21 @@ export async function fillPlanarHoles(data,{maxLoops=4}={}){
   const [{editMesh},{buildMeshTopology}]=await Promise.all([import('./model-tools.mjs'),import('./mesh-edit-core.mjs')]);
   const positions=Float32Array.from(data.positions);
   let indices=Uint32Array.from(data.indices);
-  for(const ring of rings){
+  for(const [r,ring] of rings.entries()){
     const native=buildMeshTopology(positions,indices);
     const edge=native.edges.findIndex(e=>edgeKey(e.a,e.b)===edgeKey(ring[0],ring[1]));
     check(edge>=0,'Boundary edge is no longer valid.');
     const cap=editMesh({positions,indices},{operation:'fill',ids:[edge],mode:'edge'});
     check(cap.positions.length===positions.length&&cap.positions.every((v,i)=>v===positions[i]),'Native cap changed source points.');
+    if(allowMildWarp===true){
+      const {normal}=planes[r];
+      // Native cap must remain a consistently oriented height-field patch:
+      // reject grazing triangles and folds out of the projected rim plane.
+      for(let j=indices.length;j<cap.indices.length;j+=3){
+        const n=cross(positions,cap.indices[j],cap.indices[j+1],cap.indices[j+2]),len=magnitude(n);
+        check(len>0&&dot(n,normal)/len<-.8,'Warped cap triangle folds or is too steep.');
+      }
+    }
     indices=cap.indices;
   }
   const mesh={...data,positions:Array.from(data.positions),indices:Array.from(indices)};
@@ -268,7 +331,7 @@ export async function fillPlanarHoles(data,{maxLoops=4}={}){
   const after=diagnoseMesh(mesh);
   check(after.boundaryEdges===0&&after.intersectionsChecked&&after.intersectionPairs===0&&!after.windingEdges&&!after.nonManifoldEdges&&!after.disconnectedVertexFans&&!after.degenerateTriangles&&!after.duplicateTriangles&&after.connectedComponents===1,'Cap would leave invalid topology or intersections.');
   return {mesh,before,after,closedLoops:rings.length,addedTriangles:after.triangles-before.triangles,
-    warnings:['Explicitly requested simple planar rims capped. Original vertices and colors preserved; normals regenerated. Not suitable for intended open surfaces, UV seams or rigged data.']};
+    maxRelativeWarp:Math.max(...planes.map(p=>p.warp)),warnings:['Explicitly requested simple planar or bounded mildly warped rims capped. Original vertices and colors preserved; normals regenerated. Not suitable for intended open surfaces, UV seams or rigged data.']};
 }
 
 // Directional orthographic silhouettes sampled at 64x64 pixel centers. Reuse
