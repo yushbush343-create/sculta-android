@@ -2,6 +2,7 @@
 // Do not call the Three loader, fetch external resources, or evaluate scripts here.
 import {parseProject,packProject,unpackProject,FILE_LIMIT} from './project-core.mjs';
 import {base64ToBytes} from './core.mjs';
+import {carryExtras} from './assembly-extras.mjs';
 const MAGIC=0x46546c67,JSON_CHUNK=0x4e4f534a,BIN_CHUNK=0x004e4942;
 const LIMIT=Object.freeze({nodes:20000,depth:128,items:100000,images:256,pixels:4096*4096,triangles:2000000,vertices:2000000,extrasDepth:64});
 const extensions=new Set(['KHR_materials_unlit','KHR_texture_transform','KHR_materials_clearcoat','KHR_materials_transmission','KHR_materials_volume','KHR_materials_ior','KHR_materials_specular','KHR_materials_sheen','KHR_materials_emissive_strength','KHR_materials_iridescence','KHR_materials_anisotropy','KHR_materials_dispersion','KHR_lights_punctual','KHR_mesh_quantization','EXT_mesh_gpu_instancing','EXT_materials_bump']);
@@ -186,10 +187,17 @@ export function mergeAssemblyBytes(baseBytes,incomingBytes,{instanceId,offset=[0
  const draftCount=base.project.stripDraft?.items?.length??0;check(draftCount<=(doc.animations??[]).length,'base strip draft missing');
  // Keep the base strip draft source clips at the tail, as prepareModel expects.
  const baseClips=doc.animations??[],tail=baseClips.splice(baseClips.length-draftCount,draftCount);doc.animations=baseClips;
+ const clipStart=baseClips.length; // baseClips is doc.animations, so measure before the push
  for(const table of tables){doc[table]??=[];doc[table].push(...(other[table]??[]))}
  if(tail.length)doc.animations.push(...tail);
  const groupIndex=doc.nodes.length;doc.nodes.push({name:instanceId,children:rootChildren,translation:[...offset]});doc.scenes[0].nodes??=[];doc.scenes[0].nodes.push(groupIndex);
  for(const k of ['extensionsRequired','extensionsUsed']){const names=[...new Set([...(doc[k]??[]),...(other[k]??[])])];if(names.length)doc[k]=names;else delete doc[k]}
- const merged={...base.project,sceneSnapshot:null,animationTracks:[...(base.project.animationTracks??[]),...(incoming.project.animationTracks??[])],rigs:[...(base.project.rigs??[]),...(incoming.project.rigs??[])]};
- return captureAssembly(merged,encodeGlb(doc,bytes));
+ // Saved data names bones by rig-local ID and everything else by node name, which was just prefixed.
+ const clean=name=>String(name).replace(/\s/g,'_').replace(/[\[\].:\/]/g,''),names=new Map(),bones=new Set();
+ for(const r of incoming.project.rigs??[])for(const bone of r.bones)bones.add(bone.id);
+ for(const n of other.nodes??[]){const raw=n.name.slice(prefix.length);for(const old of [raw,clean(raw)])names.set(old,clean(n.name))}
+ const objectIds=new Map(incoming.summary.hierarchy.filter(n=>n.id?.startsWith(prefix)).map(n=>[n.id.slice(prefix.length),n.id]));
+ const carried=carryExtras(base.project,incoming.project,{prefix,clipStart,clipNames:(other.animations??[]).map(a=>a.name),label:n=>bones.has(n)?n:clean(prefix+n),names,objectIds});
+ const merged={...carried.project,sceneSnapshot:null,animationTracks:[...(base.project.animationTracks??[]),...(incoming.project.animationTracks??[])],rigs:[...(base.project.rigs??[]),...(incoming.project.rigs??[])]};
+ return {...captureAssembly(merged,encodeGlb(doc,bytes)),skipped:carried.skipped};
 }
