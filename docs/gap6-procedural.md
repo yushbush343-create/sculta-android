@@ -127,3 +127,14 @@ Limits: no attack or flight clips (not in these phases); the slither chain is le
 ## G6.23 completion
 
 See [behaviour graphs](gap6-behaviour.md); it replaces the G6.23 limits above.
+
+## Round 5: completing G6.22
+
+Complete needs: spring chains (hair, skirt, tails, accessories) with a fixed time step, contact and a deterministic bake (exists); chains found by more than their name; cloth that looks the same at any frame rate and leaves in the file.
+
+Limits fixed before the code:
+- Two cloth bakes of one clip are identical.
+- The cape shown at a time does not depend on how many frames were drawn before it (1e-6 m).
+- The cape in the exported GLB, reloaded in three.js, is within 1e-4 m of the editor's bake at the key times.
+- A looping clip's cloth ends where it starts (1e-6 m).
+- Custom-named loose chains are found; no body bone of a humanoid or creature rig is ever taken.
