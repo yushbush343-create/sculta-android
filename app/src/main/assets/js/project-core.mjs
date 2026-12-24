@@ -14,6 +14,7 @@ import {createCustomBrush} from './custom-sculpt-brush.mjs';
 import { validateStripDraft } from './strip-draft.mjs';
 import {settings} from './render-core.mjs';
 import { createAnimationTrack } from './animation-core.mjs';
+import {validateMotionEvents} from './asset-library-motion.mjs';
 import { createRig, validateRigAnimationTracks } from './rigging-core.mjs';
 import { assertRigExtension } from './rig-contract.mjs';
 import { assertPhysicsScene } from './physics-contract.mjs';
@@ -86,6 +87,7 @@ function validateRigs(value) {
       })),
       tracks
     };
+    if (input?.events != null) {const events=validateMotionEvents(input.events,3600);if(events.length)entry.events=events;}
     if (input?.extension != null) {
       entry.extension = assertRigExtension(rig, input.extension);
     }

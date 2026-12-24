@@ -44,6 +44,7 @@ public final class MainActivity extends Activity {
     private static final String TAG = "ScultaMobile";
     private static final int REQUEST_IMPORT = 4101;
     private static final int REQUEST_PRODUCTION_MEDIA = 4121;
+    private static final int REQUEST_ASSET_RESOURCE = 4120;
     private static final int REQUEST_EXPORT = 4102;
     private static final int REQUEST_TEXTURE = 4103;
     private static final int REQUEST_REFERENCE = 4105;
@@ -481,6 +482,16 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void chooseAssetResource() {
+            runOnUiThread(() -> {
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("*/*");
+                startActivityForResult(intent, REQUEST_ASSET_RESOURCE);
+            });
+        }
+
+        @JavascriptInterface
         public void chooseVoice() { chooseAudioFile(REQUEST_VOICE); }
 
         @JavascriptInterface
@@ -561,6 +572,7 @@ public final class MainActivity extends Activity {
                 notifyPage("onNativeSaveComplete", false, "Save cancelled.");
             }
             if (requestCode == REQUEST_PRODUCTION_MEDIA) notifyPage("onNativeProductionMediaError", false, "Media selection cancelled.");
+            if (requestCode == REQUEST_ASSET_RESOURCE) notifyPage("onNativeAssetResourceError", false, "Resource selection cancelled.");
             return;
         }
         Uri uri = data.getData();
@@ -574,6 +586,15 @@ public final class MainActivity extends Activity {
             runOnUiThread(()->{if(webView!=null)webView.evaluateJavascript(script,null);});
           } catch(IOException|SecurityException error){notifyPage("onNativeProductionMediaError",false,error.getMessage());}
         }, "ScultaProductionMedia").start();
+        else if (requestCode == REQUEST_ASSET_RESOURCE) new Thread(() -> {
+            try (InputStream input = getContentResolver().openInputStream(uri)) {
+                if (input == null) throw new IOException("Could not open resource.");
+                byte[] bytes = readLimited(input, MAX_IMPORT_BYTES);
+                String script = "window.onNativeAssetResource && window.onNativeAssetResource(" +
+                    JSONObject.quote(Base64.encodeToString(bytes, Base64.NO_WRAP)) + ")";
+                runOnUiThread(() -> { if (webView != null) webView.evaluateJavascript(script, null); });
+            } catch (IOException | SecurityException error) { notifyPage("onNativeAssetResourceError", false, error.getMessage()); }
+        }, "ScultaAssetResource").start();
         else if (requestCode == REQUEST_TEXTURE || requestCode == REQUEST_REFERENCE)
             importTextureFromUri(uri, requestCode == REQUEST_REFERENCE);
         else if (requestCode == REQUEST_VOICE || requestCode == REQUEST_AUDIO) new Thread(() -> {
@@ -620,7 +641,7 @@ public final class MainActivity extends Activity {
             if (input == null) throw new IOException("The selected file could not be opened.");
             String name = queryDisplayName(uri);
             if (!ImportFilePolicy.supports(name)) {
-                throw new IOException("Supported files: .scultaproject, .scultapg, .sculta, .scultabrush, .txt, .bvh, .fbx, .glb, .obj, and .stl.");
+                throw new IOException("Supported files: .scultaproject, .scultapg, .scultaasset, .sculta, .scultabrush, .txt, .bvh, .fbx, .glb, .obj, and .stl.");
             }
             byte[] bytes = readLimited(input, ImportFilePolicy.byteLimit(name, MAX_IMPORT_BYTES));
             String mime = getContentResolver().getType(uri);

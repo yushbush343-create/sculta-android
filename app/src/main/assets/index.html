@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="./vfx-audio-workspace.css">
   <link rel="stylesheet" href="./surface-graph.css">
   <link rel="stylesheet" href="./pg-editor.css">
+  <link rel="stylesheet" href="./asset-library.css">
 </head>
 <body>
   <div class="app-shell">
@@ -749,8 +750,16 @@
           <button id="patch-insert">Insert as new mesh</button>
           <button id="patch-create">Create new scene</button>
         </details>
+        <details id="complete-library" class="sculpt-panel">
+          <summary>Complete asset library · assemblies and revisions</summary>
+          <p>Save an editable scene with its hierarchy, materials and recorded motion. Opening an assembly replaces the current scene after confirmation.</p>
+          <div id="complete-library-root"></div>
+          <div class="sculpt-actions"><button id="al-migrate-legacy">Copy legacy assets</button><button id="al-collect">Inspect reclaimable cache</button></div>
+          <p id="al-bridge-status" role="status"></p>
+          <details id="al-benchmarks"><summary>Benchmark assets</summary><label>Recipe<select id="al-benchmark-select"></select></label><button id="al-benchmark-create">Generate editable asset</button></details>
+        </details>
         <details id="library" class="sculpt-panel">
-          <summary>Asset library</summary>
+          <summary>Legacy mesh and material library</summary>
           <p>Save the selected static mesh or its material on this device. Meshes include local scale and textures. Children and animation stay in the project.</p>
           <label>Name<input id="asset-name" maxlength="64"></label>
           <label>Category<input id="asset-category" maxlength="48"></label>
@@ -1173,6 +1182,7 @@
             <select id="rig-bone" aria-label="Active rig bone" disabled><option value="">No bones</option></select>
             <button id="rig-keyframe" type="button" disabled>◆ Keyframe bone</button>
           </div>
+          <details id="rig-motion-events"><summary>Animation event markers</summary><div id="rig-motion-events-root"></div></details>
           <details id="custom-rig-preview">
             <summary>Preview &amp; correct humanoid rig</summary>
             <div class="rigging-rotation">

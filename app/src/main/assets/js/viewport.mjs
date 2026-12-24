@@ -1,3 +1,4 @@
+import {validateMotionEvents} from './asset-library-motion.mjs';
 import {prepareHuman} from './human.mjs';
 import {bindFollowers,driveFollowers,validFollowers} from './followers.mjs';
 import {bindSprings,playSprings,settleSprings,validSprings} from './springs.mjs';
@@ -4158,7 +4159,8 @@ export class ScultaViewport {
         id: bone.id, name: bone.name, parentId: bone.parentId,
         restTransform: structuredClone(bone.restTransform)
       })),
-      tracks: [...state.tracks.values()].map((track) => structuredClone(track))
+      tracks: [...state.tracks.values()].map((track) => structuredClone(track)),
+      ...(state.events?.length?{events:validateMotionEvents(state.events,3600)}:{})
     }));
     return {
       tracks: [...this.animationTracks.values()].map((track) => structuredClone(track)),
@@ -4214,6 +4216,7 @@ export class ScultaViewport {
       this.riggedMeshes.set(mesh, {
         rig, bones: boneObjects, skeleton: mesh.skeleton, helper,
         tracks: new Map(boneTracks.map((track) => [track.objectId, track])),
+        events: validateMotionEvents(input.events??[],3600),
         activeBoneId: rig.rootId, followers: bindFollowers(mesh), springs: bindSprings(mesh)
       });
     }

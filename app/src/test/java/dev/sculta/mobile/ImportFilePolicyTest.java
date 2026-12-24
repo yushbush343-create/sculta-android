@@ -28,4 +28,10 @@ public class ImportFilePolicyTest {
         assertEquals(4194304, ImportFilePolicy.byteLimit("Forest.SCULTAPG", 25 * 1024 * 1024));
         assertFalse(ImportFilePolicy.supports("Forest.scultapg.exe"));
     }
+    @Test
+    public void portableAssetPackageUsesBoundedNormalImport() {
+        assertTrue(ImportFilePolicy.supports("Assembly.SCULTAASSET"));
+        assertEquals(25 * 1024 * 1024, ImportFilePolicy.byteLimit("Assembly.SCULTAASSET", 25 * 1024 * 1024));
+        assertFalse(ImportFilePolicy.supports("Assembly.scultaasset.exe"));
+    }
 }

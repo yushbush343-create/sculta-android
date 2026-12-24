@@ -13,6 +13,10 @@ import {mountPgEditor} from './pg-editor.mjs';
 import {geometryToGroup,disposePgGroup} from './pg-host.mjs';
 import {evaluateInWorker,disposePgWorker} from './pg-worker-client.mjs';
 import {presets as pgPresets} from './pg-presets.mjs';
+import {mountMotionEvents} from './asset-library-motion-events.mjs';
+import {createAssetHost} from './asset-library-host.mjs';
+import {mountAssetLibrary} from './asset-library-editor.mjs';
+import {captureAssembly} from './asset-assembly.mjs';
 import {SCULPT_BRUSH_LIBRARY} from './sculpt-brush-library.mjs';
 import {CUSTOM_BRUSH_STORAGE,createCustomBrush,customBrushNameKey,decodeCustomBrushes,encodeCustomBrushes,addPortableBrush,encodePortableBrush} from './custom-sculpt-brush.mjs';
 import {bindSurface} from './surface.mjs';
@@ -105,6 +109,7 @@ function clearPgPreview(){
  if(viewport)viewport.onProceduralFrame=null;
  if(pgHiddenRoot){pgHiddenRoot.visible=pgHiddenVisibility;pgHiddenRoot=null;}
 }
+let completeLibrary=null, assetHost=null, pendingAssetRelink=null, motionEventsPanel=null;
 let viewportLoadError = null;
 let previewUrl = null;
 let toastTimer = null;
@@ -470,6 +475,7 @@ function renderRigPanel() {
     : [new Option('No bones','')]));
   if(state.isRigged) el('rig-bone').value=selected;
   refreshCharacter(viewport);
+  motionEventsPanel?.refresh();
 }
 
 let listedClips, listedReleased, cinematic, refreshNla;
@@ -1147,6 +1153,11 @@ window.onNativeImport = async (name, mime, encoded) => {
       pgEditor.importPreset(new TextDecoder('utf-8',{fatal:true}).decode(base64ToBytes(encoded)));
       el('procedural').open=true;return;
     }
+    if(ext==='scultaasset'){
+      if(!assetHost||typeof encoded!=='string'||encoded.length>35000000)throw Error('Invalid portable asset package.');
+      await assetHost.importBytes(base64ToBytes(encoded));el('complete-library').open=true;
+      await completeLibrary?.refresh();notify('Asset package imported. Open the assembly from the library.');return;
+    }
     if(ext==='scultabrush'){
       if(!importPortableBrush||typeof encoded!=='string'||encoded.length>12000)throw Error('Invalid Sculta brush file.');
       importPortableBrush(new TextDecoder('utf-8',{fatal:true}).decode(base64ToBytes(encoded)));
@@ -1164,7 +1175,7 @@ window.onNativeImport = async (name, mime, encoded) => {
       notify(`Opened script ${safeName}. Tap Build to run it.`);
       return;
     }
-    if (!['glb', 'obj', 'stl'].includes(ext)) throw new Error('Supported files: .scultaproject, .scultapg, .sculta, .scultabrush, .txt, .bvh, .glb, .obj, and .stl.');
+    if (!['glb', 'obj', 'stl'].includes(ext)) throw new Error('Supported files: .scultaproject, .scultapg, .scultaasset, .sculta, .scultabrush, .txt, .bvh, .glb, .obj, and .stl.');
     const assetBytes = base64ToBytes(encoded);
     if (ext === 'glb' && assetBytes.length > 12 * 1024 * 1024 &&
         !window.confirm('Large GLB. Project files including edits must fit within 25 MiB. Save your current work before continuing. Import now?')) return;
@@ -1187,6 +1198,8 @@ window.onNativeImport = async (name, mime, encoded) => {
 };
 
 window.onNativeImportError = (_success, message) => notify(message || 'Mesh import failed.', true);
+window.onNativeAssetResource = async encoded=>{const pending=pendingAssetRelink;pendingAssetRelink=null;if(!pending)return;try{if(typeof encoded!=='string'||encoded.length>35000000)throw Error('Invalid resource.');await assetHost.relink(pending.item,base64ToBytes(encoded),pending.hash);await completeLibrary?.refresh();notify('Verified missing resource restored.');}catch(e){notify(e.message,true);}};
+window.onNativeAssetResourceError = (_success,message)=>{pendingAssetRelink=null;notify(message||'Resource selection failed.',true);};
 window.onNativeSaveComplete = (success, message) => notify(message, !success);
 
 el('sculpt-mode-toggle').addEventListener('click', () => {
@@ -2252,6 +2265,45 @@ window.addEventListener('sculta-native-pause',()=>{pgEditor?.cancel();disposePgW
 
 bindSurface(()=>viewport,createBase,scheduleCheckpoint,()=>appBusy);
 bindLibrary(()=>viewport,()=>appBusy,scheduleCheckpoint,renderMaterialPanel);
+motionEventsPanel=mountMotionEvents(el('rig-motion-events-root'),{getState:()=>viewport?.riggedMeshes.get(viewport.selectedObject),playhead:()=>viewport?.animationCurrentTime??0,onChange:()=>{if(viewport){viewport.hasEdits=true;scheduleCheckpoint();}}});
+assetHost=createAssetHost({
+ captureMotion:async(kind,name)=>{const {captureMotionFromViewport}=await import('./asset-library-motion.mjs');return captureMotionFromViewport(viewport,{kind,name});},
+ restoreMotion:async(motion,options)=>{const {applyMotionToRigState}=await import('./asset-library-motion.mjs');const view=viewport,mesh=view?.selectedObject,state=view?.riggedMeshes.get(mesh);if(!state||view.animationPlaying||view.componentMode!=='object'||view.weights||view.sculptStroke)throw Error('Select an editable rig in Object mode and pause playback.');if(!confirm('Apply '+motion.name+' to the selected rig? The current matching '+(motion.kind==='pose'?'pose':'keyed tracks')+' will be replaced.'))return false;const backup=await snapshotProject(true);await saveCheckpoint(backup,()=>view===viewport&&mesh===view.selectedObject);if(view!==viewport||mesh!==view.selectedObject||state!==view.riggedMeshes.get(mesh))throw Error('Rig selection changed. Retry.');const result=applyMotionToRigState(motion,state,options);if(motion.kind==='animation')view.applyAnimationPose(0);else view.updateRigPose(mesh,state);view.hasEdits=true;view.onAnimationChange(view.describeAnimation());view.onEditChange(view.describeEditState());motionEventsPanel?.refresh();scheduleCheckpoint();return result;},
+
+ snapshot:async()=>{if(!viewport?.modelRoot||viewport.sculptStroke||viewport.paint?.drawing||viewport.weights||viewport.animationPlaying)throw Error('Open a scene in Object mode and pause editing/playback.');return snapshotProject(true);},
+ thumbnail:async()=>{const source=viewport?.canvas;if(!source)return null;const canvas=document.createElement('canvas');canvas.width=224;canvas.height=224;const data=await viewport.exportPngBytes();const image=await createImageBitmap(new Blob([data],{type:'image/png'}));try{const ctx=canvas.getContext('2d');const f=Math.min(224/image.width,224/image.height);ctx.fillStyle='#182329';ctx.fillRect(0,0,224,224);ctx.drawImage(image,(224-image.width*f)/2,(224-image.height*f)/2,image.width*f,image.height*f);const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));return new Uint8Array(await blob.arrayBuffer());}finally{image.close();}},
+ restore:async({project,scene},manifest)=>{await openProject(project,scene);const stable=manifest.metadata?.effectTarget;
+   if(stable&&project.workspace?.effects&&viewport?.modelRoot){let target,index=0;viewport.modelRoot.traverse(o=>{if(o.isMesh&&!o.userData.componentOverlay){index++;if(o.userData.scultaAnimationId===stable)target=index+' · '+(o.name||'Mesh').slice(0,200);}});if(target)loadEffects(viewport.modelRoot,{...project.workspace.effects,target});}
+  },
+ restoreLegacy:async(bytes,m)=>{await protectScene();const name='Legacy-'+m.assetId.replace(/[^A-Za-z0-9_-]/g,'_')+'.glb';await persistMesh(name,bytes);await renderCurrent(bytes);editor.value='asset = load("'+name+'")\n';el('project-name').value=m.name;persistDraft();updateLineCount();},
+ confirmReplace:name=>window.confirm('Open '+name+' and replace the current scene? Save your current project first.'),
+ busy:()=>appBusy,
+ saveFile:(name,mime,bytes)=>NativeBridge.saveExport(safeFilename(name),mime,bytesToBase64(bytes)),
+ chooseFile:()=>NativeBridge.chooseImport(),
+ benchmark:async id=>{
+  const {materializeBenchmark,renderBenchmarkThumbnail}=await import('./asset-library-benchmarks.mjs');
+  const {root,clips,descriptor,recipe,extras,motion}=await materializeBenchmark(id);
+  const view=await ensureViewport();if(!view)throw Error('Interactive viewport unavailable.');
+  try{const scene=new Uint8Array(await view.gltfExporter.parseAsync(root,{binary:true,animations:clips??[],onlyVisible:false}));
+   const project=createProject({name:descriptor.name,script:'// Editable benchmark assembly. Open from the asset library.',rigs:extras?.rigs??[],workspace:{position:[4,3,4],target:[0,0,0],mode:'all',...(extras?.effects?{effects:extras.effects}:{})}});
+   const entry=captureAssembly(project,scene);entry.fields={name:descriptor.name,kind:({prop:'mesh',environment:'scene',effects:'effect',animation:'animation',character:'character',procedural:'procedural'})[descriptor.category]??'assembly',collection:'Benchmarks',tags:[descriptor.category??'benchmark'],license:'See bundled notices',provenance:{source:'Sculta original benchmark',recipe:recipe??descriptor.id,notice:descriptor.provenance??'original'}};entry.motion=motion;entry.summary={...entry.summary,benchmark:descriptor.id,...(extras?.effectTarget?{effectTarget:extras.effectTarget}:{})};try{entry.thumbnail=await renderBenchmarkThumbnail(root,clips);}catch{}return entry;
+  }finally{root.traverse(o=>{o.geometry?.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])m?.dispose();});}
+ }
+});
+completeLibrary=mountAssetLibrary(el('complete-library-root'),{
+ ...assetHost,appendAssembly:item=>assetHost.insert(item,{additive:true}),makeUnique:item=>assetHost.insert(item,{makeUnique:true}),createRevision:item=>assetHost.saveRevision(item),
+ fork:(item,revisionId,name)=>assetHost.fork({...item,revisionId:typeof revisionId==='string'?revisionId:revisionId?.revisionId},name||item.name+' copy'),
+ rollback:(item,revision)=>assetHost.rollback(item,typeof revision==='string'?revision:revision.revisionId),
+ ...(globalThis.NativeBridge?.chooseAssetResource?{requestRelink:(item,{hash})=>{if(pendingAssetRelink)throw Error('Finish resource selection first.');pendingAssetRelink={item,hash};try{NativeBridge.chooseAssetResource();}catch(e){pendingAssetRelink=null;throw e;}}}:{}),
+ actionLabel:'Open assembly'
+});
+
+window.addEventListener('sculta-native-pause',()=>completeLibrary?.nativePause());
+el('al-migrate-legacy').onclick=async()=>{try{const r=await assetHost.migrate();el('al-bridge-status').textContent=r.migrated+' copied, '+r.skipped+' already copied. Legacy originals preserved.';await completeLibrary.refresh();}catch(e){notify(e.message,true);}};
+el('al-collect').onclick=async()=>{try{const r=await assetHost.garbageCollect({dryRun:true});el('al-bridge-status').textContent=r.count+' unreferenced cache objects · '+r.bytes+' bytes. Revisions retained.';if(r.count&&confirm('Remove only these unreferenced cache objects?'))await assetHost.garbageCollect({dryRun:false});}catch(e){notify(e.message,true);}};
+el('al-benchmarks').addEventListener('toggle',async()=>{if(!el('al-benchmarks').open||el('al-benchmark-select').options.length)return;try{const {benchmarkAssets}=await import('./asset-library-benchmarks.mjs');el('al-benchmark-select').replaceChildren(...benchmarkAssets.map(a=>new Option(a.name,a.id)));}catch(e){notify(e.message,true);}});
+el('al-benchmark-create').onclick=async()=>{try{const a=await assetHost.createBenchmark(el('al-benchmark-select').value);notify(a.name+' generated into library.');await completeLibrary.refresh();}catch(e){notify(e.message,true);}};
+
 bindR15(()=>viewport,createBase,scheduleCheckpoint);
 bindMonster(createBase);
 bindGarments(()=>viewport,scheduleCheckpoint);
