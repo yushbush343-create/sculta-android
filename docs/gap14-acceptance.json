@@ -39,7 +39,7 @@
       "title": "Integrate at least one licensed text-to-3D pipeline (direct or text-to-image-to-3D), with reproducible seeds.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Pinned operator evidence checker verifies saved artifact provenance, hashes, shape, same/alternate seed comparisons; actual secure learned Shap-E execution unavailable."
+      "remaining": "Pinned Shap-E worker and editor artifact validation repaired (linear RGB, compact indexed geometry, exact request/job/asset binding, token budget); true learned CUDA inference, repeatability and visual acceptance not executed."
     },
     {
       "phase": "G14.06",
@@ -137,7 +137,7 @@
       "title": "Prompt/reference texture generation with UV-aware projection and seam handling.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Pinned SDXL artifact SHA, PNG structure/dimensions, quality and native geometry-aware UV/PBR verified with synthetic fixture; actual licensed SDXL inference unavailable."
+      "remaining": "Pinned SDXL snapshot integrity, dual tokenizer budgets, exact artifact provenance and UV/PBR editor workflow hardened; only synthetic diffuse fixture exercised; actual licensed isolated CUDA inference unavailable."
     },
     {
       "phase": "G14.20",
@@ -179,7 +179,7 @@
       "title": "Text-to-motion and reference-motion adapters with editable keyframes.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Pinned Kimodo external artifact review and numerical synthetic 77-joint import/export verified; actual licensed model inference not executed."
+      "remaining": "External Kimodo and compact SprongMotion candidate reviewed; Sprong BVH format import/retarget/undo verified with synthetic numeric fixture. Actual licensed learned inference and visual motion acceptance unavailable."
     },
     {
       "phase": "G14.26",

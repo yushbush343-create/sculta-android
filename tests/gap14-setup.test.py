@@ -27,6 +27,23 @@ class Setup(unittest.TestCase):
                 p.write_bytes(b"tamper!")
                 with self.assertRaises(ValueError):installer.install_snapshot(source,root/"bad",accepted=True)
                 self.assertFalse((root/"bad").exists())
+    def test_linked_snapshot_root_is_rejected_before_resolving(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);source=root/"source";source.mkdir();(source/"sub").mkdir()
+            (source/"sub/config.json").write_bytes(b"trusted")
+            alias=root/"alias";alias.symlink_to(source,target_is_directory=True)
+            table={"sub/config.json":(7,hashlib.sha256(b"trusted").hexdigest())}
+            with patch.object(provider,"CONFIG",table),patch.object(provider,"WEIGHTS",{}):
+                with self.assertRaisesRegex(ValueError,"link"):
+                    installer.install_snapshot(alias,root/"installed",accepted=True)
+                self.assertFalse((root/"installed").exists())
+                with patch.object(sys,"argv",["verify",str(alias)]):
+                    with self.assertRaisesRegex(ValueError,"link"):
+                        installer.main()
+                cached=source/"sub/config.json";cached.unlink();blob=root/"blob";blob.write_bytes(b"trusted");cached.symlink_to(blob)
+                with self.assertRaises(ValueError):
+                    installer.install_snapshot(source,root/"installed",accepted=True)
+                self.assertFalse((root/"installed").exists())
     def test_unverified_optional_config_rejected_for_inference(self):
         with tempfile.TemporaryDirectory() as td:
             root=Path(td);(root/"sub").mkdir()

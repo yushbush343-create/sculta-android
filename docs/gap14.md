@@ -879,3 +879,71 @@ Final verification:
   Different QA signer/track cannot upgrade QA6. No official Gradle
   release or physical hardware claimed. Rust source unchanged, pinned
   engine reused from QA99, no fresh Rust rebuild.
+
+## Ninth swarm — focused G14.05, G14.19, G14.25 (five waves, six agents)
+
+Still **35/42 independently software-verified**. Starting remote commit
+`e4e8d087d9f1abb2710b874c694cfa86dcb1c872`. This batch fixes concrete learned-path
+bugs and verifies the editor's handling of model-shaped artifacts; no
+neural-model inference was available. No model weights installed, no paid calls,
+and no weakening of the learned provider isolation policy.
+
+- 05: Shap-E preserves the renderer's already-linear RGB, compacts referenced
+  geometry and color alignment before exact dimension fitting; rejects invalid
+  surfaces, overlong effective tokenizer inputs and malformed evidence. Setup
+  materializes eleven pinned files rather than using linked cache snapshots.
+  Preview/direct apply bind job, provider, model, seed, request/settings and
+  immutable digest; actual HTTP + mobile Chromium synthetic six-vertex/eight-face
+  octahedron tested wrong-seed rejection before transfer, one insert and exact
+  saved/reopened positions, indices, colors and provenance (33,163 bytes).
+- 19: SDXL verifies exact component files, rejects hardlinks and checks both
+  tokenizers' positive and negative budgets. The PNG boundary checks digest,
+  CRC, critical chunk types, consecutive IDAT, exact prompt/settings/license;
+  separate PBR family permits novel prompts without altering sent text. Job
+  cancellation after a delayed submit now cancels the accepted ID. Actual mobile
+  Chromium synthetic response produced six maps, five applied 512-square maps;
+  calibrated surface bake covered 93,840 pixels with 3,167 seam corrections;
+  mean/max seam delta .0057227/.0268734. No geometry uploaded. Non-color
+  maps remain estimates, not learned PBR.
+- 25: strict worker reference JSON, immutable byte binding, stale project/rig
+  guards, and native retarget/Undo. Added a separately selected external
+  SprongMotion BVH importer with 22 source joints and centimetre conversion;
+  synthetic 10-frame native editor fixture (20 fps nominal) applied 17 tracks,
+  34 keys, .45 s; Undo restored zero and Redo 17. No learned output claimed.
+  [SprongMotion candidate](gap14-sprongmotion-candidate.md) has 33,337,824-byte
+  pinned GGUF metadata, declared Apache-2.0, and a statically inspected published
+  runtime archive. Both official WASM binaries matched published archive/actual
+  file hashes but declare 2 GiB max memory; the structural 256 MiB preflight
+  rejects them and **never authorizes execution**. No model load or WASM
+  instantiation. Secure native worker still requires positive isolation, and
+  any separate future WASM worker requires independently reviewed, bounded build.
+- Shared transport: status/cancel/resume validate returned job IDs, precise
+  expected asset metadata rejects swapped manifest before allocation, and learned
+  mesh, motion and texture independently verify downloaded bytes. Provider audit
+  reports unexpected component files instead of a misleading all-pins-good report.
+
+Actual commands: `npm run check`, `node --test tests/gap14-generation.test.mjs
+ tests/gap14-materials.test.mjs tests/gap14-motion-artifact.test.mjs
+ tests/gap14-neural-artifact.test.mjs tests/gap14-sprong-motion.test.mjs
+ tests/gap14-sprong-wasm-preflight.test.mjs tests/ai-jobs.test.mjs`, and 19
+`tests/gap14-*.py` unittest modules (101/101). Actual browser: run
+`CHROMIUM_EXECUTABLE_PATH=/path/to/chromium python` with each of
+`tests/gap14-shap-e-artifact-browser.py`, `tests/gap14-neural-family-touch.py`,
+`tests/gap14-neural-artifact-touch.py`, `tests/gap14-sprong-touch.py` (four passed).
+JVM: 25/25 host tests. SDK35 direct signed QA101 isolated track
+`dev.sculta.mobile.gap14qa8`, 13,377,379 bytes, 647 packaged assets exactly
+matched, SHA-256 `8dbe7df160496fe512e7e5e5a0f27dbe96635b69d0b6e2b290ca89072d3cfa5d`.
+New QA signing track is a separate installation, not an upgrade to QA100.
+Official Gradle and physical Android unchanged (not verified).
+
+Remaining: Colab connector requires reauthentication; previous Colab NVIDIA
+runtime also failed positive namespace test. Current host fails bubblewrap
+namespace probe, no GPU/model deps/snapshots, SDXL license opt-in absent.
+Actual learned seed-repeat/alternate generation, visual quality and real device
+performance are not established. Do not cross out these three phases yet.
+
+Final combined JavaScript full check: 3,147 tests, 3,129 pass, 0 failures,
+18 driver-dependent skips. Separate actual Chromium SwiftShader GPU parity,
+context-loss/fallback and rendering suite (`tests/gap8-gpu-browser.mjs`) passed,
+with no GL or page errors. All four focused actual editor workflows passed on
+this final source; no physical GPU benchmark inferred from SwiftShader.

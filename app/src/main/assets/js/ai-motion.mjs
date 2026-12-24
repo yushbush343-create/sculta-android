@@ -7,6 +7,7 @@ import {semanticRoles,hipsOf,restFloor} from './motion-retarget.mjs';
 import {worldOf,poseSampler,timeGrid} from './motion-core.mjs';
 import {personWalk} from './gait.mjs';
 import {loadMotion} from './motion-import.mjs';
+import {reviewSprongBvh} from './ai-motion-sprong.mjs';
 import {buildPerformance,checkRoundTrip} from './motion-studio.mjs';
 import {lockFeet,slide} from './motion-feet.mjs';
 import {extractRootMotion} from './motion-root.mjs';
@@ -40,15 +41,55 @@ export function motionIntent(prompt){
  need(!modifiers.some(v=>v==='left'||v==='right')||preset==='wave','Left or right only modifies wave.');
  return {preset,speed:modifiers.includes('slowly')?.7:modifiers.includes('quickly')?1.3:1,root:modifiers.includes('in place')?'in-place':'keep',...(preset==='wave'?{side:modifiers.includes('right')?'R':'L'}:{})};
 }
+// Reference JSON and worker motion share the strict interchange boundary.
+// Native editor authoring defaults/numeric coercion are inappropriate here:
+// malformed external data must not silently become another pose.
+const motionObject=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+const motionId=v=>typeof v==='string'&&v.length>0&&v.length<=128&&v.trim()===v;
+function validateExternalTransform(t){
+ need(motionObject(t),'Invalid motion transform.');
+ for(const [field,size] of [['position',3],['quaternion',4],['scale',3]]){
+  const v=t[field];
+  need(Array.isArray(v)&&v.length===size&&v.every(x=>finite(x,-1e6,1e6)),'Invalid motion '+field+'.');
+ }
+ need(Math.hypot(...t.quaternion)>=1e-8,'Invalid motion zero quaternion.');
+ need(t.scale.every(x=>Math.abs(x)>=1e-8),'Invalid motion collapsed scale.');
+}
 export function validateMotionPayload(data){
- need(data&&data.version===1&&data.rig&&Array.isArray(data.rig.bones)&&data.rig.bones.length<=MAX_BONES,'Invalid motion rig or version.');
+ need(data&&data.version===1&&motionObject(data.rig)&&Array.isArray(data.rig.bones)&&data.rig.bones.length>=1&&data.rig.bones.length<=MAX_BONES,'Invalid motion rig or version.');
  need(finite(data.fps,1,60),'Motion fps must be 1–60.');
  need(finite(data.duration,.01,120),'Motion duration must be up to 120 seconds.');
- need(Array.isArray(data.tracks)&&data.tracks.length>0&&data.tracks.length<=MAX_BONES,'Invalid motion tracks.');
- let size=0;for(const t of data.tracks){need(Array.isArray(t?.keyframes)&&t.keyframes.length>0,'Empty motion track.');size+=t.keyframes.length;need(size<=MAX_KEYS,'Motion key budget exceeded.');for(const k of t.keyframes)need(finite(k?.time,0,data.duration+1e-6),'Key time exceeds duration.');}
+ for(const b of data.rig.bones){
+  need(motionObject(b)&&motionId(b.id)&&(b.parentId==null||motionId(b.parentId))&&(b.name===undefined||typeof b.name==='string'&&b.name.length<=128),'Invalid motion bone or parent ID.');
+  validateExternalTransform(b.restTransform);
+ }
+ need(Array.isArray(data.tracks)&&data.tracks.length>0&&data.tracks.length<=data.rig.bones.length,'Invalid motion tracks.');
+ let size=0;
+ for(const t of data.tracks){
+  need(motionObject(t)&&motionId(t.objectId)&&Array.isArray(t.keyframes)&&t.keyframes.length>0&&t.keyframes.length<=10000,'Invalid motion track or key count.');
+  size+=t.keyframes.length;need(size<=MAX_KEYS,'Motion key budget exceeded.');
+  let previous=-1;
+  for(const k of t.keyframes){
+   need(motionObject(k)&&finite(k.time,0,data.duration+1e-6)&&k.time>previous,'Motion key times must increase in range.');
+   previous=k.time;validateExternalTransform(k.transform);
+   if(Object.hasOwn(k,'ease'))need(Array.isArray(k.ease)&&k.ease.length===4&&k.ease.every(x=>finite(x,0,1)),'Invalid motion easing curve.');
+  }
+ }
  const rig=createRig(data.rig.bones),tracks=validateRigAnimationTracks(rig,data.tracks);
  need(Math.abs(animationDuration(tracks)-data.duration)<1e-5,'Motion duration disagrees with tracks.');
  return {rig,tracks,duration:data.duration,fps:data.fps,warnings:[]};
+}
+export function selectMotionArtifact(status,id,name){
+ need(status?.id===id&&status.state==='succeeded','Choose a successful matching motion job.');
+ const asset=status.manifest?.assets?.find(a=>a.name===name&&a.kind==='motion');
+ need(asset&&asset.mime==='application/json'&&Number.isInteger(asset.bytes)&&asset.bytes>0&&asset.bytes<=8*1024*1024&&/^[a-f0-9]{64}$/.test(asset.sha256),'Choose a successful bounded motion JSON asset.');
+ return asset;
+}
+export async function verifyMotionArtifact(bytes,asset){
+ need(bytes instanceof Uint8Array&&bytes.length===asset.bytes,'Motion artifact byte count changed.');
+ const digest=await crypto.subtle.digest('SHA-256',bytes),actual=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
+ need(actual===asset.sha256,'Motion artifact hash changed after manifest.');
+ return validateMotionPayload(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)));
 }
 function generated(rig,intent){
  if(intent.preset==='sequence'){
@@ -252,7 +293,7 @@ export async function prepareMotion(rig,args={}){
   result={...result,report};
  }
  need(result.tracks.reduce((s,t)=>s+t.keyframes.length,0)<=MAX_KEYS,'Generated motion exceeds key budget.');
- const report=[...(result.report??[])],tracks=constrainTrackKeys(rig,result.tracks,args.jointLimits,report);
+ const report=[...(reference?.warnings??[]),...(result.report??[])],tracks=constrainTrackKeys(rig,result.tracks,args.jointLimits,report);
  let motion={...result,report,tracks:validateRigAnimationTracks(rig,tracks)};
  if(args.sceneCollision){
   const audit=auditStaticCollision(motion,args.sceneCollision);
@@ -372,10 +413,11 @@ export const tools=[
  {name:'ai_motion_apply',description:'Apply editable procedural motion to selected rig. Replaces bone keys, requires explicit approval, supports undo/redo.',properties:{prompt:{type:'string'},root:{type:'string',enum:['keep','bone','in-place']},footLock:{type:'boolean'},checkStaticCollision:{type:'boolean'},collisionMargin:{type:'number',minimum:0,maximum:1},maxRootShift:{type:'number',minimum:0,maximum:2},maxFootDrift:{type:'number',minimum:0,maximum:1000},maxFootPenetration:{type:'number',minimum:0,maximum:1000},replace:{type:'boolean'}},required:['prompt','replace'],run:prepareSelected},
  {name:'ai_motion_worker_apply',description:'Apply verified motion JSON asset from succeeded worker job to selected rig through retargeting. Requires explicit replacement.',properties:{id:{type:'string'},asset:{type:'string'},root:{type:'string',enum:['keep','bone','in-place']},footLock:{type:'boolean'},checkStaticCollision:{type:'boolean'},collisionMargin:{type:'number',minimum:0,maximum:1},maxRootShift:{type:'number',minimum:0,maximum:2},maxFootDrift:{type:'number',minimum:0,maximum:1000},maxFootPenetration:{type:'number',minimum:0,maximum:1000},replace:{type:'boolean'}},required:['id','asset','replace'],run:async(host,args,granted)=>{
   need(args.replace===true,'Explicitly approve replacing the selected rig keys.');need(host.jobs,'Configure worker first.');
-  const {v,mesh,state}=selected(host),prior=keyStamp(state.tracks);
-  const status=await host.jobs.status(args.id),asset=status.manifest?.assets?.find(a=>a.name===args.asset&&a.kind==='motion');
-  need(status.state==='succeeded'&&asset&&asset.bytes<=8*1024*1024,'Choose a successful bounded motion asset.');
-  const bytes=await host.jobs.download(args.id,args.asset),reference=validateMotionPayload(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)));
+  const {v,mesh,state}=selected(host),prior=keyStamp(state.tracks),project=host.project(),jobs=host.jobs;
+  const sameProject=()=>need(host.project()===project&&host.jobs===jobs,'Project or worker changed while reading motion.');
+  const status=await jobs.status(args.id),asset=selectMotionArtifact(status,args.id,args.asset);sameProject();
+  const reference=await verifyMotionArtifact(await jobs.download(args.id,args.asset,{expectedAsset:asset}),asset);sameProject();
+  reference.warnings.push('Verified motion JSON bytes and structure only; not independent evidence of learned inference.');
   need(selected(host).state===state&&host.view()===v&&v.selectedObject===mesh&&keyStamp(state.tracks)===prior,'Selection or keys changed while downloading.');
   return prepareSelected(host,args,granted,reference);
  }},
@@ -391,6 +433,7 @@ export function mount(root,host){
  const prompt=field(root,'Local motion prompt','input',{value:'wave',maxLength:300}),feet=field(root,'Lock feet during walk/reference','input',{type:'checkbox'}),mode=field(root,'Root','select');
  for(const x of ['prompt','keep','in-place','bone']){const o=document.createElement('option');o.value=o.textContent=x;mode.append(o);}
  const file=field(root,'Reference BVH, GLB, FBX','input',{type:'file',accept:'.bvh,.glb,.fbx,.gltf,.json'}),scale=field(root,'Reference scale','input',{type:'number',min:'0.0001',max:'1000',step:'any',value:'1'}),overrides=field(root,'Manual bone map (JSON)','textarea',{value:'{}',rows:3}),status=document.createElement('pre');status.style.whiteSpace='pre-wrap';
+ const sprong=field(root,'Review external SprongMotion-format BVH (centimetres; origin unverified)','input',{type:'checkbox'});
  const drift=field(root,'Maximum planted drift (optional rig units)','input',{type:'number',min:'0',max:'1000',step:'any'}),penetration=field(root,'Maximum floor proxy penetration (optional rig units)','input',{type:'number',min:'0',max:'1000',step:'any'});
  const collision=field(root,'Check static physics boxes (skeletal proxy)','input',{type:'checkbox'}),margin=field(root,'Static collision margin (world units)','input',{type:'number',min:'0',max:'1',step:'any',value:'.02'});
  const relocate=field(root,'Maximum horizontal whole-clip relocation (world units; 0 disables)','input',{type:'number',min:'0',max:'2',step:'any',value:'0'});
@@ -400,15 +443,21 @@ export function mount(root,host){
  action(root,'Apply local motion',()=>{confirmKeys();return prepareSelected(host,{...options(),replace:true},()=>{});},status);
  root.append(document.createTextNode(' Reference input also accepts normalized editable motion JSON (scale 1).'));
  action(root,'Retarget reference motion',async()=>{
-  const f=file.files[0];need(f&&f.size<=25*1024*1024,'Choose a reference motion file up to 25 MiB.');
+  const f=file.files[0],reviewCandidate=sprong.checked;
+  need(f&&f.size<=25*1024*1024,'Choose a reference motion file up to 25 MiB.');
+  if(reviewCandidate)need(/\.bvh$/i.test(f.name)&&f.size<=1024*1024,'SprongMotion-format review requires a BVH file up to 1 MiB.');
   const mapping=JSON.parse(overrides.value);need(mapping&&typeof mapping==='object'&&!Array.isArray(mapping)&&Object.entries(mapping).length<=128&&Object.entries(mapping).every(([k,v])=>k.length<=128&&(v===null||typeof v==='string'&&v.length<=128)),'Invalid manual bone map.');
-  need(finite(scale.valueAsNumber,.0001,1000),'Reference scale must be .0001–1000.');
-  const before=selected(host),keys=keyStamp(before.state.tracks);
+  const referenceScale=scale.valueAsNumber,request=options();
+  if(!reviewCandidate)need(finite(referenceScale,.0001,1000),'Reference scale must be .0001–1000.');
+  const before=selected(host),keys=keyStamp(before.state.tracks),project=host.project();
   const bytes=new Uint8Array(await f.arrayBuffer());
-  if(/\.json$/i.test(f.name))need(bytes.length<=8*1024*1024&&scale.valueAsNumber===1,'Editable motion JSON requires at most 8 MiB and reference scale 1.');
-  const reference=/\.json$/i.test(f.name)?validateMotionPayload(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes))):await loadMotion(f.name,bytes,{fps:30,scale:scale.valueAsNumber});
-  need(selected(host).state===before.state&&keyStamp(before.state.tracks)===keys,'Selection changed while reading reference.');
-  confirmKeys();return prepareSelected(host,{...options(),replace:true,overrides:mapping},()=>{},reference);
+  if(!reviewCandidate&&/\.json$/i.test(f.name))need(bytes.length<=8*1024*1024&&referenceScale===1,'Editable motion JSON requires at most 8 MiB and reference scale 1.');
+  const reviewed=reviewCandidate?await reviewSprongBvh(bytes):null;
+  const reference=reviewed?validateMotionPayload(reviewed.motion):/\.json$/i.test(f.name)?validateMotionPayload(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes))):await loadMotion(f.name,bytes,{fps:30,scale:referenceScale});
+  if(reviewed)reference.warnings.push('External SprongMotion-format BVH compatibility only; origin and learned inference unverified. Centimetres converted to metres.');
+  need(host.project()===project&&selected(host).state===before.state&&keyStamp(before.state.tracks)===keys,'Project or selection changed while reading reference.');
+  confirmKeys();const result=await prepareSelected(host,{...request,replace:true,overrides:mapping},()=>{},reference);
+  return reviewed?{...result,sourceReview:reviewed.proof}:result;
  },status);
  action(root,'Check combined rig deformation',()=>diagnoseSelectedRig(host),status);
  action(root,'Verify current animated rig',()=>tools.at(-1).run(host,{}),status);root.append(status);

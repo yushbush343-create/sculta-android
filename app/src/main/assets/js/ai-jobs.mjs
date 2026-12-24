@@ -122,9 +122,10 @@ export function createAiJobClient({project=()=> 'default',bridge=globalThis.Nati
     const x=jobRequest(input);if(x.project!==project())throw Error('Job project mismatch.');
     return jobStatus(await json('POST','/v1/jobs',{json:x}));
   }
-  const status=async(id,{signal}={})=>jobStatus(await json('GET',scoped('/v1/jobs/'+assertId(id,'job id')),{signal}));
+  const matchingStatus=(raw,id)=>{const s=jobStatus(raw);if(s.id!==id)throw Error('Worker reply job identity mismatch.');return s;};
+  const status=async(id,{signal}={})=>matchingStatus(await json('GET',scoped('/v1/jobs/'+assertId(id,'job id')),{signal}),id);
   const list=async()=>{const result=await json('GET',scoped('/v1/jobs'));if(!Array.isArray(result)||result.length>256)throw Error('Invalid job list.');return result.map(jobStatus);};
-  const command=async(id,cmd)=>jobStatus(await json('POST',scoped('/v1/jobs/'+assertId(id,'job id')+'/'+cmd),{json:{}}));
+  const command=async(id,cmd)=>matchingStatus(await json('POST',scoped('/v1/jobs/'+assertId(id,'job id')+'/'+cmd),{json:{}}),id);
   const cancel=id=>command(id,'cancel'),resume=id=>command(id,'resume');
   async function wait(id,{signal,onStatus}={}){
     const startProject=project(),startEpoch=epoch;
@@ -136,12 +137,13 @@ export function createAiJobClient({project=()=> 'default',bridge=globalThis.Nati
       await waitDelay(interval,signal);
     }
   }
-  async function download(id,name,{signal}={}){
+  async function download(id,name,{signal,expectedAsset}={}){
     assertId(name,'asset name');
     const startProject=project(),startEpoch=epoch,s=await status(id,{signal});
     if(s.state!=='succeeded')throw Error('Job is not complete.');
     const a=s.manifest.assets.find(a=>a.name===name);
     if(!a||!a.bytes||a.bytes>MAX_FILE)throw Error('Invalid or missing asset.');
+    if(expectedAsset&&['name','kind','mime','bytes','sha256'].some(key=>expectedAsset[key]!==a[key]))throw Error('Worker asset manifest changed before transfer.');
     const output=new Uint8Array(a.bytes),path=scoped('/v1/jobs/'+assertId(id,'job id')+'/files/'+name,startProject);
     for(let offset=0;offset<output.length;offset+=CHUNK){
       if(epoch!==startEpoch||project()!==startProject)throw Error('Worker or project changed.');

@@ -29,7 +29,7 @@ def audit_manifest(manifest=MANIFEST):
         if hasattr(module,'DEPENDENCIES') and {d['name']:d['pin'] for d in p.get('dependencies',[])}!=module.DEPENDENCIES:errors.append(ident+':dependencies')
     return errors
 
-def verify_snapshot(root,pins):
+def verify_snapshot(root,pins,*,exact_components=False):
     """Hash only the configured, ordinary local files. Does not execute or import weights."""
     root=pathlib.Path(root)
     if root.is_symlink() or not root.is_dir():return {name:'unsafe-or-missing' for name in pins}
@@ -47,6 +47,15 @@ def verify_snapshot(root,pins):
                 for block in iter(lambda:f.read(1024*1024),b''):h.update(block)
             findings[name]='verified' if h.hexdigest()==expected else 'sha256-mismatch' if len(expected)==64 else 'git-blob-sha1-mismatch'
         except OSError:findings[name]='unsafe-or-missing'
+    if exact_components:
+        for component in {pathlib.Path(name).parts[0] for name in pins if len(pathlib.Path(name).parts)>1}:
+            folder=root/component
+            try:
+                if folder.is_symlink() or not folder.is_dir():continue
+                for entry in folder.iterdir():
+                    relative=entry.relative_to(root).as_posix()
+                    if relative not in pins:findings[relative]='unverified-component-entry'
+            except OSError:findings[component]='unsafe-or-missing'
     return findings
 
 def local_report(check_weights=False):
@@ -76,7 +85,7 @@ def local_report(check_weights=False):
         if name=='triposr' and not os.environ.get('SCULTA_TRIPOSR_CODE'):blockers.append('source-checkout-not-configured')
         if name=='sdxl-material' and os.environ.get('SCULTA_SDXL_LICENSE_ACCEPTED')!='1':blockers.append('operator-license-consent-missing')
         if check_weights and configured:
-            report['weights']=verify_snapshot(pathlib.Path(configured),pins)
+            report['weights']=verify_snapshot(pathlib.Path(configured),pins,exact_components=name in ('shap-e','sdxl-material'))
             if any(state!='verified' for state in report['weights'].values()):blockers.append('snapshot-integrity-failure')
         elif configured:blockers.append('snapshot-hashes-not-checked')
         report['blockers']=blockers

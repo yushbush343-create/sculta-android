@@ -477,5 +477,26 @@
         "Measured closed sphere is a supported fixture, not arbitrary RGB or hidden-surface watertight recovery."
       ]
     }
+  ],
+  "externalMotionCandidates": [
+    {
+      "id": "sprongmotion-14m",
+      "model": "SegerEnd/SprongMotion-14M",
+      "modelRevision": "f1c84bf0819fc408fd27187c3ecfd323e3e9412c",
+      "modelArtifact": {
+        "name": "SprongMotion-14M-v1.0-Q8_0.gguf",
+        "bytes": 33337824,
+        "sha256": "68fbd311a0d7d75f60508b35254171583c85880e7e124140457b57ac84c5de9d",
+        "bytesDownloaded": false
+      },
+      "runtime": "SegerEnd/sprongmotion-runtime",
+      "runtimeRevision": "e11fe9ae04cefdf964345670eea0427e4d0049a3",
+      "declaredLicense": "Apache-2.0",
+      "trainingDataRightsVerified": false,
+      "inferenceVerified": false,
+      "eligibleForExecution": false,
+      "status": "External reference format compatibility only; pinned public release exceeds 256 MiB memory cap",
+      "evidence": "gap14-sprongmotion-candidate.md"
+    }
   ]
 }

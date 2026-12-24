@@ -36,13 +36,40 @@ def inspect(directory):
     require(safe_file(path) and path.stat().st_size==asset['bytes'],'Invalid evidence mesh size.')
     raw=path.read_bytes();require(hashlib.sha256(raw).hexdigest()==asset['sha256'],'Evidence checksum mismatch.')
     mesh=json.loads(raw,object_pairs_hook=unique_dict,parse_constant=lambda _:(_ for _ in ()).throw(ValueError('Nonfinite mesh value')))
-    require(isinstance(mesh,dict) and mesh.get('version')==1,'Invalid generated mesh.')
+    require(isinstance(mesh,dict) and mesh.get('version')==1 and isinstance(mesh.get('name'),str) and bool(mesh['name'].strip()) and len(mesh['name'])<=120,'Invalid generated mesh.')
     p=mesh.get('positions'); ix=mesh.get('indices'); colors=mesh.get('colors')
     require(isinstance(p,list) and 9<=len(p)<=1500000 and len(p)%3==0 and all(type(v) in (int,float) and math.isfinite(v) and abs(v)<=1e5 for v in p),'Invalid mesh positions.')
     n=len(p)//3
     require(isinstance(ix,list) and 3<=len(ix)<=3000000 and len(ix)%3==0 and all(type(v) is int and 0<=v<n for v in ix),'Invalid mesh indices.')
-    require(all(len({ix[i],ix[i+1],ix[i+2]})==3 for i in range(0,len(ix),3)),'Degenerate mesh indices.')
+    seen=set();referenced=bytearray(n)
+    # Match the editor's unordered-face and geometric cross-product checks.
+    # The repaired Shap-E conversion also guarantees a compact surface, so
+    # unreferenced outliers cannot contribute to acceptance bounds.
+    for i in range(0,len(ix),3):
+        a,b,c=ix[i:i+3];key=tuple(sorted((a,b,c)))
+        require(a!=b and b!=c and a!=c and key not in seen,'Duplicate or degenerate mesh indices.')
+        seen.add(key);referenced[a]=referenced[b]=referenced[c]=1
+        x=[p[b*3+k]-p[a*3+k] for k in range(3)]
+        y=[p[c*3+k]-p[a*3+k] for k in range(3)]
+        area=math.hypot(x[1]*y[2]-x[2]*y[1],x[2]*y[0]-x[0]*y[2],x[0]*y[1]-x[1]*y[0])
+        require(area>1e-14,'Zero-area generated triangle.')
+    require(all(referenced),'Unreferenced learned vertex.')
     require(colors is None or isinstance(colors,list) and len(colors)==len(p) and all(type(v) in (int,float) and 0<=v<=1 for v in colors),'Invalid vertex colors.')
+    uvs=mesh.get('uvs')
+    require(uvs is None or isinstance(uvs,list) and len(uvs)==n*2 and all(type(v) in (int,float) and math.isfinite(v) and abs(v)<=1e5 for v in uvs),'Invalid UV coordinates.')
+    mats=mesh.get('materials')
+    if mats is not None:
+        color=lambda v:type(v) in (int,float) and 0<=v<=1
+        require(isinstance(mats,list) and 0<len(mats)<=8,'Invalid material list.')
+        for material in mats:
+            require(isinstance(material,dict) and isinstance(material.get('name'),str) and 0<len(material['name'])<=120 and
+                isinstance(material.get('color'),list) and len(material['color'])==3 and all(color(v) for v in material['color']) and
+                color(material.get('roughness',.8)) and color(material.get('metalness',0)),'Invalid generated material.')
+    mi=mesh.get('materialIndices')
+    slots=len(mats) if mats is not None else 1
+    require(mi is None or isinstance(mi,list) and len(mi)==len(ix)//3 and all(type(v) is int and 0<=v<slots for v in mi),'Invalid face material index.')
+    if slots>1:
+        require(len(ix)<=300000 and n<=100000 and mi is not None and len(set(mi))==slots,'Multi-material mesh exceeds editor budget or has unused slots.')
     bounds=[max(p[k::3])-min(p[k::3]) for k in range(3)]
     require(all(abs(a-b)<=max(1e-5,b*1e-4) for a,b in zip(bounds,size)),'Mesh dimensions differ from requested size.')
     gh=hashlib.sha256(canonical({'positions':p,'indices':ix,'colors':colors})).hexdigest()

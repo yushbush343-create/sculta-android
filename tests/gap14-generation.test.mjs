@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {validateAiMesh,createAiMesh,loadAiResult,insertAiMesh} from '../app/src/main/assets/js/ai-mesh-result.mjs';
 import {parseGenerationRequest,generateParametricMesh,meshBounds,createGenerationSession,tools} from '../app/src/main/assets/js/ai-generate.mjs';
+const meshAsset=async doc=>{const bytes=new TextEncoder().encode(JSON.stringify(doc));const {createHash}=await import('node:crypto');return {bytes,asset:{name:'mesh',kind:'mesh',mime:'application/json',bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')}};};
 const origin={provider:'sculta-parametric',model:'procedural',revision:'1',seed:7};
 const unit={version:1,name:'Triangle',positions:[0,0,0,1,0,0,0,1,0],indices:[0,1,2]};
 test('validated mesh contract rejects untrusted malformed topology and material assignments',()=>{
@@ -38,7 +39,8 @@ test('different seeds generate different actual geometry and variants preserve c
 test('worker result decoding rejects splat-only and broken hash-validated data before editor mutation',async()=>{
  const manifest={provenance:origin,assets:[{name:'foo',kind:'splat'}]};
  await assert.rejects(loadAiResult({jobs:{}},{state:'succeeded',id:'job',manifest}),/splat/i);
- await assert.rejects(loadAiResult({jobs:{download:async()=>new TextEncoder().encode(JSON.stringify({...unit,indices:[0,1,89]}))}},{state:'succeeded',id:'job',manifest:{...manifest,assets:[{name:'foo',kind:'mesh',mime:'application/json'}]}}));
+ const {asset,bytes}=await meshAsset({...unit,indices:[0,1,89]});
+ await assert.rejects(loadAiResult({jobs:{download:async()=>bytes}},{state:'succeeded',id:'job',manifest:{...manifest,assets:[asset]}}),/indices/i);
 });
 test('cancel invalidates stale remote result and never inserts automatically',async()=>{
  let resolve, cancelled=0;
@@ -115,4 +117,71 @@ test('revolved generated vase and lantern never retain unreferenced pole vertice
   for(let i=0;i<normal.count;i++)assert.ok(Math.abs(Math.hypot(normal.getX(i),normal.getY(i),normal.getZ(i))-1)<.001);
   mesh.geometry.dispose();(Array.isArray(mesh.material)?mesh.material:[mesh.material]).forEach(m=>m.dispose());
  }
+});
+test('remote generation requires the exact learned job, provenance and dimensions before preview',async()=>{
+ const prompt='a lamp',seed=17,size=[2,3,4],revision='7bd337afdea1c17842e1c3cc45c4e268356dba40';
+ const input={provider:'shap-e',prompt,seed,width:2,height:3,depth:4,style:'stylized',consent:true};
+ const mesh={...unit,positions:[-1,0,2,1,0,2,-1,3,-2,1,3,-2],indices:[0,1,2,1,2,3]};
+ const provenance={provider:'shap-e',model:'openai/shap-e',revision,license:'MIT (model card)',prompt,seed,settings:{weights:revision,device:'cuda',steps:64,guidance:15,effectivePrompt:'a lamp, stylized',size}};
+ const fixture=async(override={},shape=mesh)=>{
+  let downloads=0;const {asset,bytes}=await meshAsset(shape);
+  const status={id:'job',state:'succeeded',manifest:{assets:[asset],provenance},...override};
+  if(override.manifest)status.manifest.assets=[asset];
+  const host={project:()=> 'test',jobs:{submit:async()=>({id:'job'}),wait:async()=>status,download:async(id,name,opts)=>{downloads++;assert.deepEqual(opts.expectedAsset,asset);return bytes;}}};
+  return {session:createGenerationSession(host),downloads:()=>downloads};
+ };
+ const good=await fixture();const result=await good.session.run(input);
+ assert.equal(good.downloads(),1);assert.deepEqual(meshBounds(result.data).size,size);
+ assert.deepEqual(result.data.positions,mesh.positions);
+ for(const override of [{provider:'other'},{seed:18},{prompt:'something else'},{revision:'unknown'},
+  {settings:{...provenance.settings,effectivePrompt:'a lamp, realistic'}},{settings:{...provenance.settings,size:[2,3,5]}}]){
+  const bad=await fixture({manifest:{assets:[{name:'mesh',kind:'mesh',mime:'application/json'}],provenance:{...provenance,...override}}});
+  await assert.rejects(bad.session.run(input),/provenance|settings/i);assert.equal(bad.downloads(),0);
+ }
+ const stale=await fixture({id:'other-job'});await assert.rejects(stale.session.run(input),/job/i);assert.equal(stale.downloads(),0);
+ const distorted=await fixture({}, {...mesh,positions:mesh.positions.map(v=>v*2)});
+ await assert.rejects(distorted.session.run(input),/dimensions/i);
+});
+test('non-Shap-E worker mesh may be refitted but still requires matching job provenance',async()=>{
+ const request={provider:'fixture',prompt:'test shape',seed:3,width:4,height:2,depth:6,consent:true};
+ const mesh={...unit,positions:[0,0,0,1,0,0,0,1,1,1,1,0],indices:[0,1,2,0,2,3]};
+ const origin={provider:request.provider,prompt:request.prompt,seed:request.seed};
+ let provenance=origin;const {asset,bytes}=await meshAsset(mesh);
+ const host={project:()=> 'test',jobs:{submit:async()=>({id:'job'}),wait:async()=>({id:'job',state:'succeeded',manifest:{assets:[asset],provenance}}),download:async()=>bytes}};
+ assert.deepEqual(meshBounds((await createGenerationSession(host).run(request)).data).size,[4,2,6]);
+ provenance={...origin,seed:4};
+ await assert.rejects(createGenerationSession(host).run(request),/provenance/i);
+});
+
+test('direct learned mesh apply rejects malformed provenance, orphan vertices, altered assets and wrong job ID',async()=>{
+ const revision='7bd337afdea1c17842e1c3cc45c4e268356dba40',size=[2,3,4];
+ const provenance={provider:'shap-e',model:'openai/shap-e',revision,license:'MIT (model card)',prompt:'a lamp',seed:17,settings:{weights:revision,device:'cuda',steps:64,guidance:15,effectivePrompt:'a lamp, stylized',size}};
+ const mesh={...unit,positions:[-1,0,2,1,0,2,-1,3,-2,1,3,-2],indices:[0,1,2,1,2,3]};
+ const tool=tools.find(x=>x.name==='ai_generate_apply');
+ async function run({doc=mesh,origin=provenance,job='job',short=false,assetOverride={}}={}){
+  let grants=0,insertions=0,downloads=0;
+  const {asset,bytes}=await meshAsset(doc),manifestAsset={...asset,...assetOverride};
+  const host={project:()=> 'test',jobs:{status:async()=>({id:job,state:'succeeded',manifest:{assets:[manifestAsset],provenance:origin}}),download:async(_id,_name,opts)=>{downloads++;assert.deepEqual(opts.expectedAsset,manifestAsset);return short?bytes.slice(0,-1):bytes;}},insertMesh(m,o){insertions++;assert.equal(m.geometry.attributes.position.count,4);assert.deepEqual(o,origin);m.geometry.dispose();m.material.dispose();return 'inserted';}};
+  const promise=tool.run(host,{job:'job'},()=>grants++);
+  return {promise,counts:()=>[grants,insertions,downloads]};
+ }
+ const good=await run();assert.equal((await good.promise).id,'inserted');assert.deepEqual(good.counts(),[1,1,1]);
+ for(const bad of [{origin:{...provenance,revision:'wrong'}},{origin:{...provenance,settings:{...provenance.settings,effectivePrompt:'unrelated'}}},{doc:{...mesh,positions:[...mesh.positions,0,1,0]}},{doc:{...mesh,positions:mesh.positions.map(v=>v*2)}},{job:'other'}, {short:true},{assetOverride:{sha256:'invalid'}}]){
+  const result=await run(bad);await assert.rejects(result.promise);assert.deepEqual(result.counts().slice(0,2),[0,0]);
+ }
+});
+
+test('a custom download callback cannot substitute a same-length learned artifact with a mismatched digest',async()=>{
+ const {asset,bytes}=await meshAsset(unit),tampered=bytes.slice();
+ // Since byte lengths match and the JSON remains valid, only digest catches replacement.
+ const offset=new TextDecoder().decode(bytes).indexOf('Triangle');tampered[offset]='X'.charCodeAt(0);
+ await assert.rejects(loadAiResult({jobs:{download:async()=>tampered}},{id:'job',state:'succeeded',manifest:{assets:[asset],provenance:origin}}),/hash|digest|checksum/i);
+});
+test('cancelling while submission is pending cancels the eventual accepted job',async()=>{
+ let settle,submitted=false,cancelled=[],waits=0;
+ const host={project:()=> 'project',jobs:{submit:async()=>{submitted=true;return new Promise(r=>settle=r);},wait:async()=>{waits++;return null;},cancel:async id=>cancelled.push(id)}};
+ const session=createGenerationSession(host),run=session.run({provider:'shap-e',prompt:'a lamp',seed:17,consent:true});
+ await new Promise(r=>setImmediate(r));assert.equal(submitted,true);
+ await session.cancel();settle({id:'accepted-late'});assert.equal(await run,null);
+ assert.deepEqual(cancelled,['accepted-late']);assert.equal(waits,0);
 });

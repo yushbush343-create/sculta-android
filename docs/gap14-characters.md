@@ -192,3 +192,15 @@ python tests/gap14-motion-npz.py
 python tests/gap14-motion-provider.py
 node --test tests/gap14-character-motion.test.mjs
 ```
+
+### Ninth swarm: candidate external learned-motion artifact review
+
+See [compact SprongMotion candidate](gap14-sprongmotion-candidate.md) for pinned
+model/runtime identity and independent binary inspection. A deliberate reference
+BVH option validates the upstream format, centimetre scale and 22-joint / 20 fps
+layout, maps ankle/toe semantics, records the exact digest, and retargets to native
+editable keys while distinguishing compatible artifact from authenticated model
+inference. Actual mobile Chromium loaded a synthetic ten-frame fixture,
+applied 17 tracks/34 keys and restored the exact track count with Undo/Redo.
+Worker JSON validation and immutable asset binding reject corrupted or stale
+results before mutation. No model weights were installed or executed.

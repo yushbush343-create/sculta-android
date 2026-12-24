@@ -28,6 +28,15 @@ class TestProviderAudit(unittest.TestCase):
             self.assertEqual(provider_audit.verify_snapshot(root,pins),{'payload':'verified'})
             (root/'payload').write_bytes(b'xyz')
             self.assertEqual(provider_audit.verify_snapshot(root,pins),{'payload':'git-blob-sha1-mismatch'})
+    def test_exact_components_expose_unverified_optional_files(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as tmp:
+            root=pathlib.Path(tmp); folder=root/'tokenizer';folder.mkdir()
+            (folder/'config.json').write_bytes(b'abc');(folder/'added_tokens.json').write_bytes(b'extra')
+            pins={'tokenizer/config.json':(3,hashlib.sha256(b'abc').hexdigest())}
+            self.assertEqual(provider_audit.verify_snapshot(root,pins,exact_components=True),{
+                'tokenizer/config.json':'verified','tokenizer/added_tokens.json':'unverified-component-entry'})
+            self.assertEqual(provider_audit.verify_snapshot(root,pins),{'tokenizer/config.json':'verified'})
     def test_manifest_drift_detected(self):
         import json
         with tempfile.TemporaryDirectory() as folder:

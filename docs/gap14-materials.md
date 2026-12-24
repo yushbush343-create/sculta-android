@@ -221,3 +221,17 @@ reopened. Neural material provider remains unavailable; G14.19 stays open.
 node --test tests/gap14-reference-relief.test.mjs
 CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/gap14-reference-relief-touch.py
 ```
+
+### Ninth swarm learned-path quality checks
+
+The SDXL provider rejects hardlinks and unverified optional component files and
+checks the effective positive and negative prompt token counts in both pinned
+CLIP tokenizers rather than allowing silent truncation. The editor binds the
+exact original prompt, effective provider settings, published license, seed,
+job and immutable asset metadata to a verified PNG. It rejects CRC mismatches,
+unknown critical image chunks and nonconsecutive IDATs. A separate estimated PBR
+family selector supports novel prompts without changing the text sent to the
+worker; non-color maps remain identified as estimates. Actual mobile Chromium
+uses a synthetic worker image to exercise 512-square six-map generation and
+five editable PBR slots. The SDXL weights, positive isolation probe and model
+license acceptance remain unavailable on this host; no learned output claimed.

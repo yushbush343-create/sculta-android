@@ -89,6 +89,79 @@ def _input(spec):
     # Style is a prompt adjective, not a controllable topology guarantee.
     return (prompt.strip() + ", " + {"realistic":"realistic", "stylized":"stylized", "low-poly":"low-poly style"}[style]), size
 
+def _validate_prompt_tokens(tokenizer, prompt):
+    # Diffusers v0.34.0 ShapEPipeline._encode_prompt silently truncates the
+    # CLIP prompt at model_max_length, including any appended style.
+    # https://github.com/huggingface/diffusers/blob/v0.34.0/src/diffusers/pipelines/shap_e/pipeline_shap_e.py#L147-L170
+    limit=tokenizer.model_max_length
+    if len(tokenizer(prompt,padding=False,truncation=False)["input_ids"])>limit:
+        raise ValueError(f"Shap-E supports up to {limit} tokens including style and special tokens. Shorten your prompt.")
+
+
+def _normalize_mesh(vertices, indices, colors, size, seed):
+    """Normalize decoded surface only; keep all indexed channels aligned."""
+    import numpy as np
+
+    vertices=np.asarray(vertices)
+    indices=np.asarray(indices)
+    if vertices.ndim!=2 or vertices.shape[1]!=3 or indices.ndim!=2 or indices.shape[1]!=3:
+        raise ValueError("Unexpected model mesh shape.")
+    if not (3<=len(vertices)<=500000 and 1<=len(indices)<=1000000):
+        raise ValueError("Learned mesh exceeds editable mesh budget.")
+    if not np.isfinite(vertices).all() or not np.issubdtype(indices.dtype,np.integer) or indices.min()<0 or indices.max()>=len(vertices):
+        raise ValueError("Learned mesh has invalid vertices or faces.")
+    if colors is not None:
+        colors=np.asarray(colors)
+        if colors.shape!=vertices.shape or not np.isfinite(colors).all():
+            raise ValueError("Invalid generated vertex channels.")
+    before_vertices,before_faces=len(vertices),len(indices)
+
+    # Convert Z-up source to Y-up by a proper rotation (determinant +1).
+    # Use float64 for geometric predicates to match the editor's JS validator.
+    vertices=vertices[:,[0,2,1]].astype(np.float64)
+    vertices[:,2]*=-1
+
+    def magnitude(points,faces):
+        return np.linalg.norm(np.cross(points[faces[:,1]]-points[faces[:,0]],
+                                        points[faces[:,2]]-points[faces[:,0]]),axis=1)
+
+    def compact(points,faces,channels):
+        if not len(faces): raise ValueError("No valid learned triangles.")
+        referenced,inverse=np.unique(faces,return_inverse=True)
+        return points[referenced],inverse.reshape(faces.shape),None if channels is None else channels[referenced]
+
+    def fit(points):
+        mn=points.min(axis=0);mx=points.max(axis=0);extent=mx-mn
+        if np.any(extent<1e-7): raise ValueError("Collapsed learned mesh.")
+        center=(mn+mx)*.5;center[1]=mn[1]
+        return ((points-center)/extent*np.asarray(size,dtype=np.float64)).astype(np.float32)
+
+    # Remove collapsed faces before fitting. Otherwise orphan outliers from
+    # rejected faces alter requested extents and create undefined vertex normals.
+    indices=indices[magnitude(vertices,indices)>0]
+    _,unique=np.unique(np.sort(indices,axis=1),axis=0,return_index=True)
+    indices=indices[np.sort(unique)]
+    vertices,indices,colors=compact(vertices,indices,colors)
+    fitted=fit(vertices)
+    valid=magnitude(fitted.astype(np.float64),indices)>1e-14
+    if not valid.all():
+        # Rescale only the surviving indexed surface. Fail safely if float32
+        # quantization introduces another degenerate triangle after fitting.
+        vertices,indices,colors=compact(vertices,indices[valid],colors)
+        fitted=fit(vertices)
+        if not (magnitude(fitted.astype(np.float64),indices)>1e-14).all():
+            raise ValueError("Learned mesh collapsed at editable precision.")
+    resultdoc={"version":1,"name":"Learned mesh "+str(seed),"positions":fitted.reshape(-1).tolist(),
+               "indices":indices.reshape(-1).tolist(),
+               "materials":[{"name":"Learned surface","color":[1,1,1],"roughness":.8,"metalness":0}]}
+    if colors is not None:
+        # Diffusers v0.34.0 ShapERenderer.decode_to_mesh already calls
+        # _convert_srgb_to_linear on textures before setting vertex_channels:
+        # https://github.com/huggingface/diffusers/blob/v0.34.0/src/diffusers/pipelines/shap_e/renderer.py#L1035-L1047
+        resultdoc["colors"]=np.clip(colors,0,1).reshape(-1).tolist()
+    return resultdoc,{"vertices":len(vertices),"triangles":len(indices),
+                      "rejectedFaces":before_faces-len(indices),"removedVertices":before_vertices-len(vertices)}
+
 class ShapEProvider:
     id = "shap-e"
     operations = ["text-to-3d"]
@@ -139,10 +212,12 @@ class ShapEProvider:
         # Explicit local classes and component paths avoid remote custom code
         # or stale model_index mappings to legacy pickle-only files.
         safe=dict(local_files_only=True,use_safetensors=True,variant="fp16",torch_dtype=torch.float16)
+        tokenizer=CLIPTokenizer.from_pretrained(str(path/"tokenizer"),local_files_only=True)
+        _validate_prompt_tokens(tokenizer,prompt)
+        if cancelled(): raise RuntimeError("Cancelled")
         prior=PriorTransformer.from_pretrained(str(path/"prior"),**safe)
         renderer=ShapERenderer.from_pretrained(str(path/"renderer"),**safe)
         encoder=CLIPTextModelWithProjection.from_pretrained(str(path/"text_encoder"),**safe)
-        tokenizer=CLIPTokenizer.from_pretrained(str(path/"tokenizer"),local_files_only=True)
         scheduler=HeunDiscreteScheduler.from_pretrained(str(path/"scheduler"),local_files_only=True)
         pipe=ShapEPipeline(prior=prior,shap_e_renderer=renderer,text_encoder=encoder,tokenizer=tokenizer,scheduler=scheduler).to("cuda")
         if cancelled(): raise RuntimeError("Cancelled")
@@ -158,44 +233,17 @@ class ShapEProvider:
         if cancelled(): raise RuntimeError("Cancelled")
         vertices=result.verts.detach().cpu().float().numpy()
         indices=result.faces.detach().cpu().long().numpy()
-        if vertices.ndim!=2 or vertices.shape[1]!=3 or indices.ndim!=2 or indices.shape[1]!=3:
-            raise ValueError("Unexpected model mesh shape.")
-        if not (3<=len(vertices)<=500000 and 1<=len(indices)<=1000000):
-            raise ValueError("Learned mesh exceeds editable mesh budget.")
-        if not np.isfinite(vertices).all() or indices.min()<0 or indices.max()>=len(vertices):
-            raise ValueError("Learned mesh has invalid vertices or faces.")
-        # Convert Z-up source to Y-up by a proper rotation (determinant +1).
-        vertices=vertices[:,[0,2,1]]
-        vertices[:,2]*=-1
-        mn=vertices.min(axis=0);mx=vertices.max(axis=0);extent=mx-mn
-        if np.any(extent<1e-7): raise ValueError("Collapsed learned mesh.")
-        center=(mn+mx)*.5;center[1]=mn[1]
-        vertices=(vertices-center)/extent*np.array(size,dtype=np.float32)
-        # Remove only demonstrably invalid triangles; preserve authored topology.
-        nondeg=np.linalg.norm(np.cross(vertices[indices[:,1]]-vertices[indices[:,0]],
-                                       vertices[indices[:,2]]-vertices[indices[:,0]]),axis=1)>1e-14
-        before=len(indices);indices=indices[nondeg]
-        _,unique=np.unique(np.sort(indices,axis=1),axis=0,return_index=True)
-        indices=indices[np.sort(unique)]
-        if len(indices)==0: raise ValueError("No valid learned triangles.")
-        resultdoc={"version":1,"name":"Learned mesh "+str(seed),"positions":vertices.reshape(-1).tolist(),
-                   "indices":indices.reshape(-1).tolist(),
-                   "materials":[{"name":"Learned surface","color":[1,1,1],"roughness":.8,"metalness":0}]}
         channels=result.vertex_channels or {}
+        colors=None
         if all(k in channels for k in ("R","G","B")):
             colors=np.stack([channels[k].detach().cpu().float().numpy().reshape(-1) for k in ("R","G","B")],axis=-1)
-            if colors.shape!=vertices.shape or not np.isfinite(colors).all():
-                raise ValueError("Invalid generated vertex channels.")
-            colors=np.clip(colors,0,1)
-            # The neural color head estimates display RGB; convert to linear RGB.
-            colors=np.where(colors<=.04045,colors/12.92,((colors+.055)/1.055)**2.4)
-            resultdoc["colors"]=colors.reshape(-1).tolist()
+        resultdoc,metrics=_normalize_mesh(vertices,indices,colors,size,seed)
         if cancelled(): raise RuntimeError("Cancelled")
         filename="asset.mesh.json"
         (Path(out)/filename).write_text(json.dumps(resultdoc,separators=(",",":"),allow_nan=False),encoding="utf-8")
         progress(1,"Editable mesh decoded")
         return {"assets":[{"name":filename,"kind":"mesh","mime":"application/json"}],
-                "metrics":{"vertices":len(vertices),"triangles":len(indices),"rejectedFaces":before-len(indices)},
+                "metrics":metrics,
                 "warnings":["Learned Shap-E low-resolution mesh and vertex color, not production UV/PBR or topology. Style is a prompt adjective. Dimensions are applied by post scaling; cancellation may wait for the current inference stage."],
                 "settings":{"steps":64,"guidance":15,"effectivePrompt":prompt,"size":size,"weights":REVISION,"device":"cuda"}}
 

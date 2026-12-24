@@ -53,13 +53,27 @@ def _regular(path,rel,size):
     item=path/rel
     # Require a materialized snapshot; no symlinks in the path to model files.
     current=path
-    if current.is_symlink():return False
-    for part in Path(rel).parts:
-        current=current/part
+    try:
         if current.is_symlink():return False
-    return item.is_file() and item.stat().st_size==size
+        for part in Path(rel).parts:
+            current=current/part
+            if current.is_symlink():return False
+        if not item.is_file():return False
+        stat=item.stat()
+        return stat.st_size==size and stat.st_nlink==1
+    except OSError:return False
 
 def _verify(path,cancelled):
+    # Explicit from_pretrained also consults optional files in component
+    # directories (e.g. added_tokens.json), so verify the complete inventory.
+    table=CONFIG|WEIGHTS
+    for folder in {Path(f).parts[0] for f in table if len(Path(f).parts)>1}:
+        if cancelled():raise RuntimeError("Cancelled.")
+        directory=path/folder
+        if directory.is_dir() and not directory.is_symlink():
+            for entry in directory.iterdir():
+                if entry.relative_to(path).as_posix() not in table:
+                    raise ValueError("Unverified file in local component: "+entry.name)
     for rel,(size,digest) in CONFIG.items():
         if cancelled():raise RuntimeError("Cancelled.")
         if not _regular(path,rel,size):raise ValueError("Pinned configuration missing or unsafe: "+rel)
@@ -81,6 +95,20 @@ def _verify(path,cancelled):
                 if not chunk:break
                 h.update(chunk)
         if h.hexdigest()!=digest:raise ValueError("Pinned model weight SHA-256 mismatch: "+rel)
+
+def _effective_prompts(prompt,negative,tokenizers):
+    positive="Flat surface photo, orthographic squared material swatch, evenly lit: "+prompt
+    negative="objects, cast shadow, perspective, scene, letters, watermark, "+negative
+    # SDXL encodes both positive and negative text through two CLIP
+    # tokenizers. The pipeline itself truncates to its model length and
+    # does not reject overlength input. Check the exact final strings
+    # with special tokens before loading expensive model components.
+    for tokenizer in tokenizers:
+        for label,text in (("positive",positive),("negative",negative)):
+            ids=tokenizer(text,add_special_tokens=True,padding=False,truncation=False,verbose=False).input_ids
+            if len(ids)>tokenizer.model_max_length:
+                raise ValueError("SDXL "+label+" prompt exceeds its CLIP token budget; shorten the prompt.")
+    return positive,negative
 
 class SDXLTextureProvider:
     id="sdxl-material"
@@ -121,12 +149,14 @@ class SDXLTextureProvider:
         safe=dict(local_files_only=True,use_safetensors=True,variant="fp16",torch_dtype=torch.float16)
         tsafe=dict(local_files_only=True,use_safetensors=True,variant="fp16",torch_dtype=torch.float16)
         # Explicit classes, no arbitrary remote pipeline code or pickle.
+        tok1=CLIPTokenizer.from_pretrained(path/"tokenizer",local_files_only=True)
+        tok2=CLIPTokenizer.from_pretrained(path/"tokenizer_2",local_files_only=True)
+        positive,effective_negative=_effective_prompts(prompt,negative,(tok1,tok2))
+        if cancelled():raise RuntimeError("Cancelled.")
         enc1=CLIPTextModel.from_pretrained(path/"text_encoder",**tsafe)
         enc2=CLIPTextModelWithProjection.from_pretrained(path/"text_encoder_2",**tsafe)
         vae=AutoencoderKL.from_pretrained(path/"vae",**safe)
         unet=UNet2DConditionModel.from_pretrained(path/"unet",**safe)
-        tok1=CLIPTokenizer.from_pretrained(path/"tokenizer",local_files_only=True)
-        tok2=CLIPTokenizer.from_pretrained(path/"tokenizer_2",local_files_only=True)
         scheduler=EulerDiscreteScheduler.from_pretrained(path/"scheduler",local_files_only=True)
         pipe=StableDiffusionXLPipeline(vae=vae,text_encoder=enc1,text_encoder_2=enc2,tokenizer=tok1,tokenizer_2=tok2,unet=unet,scheduler=scheduler).to("cuda")
         def update(pipeline,index,timestep,callback_kwargs):
@@ -134,8 +164,7 @@ class SDXLTextureProvider:
             progress(.15+.75*(index+1)/steps,"Generating diffuse texture")
             return callback_kwargs
         with torch.inference_mode():
-            result=pipe("Flat surface photo, orthographic squared material swatch, evenly lit: "+prompt,
-                negative_prompt="objects, cast shadow, perspective, scene, letters, watermark, "+negative,
+            result=pipe(positive,negative_prompt=effective_negative,
                 width=512,height=512,num_inference_steps=steps,generator=torch.Generator(device="cuda").manual_seed(seed),
                 callback_on_step_end=update)
         if cancelled():raise RuntimeError("Cancelled.")

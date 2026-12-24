@@ -8,10 +8,15 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"ai-worker"))
 from providers import generation_shap_e as provider
 
+def snapshot_source(source):
+    if source.is_symlink():
+        raise ValueError("Source snapshot must not be a symbolic link.")
+    return source.resolve()
+
 def install_snapshot(source,dest,*,accepted=False):
     if not accepted:
         raise ValueError("Explicit operator consent is required to copy the pinned model.")
-    source=source.resolve();dest=dest.absolute()
+    source=snapshot_source(source);dest=dest.absolute()
     if dest.exists() or dest.is_symlink():
         raise ValueError("Destination already exists; choose a new empty destination.")
     if not source.is_dir():
@@ -48,7 +53,7 @@ def main():
     if args.install_to:
         verified=install_snapshot(args.source,args.install_to,accepted=args.accept_model_license)
     else:
-        verified=args.source.resolve()
+        verified=snapshot_source(args.source)
         provider._verify_snapshot(verified,lambda:False,lambda _,m:print(m,file=sys.stderr))
     table={**provider.WEIGHTS,**provider.CONFIG}
     print(json.dumps({"verified":True,"provider":provider.ShapEProvider.id,"revision":provider.REVISION,"path":str(verified),"files":{k:{"size":size,"sha256":digest} for k,(size,digest) in table.items()},"inferenceRun":False}))

@@ -1,5 +1,6 @@
 // Numerical sanity checks only; not semantic recognition or PBR recovery.
 // Learned artifacts must come from the explicitly configured worker.
+import {crc32} from './surface-stream.mjs';
 export function inspectDiffuseArtifact(im){
  if(im?.width!==512||im?.height!==512||!(im.data instanceof Uint8Array||im.data instanceof Uint8ClampedArray)||im.data.length!==512*512*4)throw Error('Worker diffuse candidate has invalid dimensions or byte pixels.');
  const size=512,n=size*size,data=im.data;let sum=0,sq=0,edge=0,edgeMax=0,clip=0;
@@ -17,9 +18,11 @@ export function inspectDiffuseArtifact(im){
 
 export const SDXL_ARTIFACT_MODEL='stabilityai/stable-diffusion-xl-base-1.0';
 export const SDXL_ARTIFACT_REVISION='462165984030d82259a11f4367a4eed129e94a7b';
+export const SDXL_ARTIFACT_LICENSE='CreativeML Open RAIL++-M (separate use restrictions)';
 export function validateDiffuseManifest(manifest,seed,prompt){
  const p=manifest?.provenance,a=manifest?.assets?.find(v=>v.name==='basecolor.png');
  if(p?.provider!=='sdxl-material'||p.model!==SDXL_ARTIFACT_MODEL||p.revision!==SDXL_ARTIFACT_REVISION||p.seed!==seed||(prompt!==undefined&&p.prompt!==prompt))throw Error('Worker artifact provenance does not match the pinned material model and requested seed.');
+ if(prompt!==undefined&&(p.license!==SDXL_ARTIFACT_LICENSE||p.settings?.prompt!==prompt.trim()||p.settings.negativePrompt!==''||p.settings.steps!==25||p.settings.seed!==seed))throw Error('Worker diffuse provenance settings or license do not match the configured SDXL request.');
  if(!a||a.kind!=='image'||a.mime!=='image/png'||!Number.isInteger(a.bytes)||a.bytes<=24||a.bytes>4*1024*1024||typeof a.sha256!=='string'||!/^([a-f0-9]{64})$/.test(a.sha256)||manifest.metrics?.width!==512||manifest.metrics?.height!==512)throw Error('Worker diffuse artifact is missing or violates declared image limits.');
  return a;
 }
@@ -30,13 +33,23 @@ export function validateDiffusePng(bytes){
  // Validate bounded PNG chunk envelope and reject secondary IHDR, APNG
  // frame data, data after IEND, and non-RGB/unsupported bit depth.
  if(bytes.length<45||bytes[24]!==8||![2,6].includes(bytes[25])||bytes[26]!==0||bytes[27]!==0||bytes[28]!==0)throw Error('Worker diffuse PNG must be noninterlaced RGB/RGBA8.');
- let offset=8,count=0,idat=false,ended=false;
+ let offset=8,count=0,idat=false,idatClosed=false,plte=false,ended=false;
  while(offset+12<=bytes.length){
   if(++count>4096)throw Error('Too many worker PNG chunks.');
   const n=view.getUint32(offset),type=String.fromCharCode(...bytes.subarray(offset+4,offset+8));
   if(n>bytes.length-offset-12)throw Error('Truncated worker PNG chunk.');
   if(offset!==8&&type==='IHDR'||['acTL','fcTL','fdAT'].includes(type))throw Error('Unexpected worker PNG frame/header chunk.');
-  if(type==='IDAT')idat=true;
+  if(!/^[A-Za-z]{4}$/.test(type)||type[2]!==type[2].toUpperCase())throw Error('Invalid worker PNG chunk type.');
+  if(type[0]===type[0].toUpperCase()&&!['IHDR','PLTE','IDAT','IEND'].includes(type))throw Error('Unknown critical worker PNG chunk.');
+  if(view.getUint32(offset+8+n)!==crc32(bytes.subarray(offset+4,offset+8+n)))throw Error('Worker PNG chunk CRC mismatch.');
+  if(type==='PLTE'){
+   if(plte||idat||n<3||n>768||n%3!==0)throw Error('Invalid worker PNG palette order/size.');
+   plte=true;
+  }
+  if(type==='IDAT'){
+   if(idatClosed)throw Error('Worker PNG IDAT chunks must be consecutive.');
+   idat=true;
+  }else if(idat)idatClosed=true;
   offset+=n+12;
   if(type==='IEND'){if(n!==0||offset!==bytes.length||!idat)throw Error('Invalid worker PNG end.');ended=true;break;}
  }

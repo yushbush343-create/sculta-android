@@ -28,3 +28,12 @@ Record APK hash, package/version code, Android/WebView version, physical/emulato
 ## Reporting
 
 A failed or blocked item includes the exact reproduction, relevant logs, and what additional authorized hardware or environment is required. Report separately: actual device launch/lifecycle, editor workflow results, physical stylus/GPU/thermal measurements, native file picker, and Studio import. No absent hardware, unrun workflow, or blocked dependency may be marked passed.
+
+### QA101 isolated build
+
+Ninth focused learned-pipeline swarm: SDK35 command-line signed debug build
+`dev.sculta.mobile.gap14qa8`, version 101, 13,377,379 bytes; 647 byte-identical
+assets, SHA-256 `8dbe7df160496fe512e7e5e5a0f27dbe96635b69d0b6e2b290ca89072d3cfa5d`.
+JVM 25/25. This is a separate QA install, not an update to QA100 or official
+Gradle build. Four desktop Chromium touch/worker artifact workflows passed;
+physical device, measured GPU inference and live Roblox Studio remain unverified.

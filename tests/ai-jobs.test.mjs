@@ -134,3 +134,17 @@ test('manifest data is bounded, provenance is typed, and unknown warning structu
  let deep={};for(let i=0;i<40;i++)deep={deep};
  for(const bad of [{...base,assets:[]},{...base,metrics:[]},{...base,warnings:'bad'},{...base,provenance:{...base.provenance,seed:-1}},{...base,provenance:{...base.provenance,model:''}},{...base,provenance:{...base.provenance,settings:deep}},{...base,metrics:{oversized:'x'.repeat(65536)}}])assert.throws(()=>assetManifest(bad),/manifest|provenance/i);
 });
+test('status, command and bound download reject a substituted job or asset before transfer', async()=>{
+ let reply={...status,id:'other'},fileCalls=0;
+ const client=createAiJobClient({project:()=> 'p',bridge:null,storage:storage(),crypto:webcrypto,fetchImpl:async path=>{
+   if(path.includes('/files/')){fileCalls++;return new Response(bytes,{status:206,headers:{'Content-Range':`bytes 0-${bytes.length-1}/${bytes.length}`}});}
+   return Response.json(reply);
+ }});client.configure({url:'/ai-worker',token:'z'.repeat(40)});
+ await assert.rejects(client.status('id'),/job identity/i);
+ await assert.rejects(client.cancel('id'),/job identity/i);
+ reply=status;
+ await assert.rejects(client.download('id','model.glb',{expectedAsset:{...manifest.assets[0],sha256:'0'.repeat(64)}}),/asset manifest/i);
+ assert.equal(fileCalls,0);
+ assert.deepEqual(await client.download('id','model.glb',{expectedAsset:manifest.assets[0]}),bytes);
+ assert.equal(fileCalls,1);
+});

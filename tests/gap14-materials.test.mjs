@@ -100,6 +100,33 @@ test('remote material generation refuses without explicit consent or a capable c
  await assert.rejects(workerMaterialPreview(host,{prompt:'metal'},{consent:true}),/not installed/);
  assert.equal(submits,0);
 });
+test('remote material generation accepts an independent explicit estimated PBR family for novel text',async()=>{
+ const {workerMaterialPreview}=await import('../app/src/main/assets/js/ai-texture.mjs');
+ const arbitrary='iridescent nacre and pearlescent ceramic';
+ const seen=[];
+ const host={project:()=> 'fixture',jobs:{providers:async()=>[{id:'sdxl-material',operations:['texture'],available:true}],submit(args){seen.push(args);throw Error('fixture intercepted');}}};
+ await assert.rejects(workerMaterialPreview(host,{prompt:arbitrary},{consent:true}),/supported material/);
+ await assert.rejects(workerMaterialPreview(host,{prompt:arbitrary,pbrFamily:'crystal'},{consent:true}),/PBR family/);
+ await assert.rejects(workerMaterialPreview(host,{prompt:arbitrary,pbrFamily:'stone',seed:19},{consent:true}),/fixture intercepted/);
+ assert.equal(seen.length,1);
+ assert.deepEqual(seen[0].input,{prompt:arbitrary,size:512,steps:25});
+ assert.equal(seen[0].seed,19);
+ assert.deepEqual(seen[0].files,{});
+});
+test('cancel requested during material job submission cancels newly returned worker job before waiting',async()=>{
+ const {workerMaterialPreview}=await import('../app/src/main/assets/js/ai-texture.mjs');
+ const controller=new AbortController(),canceled=[];
+ let submitted,resolveJob;
+ const submitting=new Promise(resolve=>{submitted=resolve;});
+ const host={project:()=> 'fixture',jobs:{providers:async()=>[{id:'sdxl-material',operations:['texture'],available:true}],
+ submit(){submitted();return new Promise(resolve=>{resolveJob=resolve;});},
+ cancel:async id=>canceled.push(id),
+ wait:async()=>{throw Error('must not wait after cancellation');}}};
+ const pending=workerMaterialPreview(host,{prompt:'stone'},{consent:true,signal:controller.signal});
+ await submitting;controller.abort();resolveJob({id:'new-job'});
+ await assert.rejects(pending,{name:'AbortError'});
+ assert.deepEqual(canceled,['new-job']);
+});
 test('explicit intent checks are measured, bounded and world scale aware',async()=>{
  const {qualityReport,normalizeReviewConstraints,orbitDirections}=await import('../app/src/main/assets/js/ai-inspect.mjs');
  const g=new T.BoxGeometry(2,3,4),mesh=new T.Mesh(g,new T.MeshStandardMaterial()),root=new T.Group();root.add(mesh);mesh.scale.set(2,1,1);

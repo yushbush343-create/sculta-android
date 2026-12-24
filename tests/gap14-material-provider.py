@@ -32,6 +32,55 @@ class TextureProviderTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"Git blob mismatch"):mod._verify(directory,lambda:False)
                 path.unlink();target=directory/"target";target.write_bytes(data);path.symlink_to(target)
                 with self.assertRaisesRegex(ValueError,"unsafe"):mod._verify(directory,lambda:False)
+    def test_hardlinked_model_file_rejected_consistently(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as root:
+            directory=Path(root);data=b"fixture"
+            target=directory/"source";target.write_bytes(data)
+            model=directory/"model.safetensors";os.link(target,model)
+            weights={model.name:(len(data),hashlib.sha256(data).hexdigest())}
+            with patch.object(mod,"WEIGHTS",weights),patch.object(mod,"CONFIG",{}):
+                self.assertFalse(mod._regular(directory,model.name,len(data)))
+                with self.assertRaisesRegex(ValueError,"Pinned weights"):
+                    mod._verify(directory,lambda:False)
+
+    def test_unverified_optional_tokenizer_file_rejected(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as root:
+            directory=Path(root);data=b"fixture"
+            component=directory/"tokenizer";component.mkdir()
+            (component/"tokenizer_config.json").write_bytes(data)
+            pins={"tokenizer/tokenizer_config.json":(len(data),hashlib.sha1(b"blob 7\0"+data).hexdigest())}
+            with patch.object(mod,"CONFIG",pins),patch.object(mod,"WEIGHTS",{}):
+                mod._verify(directory,lambda:False)
+                extra=component/"added_tokens.json";extra.write_text('{"bad":42}')
+                with self.assertRaisesRegex(ValueError,"Unverified file"):
+                    mod._verify(directory,lambda:False)
+
+    def test_prompt_budget_includes_prefix_special_tokens_and_both_encoders(self):
+        # Deterministic stand-ins for pinned CLIPTokenizer, not learned execution.
+        from types import SimpleNamespace
+        class Tokenizer:
+            model_max_length=77
+            def __init__(self,positive,negative):
+                self.lengths=[positive,negative];self.inputs=[]
+            def __call__(self,text,**kwargs):
+                self.inputs.append((text,kwargs))
+                return SimpleNamespace(input_ids=[0]*self.lengths[len(self.inputs)-1])
+        a,b=Tokenizer(77,76),Tokenizer(76,77)
+        positive,negative=mod._effective_prompts("nacre","logo",(a,b))
+        self.assertIn("swatch",positive);self.assertTrue(positive.endswith("nacre"))
+        self.assertIn("watermark",negative);self.assertTrue(negative.endswith("logo"))
+        for tokenizer in (a,b):
+            self.assertEqual([v[0] for v in tokenizer.inputs],[positive,negative])
+            self.assertTrue(all(v[1]["add_special_tokens"] and v[1]["truncation"] is False for v in tokenizer.inputs))
+        for a,b,label in ((Tokenizer(78,1),Tokenizer(1,1),"positive"),
+                          (Tokenizer(1,78),Tokenizer(1,1),"negative"),
+                          (Tokenizer(1,1),Tokenizer(78,1),"positive"),
+                          (Tokenizer(1,1),Tokenizer(1,78),"negative")):
+            with self.assertRaisesRegex(ValueError,label+" prompt"):
+                mod._effective_prompts("nacre","logo",(a,b))
+
     def test_input(self):
         self.assertEqual(mod.validate_input({"prompt":"brushed metal","steps":25},{}),("brushed metal","",25))
         for bad in ({"prompt":""},{"prompt":"wood","size":1024},{"prompt":"wood","steps":41},{"prompt":"wood","repo":"other"}):

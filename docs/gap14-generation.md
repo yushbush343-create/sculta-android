@@ -98,22 +98,26 @@ pip install 'torch==2.7.1' 'diffusers==0.34.0' 'transformers==4.53.3' \
 python - <<'PY'
 from huggingface_hub import snapshot_download
 p=snapshot_download('openai/shap-e',revision='7bd337afdea1c17842e1c3cc45c4e268356dba40',
+    local_dir='/path/to/fresh/staging-model',
     allow_patterns=['prior/config.json','renderer/config.json',
-      'text_encoder/config.json','scheduler/*json','tokenizer/*json',
-      'tokenizer/merges.txt','prior/*.safetensors','renderer/*.safetensors',
-      'text_encoder/*.safetensors'])
-print(p) # Set SCULTA_SHAPE_E_SNAPSHOT to this trusted path.
+      'text_encoder/config.json','scheduler/scheduler_config.json',
+      'tokenizer/vocab.json','tokenizer/merges.txt','tokenizer/tokenizer_config.json',
+      'tokenizer/special_tokens_map.json','prior/diffusion_pytorch_model.fp16.safetensors',
+      'renderer/diffusion_pytorch_model.fp16.safetensors','text_encoder/model.fp16.safetensors'])
+print(p) # Ordinary staging files; verify and install into a fresh directory below.
 PY
 ```
 
+Use a fresh `local_dir`; Hugging Face default cache snapshots contain links to blobs,
+which the offline verifier rejects. See [download documentation](https://huggingface.co/docs/huggingface_hub/v0.34.3/en/package_reference/file_download).
 Verify the exact pinned local files (including eight config/tokenizer SHA-256
 hashes) without network access:
 
 ```sh
-python scripts/gap14-verify-shap-e.py /path/to/pinned/local/snapshot
-# Optional: copy only the eleven allowlisted verified files into a fresh
+python scripts/gap14-verify-shap-e.py /path/to/fresh/staging-model
+# Copy only the eleven allowlisted verified files into a fresh
 # destination after reviewing the model license. It verifies again after copying.
-python scripts/gap14-verify-shap-e.py /path/to/pinned/local/snapshot \
+python scripts/gap14-verify-shap-e.py /path/to/fresh/staging-model \
   --install-to /path/to/fresh/verified-model --accept-model-license
 ```
 
@@ -125,7 +129,8 @@ model component directories. Use the clean installer destination for inference,
 not the full upstream cache. No actual model snapshot was obtained or
 tested in this environment.
 
-Set `SCULTA_SHAPE_E_SNAPSHOT` and start the documented authenticated worker.
+Set `SCULTA_SHAPE_E_SNAPSHOT=/path/to/fresh/verified-model` and start the
+documented authenticated worker.
 Use its health endpoint to check availability, then refresh provider list in AI
 Studio, review the exact endpoint, permit the prompt upload, select Shap-E and
 generate an actual preview. This needs the listed 1.33 GB of weights plus
@@ -216,3 +221,18 @@ python ai-worker/provider_audit.py
 python tests/gap14-provider-audit.py
 python tests/gap14-generation-worker.py
 ```
+
+### Focused learned-pipeline fixes (ninth swarm)
+
+The pinned Diffusers 0.34.0 renderer [already converts its vertex RGB to linear](https://github.com/huggingface/diffusers/blob/v0.34.0/src/diffusers/pipelines/shap_e/renderer.py#L1034-L1048).
+The worker now preserves those values instead of applying a second conversion.
+It drops geometric degeneracies and duplicate faces, compacts orphan points and
+aligned colors before fitting the actual referenced surface to the requested
+XYZ size, and checks the effective CLIP token budget including style/special tokens.
+The offline evidence verifier rejects degenerate faces, duplicate faces, orphan
+vertices, and invalid material metadata even when the artifact digest is correct.
+The native preview and direct insertion check the pinned learned provenance,
+request/asset binding, grounding and size rather than silently refitting wrong
+learned geometry. A source-root link and linked cache components are rejected by
+setup. These are actual normalization, transport and editor tests with synthetic
+decoded geometry, not learned neural output.

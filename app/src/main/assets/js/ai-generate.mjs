@@ -134,6 +134,21 @@ export async function generateParametricVariants(input,count=3,{signal,onProgres
  }
  cancelled(signal);return results;
 }
+function verifyGenerationReply(status,jobId,request){
+ fail(status?.id===jobId,'Generation reply does not match the requested job.');
+ fail(status.state==='succeeded'&&status.manifest,'The generation job has not completed.');
+ const origin=status.manifest.provenance;
+ fail(origin?.provider===request.provider&&origin.seed===request.seed&&origin.prompt===request.prompt,'Generation provenance does not match the requested provider, seed or prompt.');
+ if(request.provider==='shap-e'){
+  const revision='7bd337afdea1c17842e1c3cc45c4e268356dba40',settings=origin.settings;
+  fail(origin.model==='openai/shap-e'&&origin.revision===revision&&origin.license==='MIT (model card)','Unexpected learned model provenance.');
+  const style={'realistic':'realistic','stylized':'stylized','low-poly':'low-poly style'}[request.style];
+  const size=[request.width,request.height,request.depth];
+  fail(settings?.weights===revision&&settings.device==='cuda'&&settings.steps===64&&settings.guidance===15&&
+       settings.effectivePrompt===request.prompt+', '+style&&Array.isArray(settings.size)&&
+       settings.size.length===3&&settings.size.every((v,i)=>v===size[i]),'Learned job settings do not match the requested generation.');
+ }
+}
 export function createGenerationSession(host){
  let current=null,seq=0;
  async function cancel(){
@@ -163,9 +178,12 @@ export function createGenerationSession(host){
    if(!alive()){await host.jobs.cancel(job.id);return null;}
    const finished=await host.jobs.wait(job.id,{signal:job.controller.signal,onStatus:s=>{if(alive())onProgress(s.message??s.state);}});
    if(!alive())return null;
+   verifyGenerationReply(finished,job.id,p);
    const result=await loadAiResult(host,finished);
    if(!alive())return null;
-   result.data=validateAiMesh(fit(result.data,p));
+   // Shap-E applies the exact size on the decoded surface. Do not silently
+   // re-fit a mismatched result and obscure the actual worker output.
+   if(p.provider!=='shap-e')result.data=validateAiMesh(fit(result.data,p));
    return result;
   }catch(e){if(!alive())return null;throw e;}
   finally{if(current===job)current=null;}
@@ -185,7 +203,7 @@ const arg={prompt:{type:'string',minLength:1,maxLength:2000},seed:{type:'integer
 export const tools=[
  {name:'ai_generate_plan',description:'Inspect supported offline procedural prompt plan; does not generate or alter scene.',properties:arg,required:['prompt'],read:true,run:(_h,a)=>parseGenerationRequest(a)},
  {name:'ai_generate_local',description:'Generate one supported editable procedural house, tree, vase or lantern and insert as one undoable mesh (not learned inference).',properties:arg,required:['prompt'],read:false,async run(host,a,granted){const r=generateParametricMesh(a);const id=await insertAiMesh(host,r.data,r.origin,granted);return {id,...r.metrics,warnings:r.warnings};}},
- {name:'ai_generate_apply',description:'Download a completed worker job and insert its validated editable mesh. Does not upload.',properties:{job:{type:'string',minLength:1,maxLength:64}},required:['job'],read:false,async run(host,a,granted){const s=await host.jobs.status(a.job),r=await loadAiResult(host,s);const id=await insertAiMesh(host,r.data,r.origin,granted);return {id,warnings:r.warnings};}}
+ {name:'ai_generate_apply',description:'Download a completed worker job and insert its validated editable mesh. Does not upload.',properties:{job:{type:'string',minLength:1,maxLength:64}},required:['job'],read:false,async run(host,a,granted){const project=host.project(),s=await host.jobs.status(a.job);fail(s?.id===a.job,'Generation reply does not match the requested job.');const r=await loadAiResult(host,s);const id=await insertAiMesh(host,r.data,r.origin,()=>{fail(host.project()===project,'Project changed before inserting generation result.');granted();});return {id,warnings:r.warnings};}}
 ];
 const element=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e;};
 export function mount(root,host){

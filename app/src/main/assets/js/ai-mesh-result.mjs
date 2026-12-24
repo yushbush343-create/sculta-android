@@ -61,14 +61,44 @@ export function createAiMesh(data,THREE){
   const mesh=new THREE.Mesh(g,m.length===1?m[0]:m);mesh.name=d.name;mesh.castShadow=true;mesh.receiveShadow=true;return mesh;
  }catch(e){g.dispose();m.forEach(x=>x.dispose());throw e;}
 }
+function learnedSize(origin){
+ const revision='7bd337afdea1c17842e1c3cc45c4e268356dba40',settings=origin?.settings;
+ fail(origin?.model==='openai/shap-e'&&origin.revision===revision&&origin.license==='MIT (model card)'&&
+      Number.isInteger(origin.seed)&&origin.seed>=0&&origin.seed<=0x7fffffff&&typeof origin.prompt==='string'&&
+      origin.prompt.trim()&&origin.prompt.length<=2000,'Invalid Shap-E model provenance.');
+ fail(settings?.weights===revision&&settings.device==='cuda'&&settings.steps===64&&settings.guidance===15&&
+      ['realistic','stylized','low-poly style'].some(style=>settings.effectivePrompt===origin.prompt.trim()+', '+style)&&
+      values(settings.size,3,v=>finite(v)&&v>=.001&&v<=1000),'Invalid Shap-E model settings.');
+ return settings.size;
+}
+function validateLearnedMesh(data,size){
+ // Provider compaction guarantees that every vertex contributes to actual
+ // faces. Bounds cannot include orphan points producing invalid normals.
+ const referenced=new Uint8Array(data.positions.length/3);
+ for(const i of data.indices)referenced[i]=1;
+ fail(referenced.every(v=>v===1),'Unreferenced learned mesh vertex.');
+ const b=meshBounds(data),near=(a,v,s)=>Math.abs(a-v)<=Math.max(1e-7,s*1e-5);
+ fail(b.size.every((v,i)=>near(v,size[i],size[i]))&&near(b.min[1],0,size[1])&&
+      near(b.min[0],-size[0]/2,size[0])&&near(b.min[2],-size[2]/2,size[2]),
+      'Learned mesh dimensions or grounding differ from reported size.');
+}
 export async function loadAiResult(host,status){
  fail(status?.state==='succeeded'&&status.manifest,'The generation job has not completed.');
  const manifest=status.manifest,{assets=[]}=manifest,mesh=assets.find(a=>a.kind==='mesh'&&a.mime==='application/json');
  if(!mesh)throw Error(assets.some(a=>a.kind==='splat')?'Splat-only outputs are not editable meshes.':'No supported editable mesh result.');
  fail(host?.jobs&&typeof host.jobs.download==='function','Worker is disconnected.');
- const bytes=await host.jobs.download(status.id,mesh.name);
- fail(bytes instanceof Uint8Array&&bytes.length>0&&bytes.length<=MAX_JSON,'Mesh result exceeds download budget.');
- return {data:validateAiMesh(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes))),origin:manifest.provenance,metrics:manifest.metrics??{},warnings:manifest.warnings??[]};
+ fail(Number.isInteger(mesh.bytes)&&mesh.bytes>0&&mesh.bytes<=MAX_JSON&&typeof mesh.sha256==='string'&&
+      /^[0-9a-f]{64}$/.test(mesh.sha256),'Mesh result has invalid asset manifest.');
+ const size=manifest.provenance?.provider==='shap-e'?learnedSize(manifest.provenance):null;
+ if(size)fail(assets.length===1,'Expected one Shap-E mesh asset.');
+ const bytes=await host.jobs.download(status.id,mesh.name,{expectedAsset:mesh});
+ fail(bytes instanceof Uint8Array&&bytes.length===mesh.bytes,'Mesh result has invalid download size.');
+ fail(globalThis.crypto?.subtle,'Secure mesh digest unavailable.');
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
+ fail(hash===mesh.sha256,'Worker mesh hash changed after manifest.');
+ const data=validateAiMesh(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)));
+ if(size)validateLearnedMesh(data,size);
+ return {data,origin:manifest.provenance,metrics:manifest.metrics??{},warnings:manifest.warnings??[]};
 }
 export async function insertAiMesh(host,data,origin,granted=()=>{},options={}){
  const THREE=options.THREE??await import('../vendor/three/build/three.module.js'),mesh=createAiMesh(data,THREE);
