@@ -120,3 +120,15 @@ Verification only; no code change. No cinematic defect was found. All desktop Ch
 * The camera GLB worker inside the Android WebView.
 
 Roblox Studio import and playback need Studio, not a phone. The human, creature, quadruped and mechanical rig scenes are still unbuilt; those can be built on desktop.
+
+## Round 5 · G6.21 (reassigned)
+
+G6.21 asks for look-at, aim, reach, balance, terrain adaptation and constraint-aware IK on the Gap 5 solvers. Look, aim, reach, balance, terrain and constraints existed; this adds what was listed as open. Where this differs from `gap6-procedural.md` on obstacles, this is current. No new dependency.
+
+* **Path finding.** `procedural-path.mjs`: obstacles are convex outlines from mesh vertices (turned walls no longer block their axis box), with a shortest route over their corners, so dead ends are walked round or out of. A closed room still stops the walk. Nothing in the way leaves the walk exactly as asked.
+* **Moving characters.** `procedural-blockers.mjs` samples other rigged characters and moving meshes over the clip. A character that stands still is an obstacle; a walking one is steered round or waited for. When it cannot be avoided, the panel says so.
+* **Reach and aim defect, found by the rendered check.** On the generated person the hand missed by 8–12 % of leg height: the collarbone lift follower moves the shoulder and the planner did not know it. Targets are now also solved after the hips are placed, not before.
+* **Tolerances** (set first): 0.15 m from still obstacles, 0.3 m from a moving body's edge, look and aim 2°, reach 1 % of leg height, balance at least 2 cm.
+* **Evidence.** `node --test tests/gap6-g621-*.test.mjs tests/procedural-*.test.mjs`; `python3 tests/gap6-g621-render.py` (desktop Chromium, stills looked at): look 0.000°, reach 0.002 % of leg height, aim 0.000°, balance 13 cm, wall 0.37 m, block 0.50 m; `python3 tests/procedural-touch.py`. A one-off run of 150 random layouts of turned walls all got past, never nearer than the body half-width (0.27 m).
+
+Limits: a single L- or U-shaped mesh counts as its convex outline; other characters are circles; prediction is 2 s of their baked keys, so a much faster mover can still hit; arms and tail are not checked against obstacles; anchors on turning paths are approximate; "another character" was tested with stand-ins in Node, not two characters in the app. Only judging the motion by eye at playback speed and on a phone is left to a person.
