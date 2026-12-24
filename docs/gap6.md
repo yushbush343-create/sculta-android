@@ -98,6 +98,30 @@ Rig keys are now packed in project packages (60 bones × 60 s: 18.4 MB to 6.4 MB
 
 Results on the merged tree: `npm run check` 1532 pass, 0 fail, 0 skipped, 13 todo of 1545. All 91 browser scripts then present were run before the last two fixes (undersized Gap 6 controls; Render with no cameras crashed). After the fixes `tool-reach-touch`, the Gap 6 touch scripts and the box state of `every-control-touch` pass; its other states were not rerun. `surface-cache-touch` fails here and on `b9555a4` alike; `glb-import-touch` needs a fixture file and was not run. No phone, emulator, Studio or Rust run.
 
+### Fifth pass · 20/30
+
+Eight workstreams on the twelve phases with work missing. G6.10, 13, 14, 18, 21, 22, 23 and 24 close on desktop. This table replaces the ones above; details are in each notes file (nla, mocap, studio, procedural, cinema, behaviour, face).
+
+| Phase | State | Main open items |
+|---|---|---|
+| G6.01–09, 11, 12, 16 | Complete on desktop | No device check. |
+| G6.10 | Complete on desktop | Foot locking covers two-bone legs with detected plants, not typed ones. Motion not watched. |
+| G6.13, G6.14 | Complete on desktop | Tested on generated and synthetic data only; C3D not imported. |
+| G6.18 | Complete on desktop | Sculta's FBX import is motion only; morphs return through GLB. |
+| G6.21 | Complete on desktop | Arms and tail are not checked against obstacles. |
+| G6.22 | Complete on desktop | First Play after an edit freezes while cloth bakes (9.5 s for a 6 s walk). Cloth has no sway in Roblox, FBX or long GLB exports. Looks judged from stills. |
+| G6.23 | Complete on desktop | Motion matching not adopted: no licensed motion database, and the generator meets the bounds. |
+| G6.24 | Complete on desktop | Brow, cheek, lid and lip bones tested in Node only. |
+| G6.15, G6.17 | Built, not accepted | Rendered motion not watched; synthetic clips only. |
+| G6.19, G6.20 | Built, not accepted | Needs a person to judge the motion at normal and slow speed. |
+| G6.25 | Partial | Speech cues come from Rhubarb run outside the app; no human-aligned benchmark. |
+| G6.26 | Partial | No real-speech sync, device listening or Studio import. |
+| G6.27, G6.28 | Partial | No phone check of the export worker or adaptive preview. |
+| G6.29 | Partial | No Studio import. |
+| G6.30 | Open | One of five scenes built; no phone run. |
+
+Results on the merged tree: `npm run check` 1573 pass, 0 fail, 0 skipped, 0 todo. 92 browser scripts were run: all pass except `surface-cache-touch` (fails on `b9555a4` alike) and `glb-import-touch` (needs a fixture file, not run). `every-control-touch` needs about 25 minutes and passed on its own. Four faults found by this pass are fixed: unnamed Face bones sliders, the key editor's track list filling late, an outdated export check for baked cloth, and a clash between the two walking planners' merge. No phone, emulator, Studio or Rust run. The merged code was not independently reviewed.
+
 ## Original brief
 
 ## 1. Mission and branch rules
@@ -134,27 +158,27 @@ Do not count a phase complete until its implementation, integration and acceptan
 - [x] ~~G6.07 Multitrack NLA timeline: clips, layers, tracks, grouping, selection, trimming, splitting, duplication, snapping and markers. Verify edits survive save/reopen.~~
 - [x] ~~G6.08 Time remapping: speed, reverse, loops, ping-pong, holds and editable timing curves; preserve source clips and events.~~
 - [x] ~~G6.09 Advanced curve editor and dope sheet: stepped, linear, cubic and Bezier interpolation, tangent handles, quaternion continuity, key reduction and multi-key editing.~~
-- [ ] G6.10 Layer blending: override/additive, bone masks, per-channel weights, crossfades and synchronized locomotion. Verify no double transforms or unintended facial changes.
+- [x] ~~G6.10 Layer blending: override/additive, bone masks, per-channel weights, crossfades and synchronized locomotion. Verify no double transforms or unintended facial changes.~~
 - [x] ~~G6.11 Animation library: reusable poses, clips, actions, metadata, thumbnails, search, presets, versioned import/export and nondestructive editing.~~
 - [x] ~~G6.12 Timeline/graph integration: deterministic scrubbing, playback, events, undo/redo, autosave, recovery and offline operation; verify long timelines and repeated edits.~~
 
 ### C — Motion capture and interchange
-- [ ] G6.13 Import BVH and supported FBX/glTF/GLB animation; investigate C3D and other useful formats. Validate axes, units, frame rates, hierarchy and malformed files; clearly report unsupported features.
-- [ ] G6.14 Mocap cleanup: noise filtering, spike removal, gap interpolation, resampling and key reduction; quantify motion error against reference data.
+- [x] ~~G6.13 Import BVH and supported FBX/glTF/GLB animation; investigate C3D and other useful formats. Validate axes, units, frame rates, hierarchy and malformed files; clearly report unsupported features.~~
+- [x] ~~G6.14 Mocap cleanup: noise filtering, spike removal, gap interpolation, resampling and key reduction; quantify motion error against reference data.~~
 - [ ] G6.15 Skeleton mapping and retargeting: semantic bone maps, rest-pose alignment, scale compensation, twist distribution, missing bones and user overrides. Test differing proportions and hierarchies.
 - [x] ~~G6.16 Root motion extraction, in-place conversion, trajectory editing and loop closure; prevent double root movement.~~
 - [ ] G6.17 Foot contact detection and locking: IK targets, pelvis compensation, contact transitions, slope/stair fixtures and measurable foot sliding.
-- [ ] G6.18 Motion interchange round trips: preserve timing, bone motion and supported morphs through external formats and Sculta projects. Compare sampled world-space transforms and deformation, not just file existence.
+- [x] ~~G6.18 Motion interchange round trips: preserve timing, bone motion and supported morphs through external formats and Sculta projects. Compare sampled world-space transforms and deformation, not just file existence.~~
 
 ### D — Procedural animation
 - [ ] G6.19 Procedural locomotion: idle, walk, run, turn, acceleration and stopping; speed/stride adaptation and planted feet.
 - [ ] G6.20 Creature animation: quadrupeds, multi-legged creatures, tails, wings and nonstandard limbs; configurable gait and phase offsets.
-- [ ] G6.21 Procedural pose controls: look-at, aim, reach, balance, terrain adaptation and constraint-aware IK; integrate existing Gap 5 solvers rather than duplicating them.
-- [ ] G6.22 Secondary motion: spring bones, hair, cloth and accessories using existing Gap 3/5 systems; stable time stepping, collision limits and deterministic baking where supported.
-- [ ] G6.23 Motion synthesis and reusable behavior graphs: parameter-driven locomotion, gestures, reactions, seeded variation and optional motion matching where benchmarks justify it.
+- [x] ~~G6.21 Procedural pose controls: look-at, aim, reach, balance, terrain adaptation and constraint-aware IK; integrate existing Gap 5 solvers rather than duplicating them.~~
+- [x] ~~G6.22 Secondary motion: spring bones, hair, cloth and accessories using existing Gap 3/5 systems; stable time stepping, collision limits and deterministic baking where supported.~~
+- [x] ~~G6.23 Motion synthesis and reusable behavior graphs: parameter-driven locomotion, gestures, reactions, seeded variation and optional motion matching where benchmarks justify it.~~
 
 ### E — Facial animation and lip sync
-- [ ] G6.24 Facial expression editor: existing facial bones/morphs, expression mixing, gaze, blinking, jaw, brows, cheeks and asymmetric controls; avoid conflicts with body correctives.
+- [x] ~~G6.24 Facial expression editor: existing facial bones/morphs, expression mixing, gaze, blinking, jaw, brows, cheeks and asymmetric controls; avoid conflicts with body correctives.~~
 - [ ] G6.25 Automatic lip sync: audio import, phoneme/viseme timing, coarticulation, silence, jaw/lip/tongue mapping and editable curves. Benchmark against aligned speech; do not substitute amplitude-only mouth opening for production lip sync.
 - [ ] G6.26 Facial performance integration: emotion layers, speech plus expression blending, manual correction, audio scrubbing and synchronization; validate close-up renders and supported export paths.
 

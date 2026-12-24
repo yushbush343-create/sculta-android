@@ -2,6 +2,7 @@
 import {editKeys,editNative,reduceTrack,reduceNative,continuity} from './curve-core.mjs';
 import {editCubicTangents,cubicTangents,isCubicChannel} from './motion.mjs';
 import {node,button,field,select} from './nla-editor.mjs';
+import {onPanelOpen} from './strip-composer.mjs';
 
 // Two draggable handles for a segment, with a text field for keyboard entry.
 export function easePad(ease,label,apply){
@@ -207,6 +208,7 @@ export function installKeyTools(parent,api){
     tracks.replaceChildren(...rows.map(r=>new Option(r.label,r.key,false,picked.has(r.key))));
     draw();
   }
-  panel.ontoggle=()=>refresh();
+  // Fill the list as the tap opens it; a toggle event comes later.
+  onPanelOpen(panel,refresh);
   return {refresh};
 }

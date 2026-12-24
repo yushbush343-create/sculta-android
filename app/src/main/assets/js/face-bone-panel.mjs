@@ -18,7 +18,7 @@ export function installFaceBonePanel({getView,changed}){
   if(!facial?.append||!document.createElementNS) return;
   const make=(tag,props={},...children)=>{const node=Object.assign(document.createElement(tag),props);node.append(...children);return node;};
   const inputs=new Map(),rows=Object.entries(LABELS).map(([name,text])=>{
-    const input=make('input',{type:'range',id:'bone-face-'+name,value:0,max:100}),output=make('output');
+    const input=make('input',{type:'range',id:'bone-face-'+name,value:0,max:100,ariaLabel:text}),output=make('output');
     inputs.set(name,input);
     return make('label',{},text+' ',output,input);
   });

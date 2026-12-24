@@ -78,7 +78,8 @@ with sync_playwright() as p:
         print(fmt, parts)
         assert len(parts) == 2, parts
         for part in parts.values():
-            assert part['skinned'] and part['far'] > .1, parts
+            # Plain GLB carries the baked cloth as morph targets; Roblox needs it skinned.
+            assert part['skinned'] == (fmt == 'roblox') and part['far'] > .1, parts
     assert b'Kaydara FBX Binary' in base64.b64decode(export('binaryfbx', 'Outfit.fbx'))
     assert 'follow the skeleton' in page.inner_text('#export-report'), page.inner_text('#export-report')
     # The project keeps the fit settings only, never the export's skinned copies.
