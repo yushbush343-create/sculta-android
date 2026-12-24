@@ -20,7 +20,7 @@ Each phase requires real editor integration, tests, documentation and reproducib
 - [x] ~~G14.08 Single-image reconstruction with foreground masks and camera assumptions.~~
 - [ ] G14.09 Multi-image ingestion, camera calibration, matching and registration.
 - [ ] G14.10 Dense reconstruction, fusion, mesh extraction and scale calibration.
-- [ ] G14.11 Texture projection, seam correction and visibility-aware blending.
+- [x] ~~G14.11 Texture projection, seam correction and visibility-aware blending.~~
 - [x] ~~G14.12 Confidence maps, missing-view warnings and user-guided correction; never claim hidden geometry is recovered exactly.~~
 
 #### Characters and topology
@@ -41,7 +41,7 @@ Each phase requires real editor integration, tests, documentation and reproducib
 - [x] ~~G14.23 Automatic skeleton proposal for humanoids and supported creature classes.~~
 - [ ] G14.24 Skin weighting, joint constraints and deformation tests; manual override.
 - [ ] G14.25 Text-to-motion and reference-motion adapters with editable keyframes.
-- [ ] G14.26 Retargeting, root motion, foot locking and collision-aware cleanup.
+- [x] ~~G14.26 Retargeting, root motion, foot locking and collision-aware cleanup.~~
 - [x] ~~G14.27 Integrate existing animation graph, facial tools and timeline; validate exports.~~
 
 #### Autonomous visual inspection
@@ -341,3 +341,136 @@ service and live Roblox Studio remain unverified. See the
   zipalign, ZIP CRC, manifest and launcher independently verified.
   SHA-256 `9ddc3f4e77d43e6bc4ead7fc36bd3fc920ade628b330de14b9e5a66759c28c44`.
   Supersedes QA92; physical testing and release Gradle verification still open.
+
+### Third swarm: additional reconstruction and editor integration
+- Colab connector still requires reconnection; actual learned model inference
+  unavailable and no new paid runtime or model download requested. Roblox
+  Studio connection rechecked and returned HTTP 402; no live Studio claim.
+- Repaired multiple confirmed planar holes, including simple concave rims:
+  actual Chromium L-prism 12→20 triangles, 12→0 boundary edges, exact colors,
+  topology/intersection checks clear, separate copy and undo/redo. Nonplanar,
+  protected attributes and arbitrary intersection cleanup remain open.
+- Actual calibrated rectified stereo worker: synthetic two-depth fixture
+  recovered depth 1 and 2 exactly, 80.1758% matched pixels, 4925 vertices,
+  9387 triangles; Chromium real mesh insertion, undo/redo and GLB export
+  312,956 bytes. No arbitrary-camera/depth fusion claim.
+- Actual multi-photo orthographic UV projection: visible-depth/facing weighted
+  blends, overlap rejection, hidden texels preserve originals, 11,781 projected,
+  11,679 retained, 1,126 gutter. Chromium native application and standalone
+  PBR saving. Perspective/de-lighting and learned textures remain open.
+- Authoring now honors native editable joint limits before committing actual
+  animation keys (not just clamped display). Investigator shoulder limited
+  to 20°, elbow locked 0°, reference BVH matched 17 bones/517 keys; reports
+  explicitly label pre-limit foot contact metrics.
+- New reviewed MCP actual component selection and native modeling plan/apply;
+  13 original model operations, mobile face selection and refinement, stale
+  rejection and grouped undo/redo. Full editor coverage remains partial.
+- Learned provider boundary is fail-closed by default with Linux namespace
+  sandbox, bounded mounts/resources, process timeout and cancellation. This
+  environment cannot launch bubblewrap namespaces; no positive isolation or
+  real inference claim.
+- Winding correction on copied inverted cube: 3→0 inconsistent edges, triangle
+  and vertex counts unchanged, exact color, native undo/redo. Guide-aware
+  retopo remains bounded and is not arbitrary anatomy.
+- Added actual post-limit sampled contact audit and optional strict drift/
+  floor-clearance bounds. Forced hip/knee lock increases planted drift from
+  .011882 to .650065 scene units and floor proxy violation .001998 to .115040;
+  rejection occurs before mutation. In-place motion reports separate sliding
+  and floor estimates; obstacle/self/cloth collision cannot be inferred.
+- Native sculpt-layer MCP operations include explicit query, stale digest,
+  reviewed actual operations (13), undo/redo and read-only rejection in
+  Chromium.
+- Calibrated pinhole photo projection now uses explicit camera extrinsics,
+  intrinsics, BVH ray-triangle occlusion and smooth observed-only seam
+  equalization. Actual perspective Chromium fixture applies projected PBR
+  and keeps 11,679 hidden texels unchanged. Arbitrary camera/lens
+  estimation and learned material decomposition remain open.
+- Guide-aware native quad pairing retains user-specified real source
+  edges; invalid guides or constraints that prevent complete pairing
+  are rejected. Actual native editable quad browser test and 49/49
+  geometry/retopo regression.
+- Sandbox also verifies namespace inode separation and lack of route;
+  512MiB private temporary filesystem and bounded file/job limits.
+  Local CPU providers remain available while learned providers explicitly
+  fail closed. Positive GPU containment is still unavailable on this host.
+- Three rectified camera fusion and sparse vertical alignment: recovered shifted
+  pair by exactly 3px from 149 features with 100% consensus, 72% shared support,
+  0% conflicting depths. Canonical reference rays prevent duplicate surfaces;
+  4,938 vertices/9,418 triangles, GLB 313,944 B, actual Chromium undo/redo.
+  Same-intrinsics calibrated cameras only; no general SfM.
+- Optional sampled skeletal collisions against explicit static box body/collider
+  transforms, world-space parent pose included. Actual shoulder obstacle
+  fixture 242 hits/121 samples; rejection preserved prior keys, removing check
+  allowed 17-bone/517-key reference retarget. AABB expansion conservative for
+  rotated boxes; not continuous, cloth, self or dynamic collision.
+- Two calibrated stereo groups / four camera images with right-handed
+  rigid extrinsics, confidence-weighted voxel weld and duplicate removal:
+  synthetic translated plane 10,320→5,520 vertices and 20,060→10,738
+  triangles, 4,800 vertices welded and 9,322 duplicate faces removed;
+  exact reconstructed Z=2. Actual typed MCP submission, worker and live
+  editor insertion/export verified. Overlap of different tessellations
+  and arbitrary SfM remain open.
+- Multi-material standalone PBR reapplication in actual Chromium:
+  exact 324,555-byte portable package roundtrip, edit one slot, protected
+  transparent other slot and geometry unchanged, undo restores array.
+  Native ETC1 RGB mip sidecar optional, six original PNGs retained;
+  synthetic compressed bytes 43,704 vs raw base 262,144. Desktop fallback
+  tested; physical Android encoder/GPU cache unverified.
+- Explicit static obstacle proxy cleanup can relocate a whole root path
+  within an approved world-space bound, retests sampled segments and
+  rejects impossible correction. Investigator 242→0 sampled hits,
+  actual authored pelvis shift .25 within 1-unit bound, other joint
+  tracks preserved. No time-local path planning, continuous/self/cloth
+  collision claim.
+- Native reviewed asset favorite/pin/rollback, immutable new revision
+  and exact expected head, permission callback checked within IndexedDB
+  transaction; revocation rolls back. Native single-slot PBR material
+  edits with stale guard and undo/redo, actual Chromium.
+- Calibrated two-camera texture blend in actual editor: distinct red/blue
+  views yielded [44,20,38,255], 23,460 projected texels, 361 smooth seam
+  texels and 252 observed corresponding seam pairs; mean seam delta
+  .318783→.041005 (87.1% reduced), all-UV RGB seam report
+  24.1836→.1968. Revert automatically if measured seam worsens.
+  G14.11 supported calibrated projection/seam correction verified;
+  arbitrary camera estimation and learned de-lighting remain separate.
+- Supported G14.26 bounded static collision cleanup verified combined with
+  actual travelling BVH: initial 6→0 sampled intersections, .25 world-unit
+  horizontal root relocation; final planted drift .01188182 and clearance
+  .00199843 unchanged within 1e-7, explicit .02/.01 bounds preserved.
+  General continuous mesh/self/cloth/dynamic collision and time-local
+  path planning are not claimed.
+- Independent Blender 4.3.2 imported the calibrated blended material GLB
+  as one mesh with four 256² images (base sRGB, three Non-Color) and linked
+  Base Color/Metallic/Roughness/Normal inputs. G14.22 remains open for
+  physical compression and GPU sidecar rendering.
+- Detached rig-aware LOD *audit* (not live insertion): remaps exact retained
+  skin/morph attributes, detached cloned bone transforms, validates current
+  live pose and samples ±30°; actual one-bone fixture 288→144 triangles,
+  169→97 vertices, three sampled silhouettes all 1.0, retained posed error
+  0, original rotation .2/288 faces unchanged. No editable rig/animation
+  copy or arbitrary topology guarantee.
+- Added native object animation keyframe plan/apply/delete, real exact mobile
+  seek, permission decline, stale token and native undo/redo. 13 reviewed
+  MCP tools added across the component/layer/asset/material/timeline work.
+- Additional benchmark artifact hashes: [third-swarm manifest](gap14-additional-benchmarks.json).
+- Native geometry and motion workflows verified only on the recorded bounded
+  fixtures; no generalized production parity or physical device claim.
+- Fresh MCP catalogue: 187 exact schemas, 77 read-only and 110 reviewed,
+  59 individually evidence-tagged; 1,649 mounted controls, 75 mapped.
+  Dynamic UI and exhaustive native operations remain explicitly partial.
+- Final geometry audit: 64/64 focused regressions; five real screenshots
+  nonblank/decode valid and fresh rig LOD audit again exact pose/IoU.
+- Conservative same-sheet suppression: half-pixel-offset planar fixture
+  retained exact depth 2, removed 9,263 overlapping triangles (20,060→10,797),
+  5,639 vertices. Opposite-facing/separated sheets retained; centroid test
+  can leave margins/gaps, not watertight. Latest calibrated pair/group actual
+  Chromium passed again.
+- Third-swarm frozen targeted regression: 144/144 passed 0 skipped; native
+  JUnit on unchanged Android platform code 25/25. QA94 direct SDK build
+  641 exact assets, signature/zipalign/CRC/launcher verified, new isolated
+  QA2 package (dev.sculta.mobile.gap14qa2) uses a new signer rather than
+  attempting to overwrite QA93. SHA-256
+  `554c9c17e7b5ed2e5d60e635d45db006aea886b4d8396ebfffb5a8df93b405ac`.
+- Current supported scope: **26/42** software-verified, 16 open. Newly
+  verified phases: calibrated texture blending/seams (11) and actual
+  retargeting/contact/static collision cleanup (26). No model downloads.

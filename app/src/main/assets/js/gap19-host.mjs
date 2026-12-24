@@ -124,13 +124,30 @@ export function applyAddonAnimation(v,track,before){
  v.editHistory.push(past);v.trimEditHistory();v.hasEdits=true;refreshAnimation(v);
  return {changed:true,target:mesh.uuid,keys:next.keyframes.length};
 }
+// The native history path also supports a reviewed one-key change/removal.
+export function applyReviewedObjectTrack(v,mesh,expected,next){
+ animationTarget(v,mesh);const id=animationId(mesh,v);
+ const current=v.animationTracks.get(id)??null;
+ if(JSON.stringify(current)!==JSON.stringify(expected))throw Error('Object track changed independently.');
+ if(next?.objectId!==id&&next!==null)throw Error('Animation target changed.');
+ const track=next===null?null:createAnimationTrack(id,next.keyframes,next.step);
+ if(track&&!track.keyframes.length)throw Error('An empty track must be removed.');
+ const past={kind:'addon-animation',mesh,parent:mesh.parent,id,track:structuredClone(current),expected:structuredClone(track),pose:capturePose(mesh),preservePose:true,hadEdits:v.hasEdits};
+ // Do not seek or alter the currently posed mesh. The edited track will be
+ // sampled on the editor's next native seek/play. This matches key recording.
+ if(track){mesh.userData.scultaAnimationId=id;v.animationTracks.set(id,track);}
+ else v.animationTracks.delete(id);
+ v.editHistory.push(past);v.trimEditHistory();v.hasEdits=true;refreshAnimation(v);
+ return {target:mesh.uuid,keys:track?.keyframes.length??0};
+}
 export function swapAddonAnimationHistory(v,entry){
  const mesh=animationTarget(v,entry.mesh);
  if(mesh.parent!==entry.parent||animationId(mesh,v)!==entry.id)throw Error('Animation target ID changed.');
  const live=v.animationTracks.get(entry.id)??null;
  if(JSON.stringify(live)!==JSON.stringify(entry.expected))throw Error('Animation track was edited independently; cannot overwrite newer keys.');
- const inverse={kind:'addon-animation',mesh,parent:mesh.parent,id:entry.id,track:structuredClone(live),expected:structuredClone(entry.track),pose:capturePose(mesh),hadEdits:v.hasEdits};
- installTrack(v,mesh,entry.id,entry.track,entry.pose);
+ const inverse={kind:'addon-animation',mesh,parent:mesh.parent,id:entry.id,track:structuredClone(live),expected:structuredClone(entry.track),pose:capturePose(mesh),preservePose:entry.preservePose,hadEdits:v.hasEdits};
+ if(entry.preservePose){if(entry.track)v.animationTracks.set(entry.id,structuredClone(entry.track));else v.animationTracks.delete(entry.id);setPose(mesh,entry.pose);}
+ else installTrack(v,mesh,entry.id,entry.track,entry.pose);
  v.selectionBox?.update();v.onAnimationChange(v.describeAnimation());return inverse;
 }
 

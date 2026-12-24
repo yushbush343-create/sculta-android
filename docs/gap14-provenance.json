@@ -5,7 +5,9 @@
     "automaticWeightDownload": false,
     "arbitraryRemoteCodeExecution": false,
     "redistributeModelWeights": false,
-    "learnedInferenceMustBeVerified": true
+    "learnedInferenceMustBeVerified": true,
+    "learnedExecutionBoundary": "Required isolated Linux bubblewrap process; fails closed if user/network/PID/mount namespace preflight unavailable. No authenticated token passed to child.",
+    "learnedIsolationVerifiedOnCurrentHost": false
   },
   "providers": [
     {
@@ -453,6 +455,24 @@
         "No local checkpoint/model inference performed",
         "No multiview correspondence or exact hidden geometry claim",
         "Trusted installed source checkout and offline inference dependencies required"
+      ]
+    },
+    {
+      "id": "local-calibrated-stereo",
+      "operation": [
+        "multiview-to-3d"
+      ],
+      "type": "calibrated dense rectified stereo, non-neural",
+      "source": {
+        "repository": "https://github.com/yushbush343-create/sculta-android",
+        "path": "ai-worker/providers/reconstruction_stereo.py",
+        "revision": "Gap14 in-tree implementation"
+      },
+      "codeLicense": "GPL-3.0",
+      "modelWeights": null,
+      "status": "Actual local worker and Chromium editor tested; known rectified cameras only, no arbitrary SfM",
+      "limitations": [
+        "Requires calibrated pair, known focal length and baseline. Occlusions rejected; no hidden geometry guarantee."
       ]
     }
   ]

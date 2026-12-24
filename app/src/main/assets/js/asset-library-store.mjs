@@ -142,7 +142,7 @@ function library(adapter,initialQuota){
   }
   await visit(manifest);
  }
- async function commit(entries,{allowBranches=false,preserveHeads=false,repairBlobs=false,legacyKey}={}){
+ async function commit(entries,{allowBranches=false,preserveHeads=false,repairBlobs=false,legacyKey,granted}={}){
   const staged=new Map(entries.map(e=>[e.manifest.revisionId,e.manifest]));
   check(staged.size===entries.length,'Duplicate revision in import batch.');
   return full('readwrite',async io=>{
@@ -154,6 +154,7 @@ function library(adapter,initialQuota){
    for(const {manifest,provided,hasExpected,expectedHead} of entries){
     const prior=await io.assets.get(manifest.assetId),current=prior?.headRevisionId??null;
     if(hasExpected)check(current===expectedHead,'Asset head conflict.');
+    granted?.();
     const existing=await io.revisions.get(manifest.revisionId);
     if(existing){check(existing.assetId===manifest.assetId,'Revision identity conflict.');
      if(repairBlobs)for(const b of manifest.blobs){
@@ -191,13 +192,13 @@ function library(adapter,initialQuota){
    // missing reference. Verify staged known identities before commit.
    if(legacyKey)await io.legacy.put(true,legacyKey);
    if(catalogueChanged)await bumpCatalogue(io.settings);
-   await io.settings.put(bytes,USAGE_KEY);await io.settings.put(quotaBytes,QUOTA_KEY);
+   await io.settings.put(bytes,USAGE_KEY);await io.settings.put(quotaBytes,QUOTA_KEY);granted?.();
    return results;
   });
  }
  async function saveRevision(manifest,blobs=new Map(),options={}){
   const prepared=await prepare(manifest,blobs);
-  const [result]=await commit([{...prepared,hasExpected:own(options,'expectedHead'),expectedHead:options.expectedHead}]);return result;
+  const [result]=await commit([{...prepared,hasExpected:own(options,'expectedHead'),expectedHead:options.expectedHead}],{granted:options.granted});return result;
  }
  async function importRevisions(entries,{preserveHeads=false,repairBlobs=false}={}){
   check(Array.isArray(entries)&&entries.length>0&&entries.length<=1024,'Invalid revision import batch.');
@@ -233,16 +234,16 @@ function library(adapter,initialQuota){
  async function settings(){return transaction(['settings'],'readonly',async ({settings})=>({quotaBytes:(await readSettings(settings)).quotaBytes}));}
  async function usage(){return full('readonly',async io=>({...await readSettings(io.settings),blobCount:await io.blobs.count(),revisionCount:await io.revisions.count(),assetCount:await io.assets.count()}));}
  async function setQuota(quotaBytes){validateQuota(quotaBytes);return transaction(['settings'],'readwrite',async ({settings})=>{const {bytes}=await readSettings(settings);check(quotaBytes>=bytes,'New quota is below stored content.');await settings.put(quotaBytes,QUOTA_KEY);return {quotaBytes};});}
- async function updateAssetMetadata(id,changes){
+ async function updateAssetMetadata(id,changes,{expectedHead,granted}={}){
   check(changes&&typeof changes.favorite==='boolean'&&Object.keys(changes).every(k=>k==='favorite'),'Only local favorite can be modified.');
-  return transaction(['assets','settings'],'readwrite',async ({assets,settings})=>{const a=await assets.get(id);check(a,'Asset not found.');if(a.favorite!==changes.favorite){a.favorite=changes.favorite;await assets.put(a,id);await bumpCatalogue(settings);}return a;});
+  return transaction(['assets','settings'],'readwrite',async ({assets,settings})=>{const a=await assets.get(id);check(a,'Asset not found.');if(expectedHead!==undefined)check(a.headRevisionId===expectedHead,'Asset head conflict.');granted?.();if(a.favorite!==changes.favorite){a.favorite=changes.favorite;await assets.put(a,id);await bumpCatalogue(settings);}granted?.();return a;});
  }
- async function pinRevision(id,revisionId){
+ async function pinRevision(id,revisionId,{expectedHead,granted}={}){
   return transaction(['assets','revisions','settings'],'readwrite',async ({assets,revisions,settings})=>{
-   const asset=await assets.get(id);check(asset,'Asset not found.');
+   const asset=await assets.get(id);check(asset,'Asset not found.');if(expectedHead!==undefined)check(asset.headRevisionId===expectedHead,'Asset head conflict.');
    let roles=[],revision=null;
    if(revisionId!==null){revision=await revisions.get(revisionId);check(revision&&revision.assetId===id,'Pinned revision missing or belongs to another asset.');roles=revision.blobs.map(b=>b.role);}
-   if(asset.pinnedRevisionId!==revisionId){asset.pinnedRevisionId=revisionId;asset.pinnedPayloadRoles=roles;pinnedSummary(asset,revision);await assets.put(asset,id);await bumpCatalogue(settings);}return asset;
+   granted?.();if(asset.pinnedRevisionId!==revisionId){asset.pinnedRevisionId=revisionId;asset.pinnedPayloadRoles=roles;pinnedSummary(asset,revision);await assets.put(asset,id);await bumpCatalogue(settings);}granted?.();return asset;
   });
  }
  async function reverseDependencies(assetId,revisionId){

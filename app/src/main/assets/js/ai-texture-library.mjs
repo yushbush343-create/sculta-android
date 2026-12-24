@@ -2,11 +2,17 @@
 // Six separately content-addressed PNG blobs; no mesh or unrelated scene data.
 import {createRevision,createAssetId,hashBytes} from './asset-library-contract.mjs';
 import {verifiedBlob} from './asset-library-revisions.mjs';
+import {splitETC} from './surface-cache.mjs';
 import {normalizeTextureRequest} from './ai-texture-core.mjs';
 export const PBR_ROLES=Object.freeze({map:'pbr-base',roughnessMap:'pbr-roughness',metalnessMap:'pbr-metallic',normalMap:'pbr-normal',aoMap:'pbr-ao',height:'pbr-height'});
 const entries=Object.entries(PBR_ROLES),limit=4*1024*1024;
 const fail=message=>{throw Error(message);};
-const methods=['procedural','procedural-reference','regional-blend','sdxl-diffuse-procedural-pbr'];
+function packETC(levels,size){
+ if(![128,256].includes(size)||!Array.isArray(levels)||levels.length!==Math.log2(size)+1)fail('Invalid ETC preview levels.');
+ let n=size,bytes=0;for(const m of levels){if(m.width!==n||m.height!==n||!(m.data instanceof Uint8Array)||m.data.length!==8*Math.ceil(n/4)**2)fail('Invalid ETC preview level.');bytes+=m.data.length;n/=2;}
+ const out=new Uint8Array(bytes);let offset=0;for(const {data} of levels){out.set(data,offset);offset+=data.length;}return out;
+}
+const methods=['procedural','procedural-reference','regional-blend','sdxl-diffuse-procedural-pbr','orthographic-photo-projection','calibrated-photo-projection'];
 function setMeta(set){
  if(![128,256,512].includes(set?.size)||!methods.includes(set.method))fail('Invalid material metadata.');
  const request=normalizeTextureRequest({...set.request,size:set.size});
@@ -42,6 +48,11 @@ export async function saveMaterialAsset(store,set,{encode=encodePNG}={}){
   const bytes=pngHeader(await encode(data,set.size),set.size),hash=await hashBytes(bytes);
   blobs.set(hash,bytes);specs.push({role,mime:'image/png',hash,size:bytes.length});
  }
+ if(set.etcPreview){
+  const bytes=packETC(set.etcPreview,set.size),hash=await hashBytes(bytes);blobs.set(hash,bytes);
+  specs.push({role:'pbr-base-etc',mime:'application/octet-stream',hash,size:bytes.length});
+  metadata.etcPreview={format:'ETC1-RGB',colorSpace:'sRGB',orientation:'top-left',size:set.size,bytes:bytes.length};
+ }
  const manifest=await createRevision({assetId:createAssetId(),kind:'material',name:('PBR '+metadata.request.prompt).slice(0,120),collection:'AI materials',
   description:'Standalone editable texture maps; no scene payload.',license:set.provenance?.license??(set.method==='procedural'?'GPL-3.0 (recipe code); map rights follow source':'User-supplied source rights'),
   provenance:{source:'Sculta Gap 14 PBR authoring',method:set.method,...(set.provenance?{model:set.provenance}:{})},
@@ -68,5 +79,12 @@ export async function loadMaterialAsset(store,item,{decode=decodePNG}={}){
   if(!(pixels instanceof Uint8ClampedArray)||pixels.length!==metadata.size**2*4)fail('Decoded material map invalid.');
   maps[key]=pixels;
  }
- return {...metadata,maps,...(manifest.provenance?.model?{provenance:manifest.provenance.model}:{})};
+ let etcPreview;
+ const spec=manifest.blobs.find(b=>b.role==='pbr-base-etc'),info=manifest.metadata.scultaPbr.etcPreview;
+ if(spec||info){
+  if(!spec||!info||spec.mime!=='application/octet-stream'||info.format!=='ETC1-RGB'||info.orientation!=='top-left'||info.colorSpace!=='sRGB'||info.size!==metadata.size||info.bytes!==spec.size||spec.size>44000)fail('Invalid compressed preview metadata.');
+  const bytes=await store.getBlob(spec.hash);if(!await verifiedBlob(spec,bytes))fail('Missing or corrupt compressed preview.');
+  etcPreview=splitETC(bytes,metadata.size);packETC(etcPreview,metadata.size);
+ }
+ return {...metadata,maps,...(etcPreview?{etcPreview}:{}),...(manifest.provenance?.model?{provenance:manifest.provenance.model}:{})};
 }

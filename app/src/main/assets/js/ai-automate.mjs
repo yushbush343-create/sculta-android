@@ -34,7 +34,8 @@ export function mount(root,host){
     list.replaceChildren();
     for(const provider of health.providers){
       list.append(el('p',provider.id+' · '+(provider.available?'preflight-ready':provider.reason||'unavailable')+' · '+provider.license));
-      if(provider.available&&provider.learned)list.append(el('p','Learned inference is not independently verified. Weights are checked again when submitting.'));
+      if(provider.learned)list.append(el('p',provider.executionBoundary==='linux-namespace-required'?'Learned inference requires a successful isolated Linux namespace preflight. No native fallback.':'Learned inference is not independently verified.'));
+      if(provider.available&&provider.learned)list.append(el('p','Weights are checked again when executing. A ready adapter does not establish inference quality.'));
       if(provider.declaredRequirements)list.append(el('p','Requirements: '+provider.declaredRequirements));
     }
     for(const failure of health.unavailableModules??[])list.append(el('p','Unavailable module: '+failure.module+' · '+failure.reason));

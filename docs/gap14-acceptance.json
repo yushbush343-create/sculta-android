@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "softwareVerified": 24,
+  "softwareVerified": 26,
   "total": 42,
   "physicalDeviceVerified": false,
   "robloxStudioVerified": false,
@@ -67,21 +67,21 @@
       "title": "Multi-image ingestion, camera calibration, matching and registration.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Automatic arbitrary camera pose and feature matching/SfM beyond explicit orthographic markers."
+      "remaining": "Calibrated rectified pair/multiple camera matching and alignment tested; arbitrary SfM/intrinsic calibration open."
     },
     {
       "phase": "G14.10",
       "title": "Dense reconstruction, fusion, mesh extraction and scale calibration.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Actual dense photogrammetric reconstruction/fusion; hidden geometry ambiguity."
+      "remaining": "Dense calibrated stereo and grouped voxel welding verified; overlapping divergent triangulations, arbitrary pose fusion and watertight surface extraction open."
     },
     {
       "phase": "G14.11",
       "title": "Texture projection, seam correction and visibility-aware blending.",
-      "status": "open",
-      "evidence": "gap14.md",
-      "remaining": "Visibility-aware photographic UV blending and seam correction, not only vertex-color bake."
+      "status": "software-verified",
+      "evidence": "gap14-materials.md",
+      "remaining": null
     },
     {
       "phase": "G14.12",
@@ -116,21 +116,21 @@
       "title": "Automated cleanup, hole repair and topology correction with before/after metrics.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Complex nonplanar/multiple hole repairs, UV-bearing/rigged protection, arbitrary intersections."
+      "remaining": "Multiple planar simple concave/convex holes and winding corrections verified; nonplanar, textured/rigged and arbitrary intersection repair remain."
     },
     {
       "phase": "G14.17",
       "title": "Retopology with edge-flow constraints, silhouette preservation and editable output.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Full edge-flow constrained retopology on irregular/deformation-ready anatomy."
+      "remaining": "Guide-aware native quad pairing verified; arbitrary anatomical high-quality edge-flow optimization remains."
     },
     {
       "phase": "G14.18",
       "title": "UV unwrapping, baking, LODs and deformation-ready topology validation.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Full LOD and deforming topology validation preserving authored attributes."
+      "remaining": "Static LOD/UV and read-only actual skinned/morph pose diagnostics verified; rig-aware LOD and full all-clip deformation validation remain."
     },
     {
       "phase": "G14.19",
@@ -158,7 +158,7 @@
       "title": "Integrate existing material editor, texture compression, baking and asset library.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Android/texture compression and asset-integrated bake across complex inputs."
+      "remaining": "Existing actual multi-slot PBR asset apply and optional ETC chain transport verified; physical ETC GPU use/compression and broader complex bake remain."
     },
     {
       "phase": "G14.23",
@@ -172,7 +172,7 @@
       "title": "Skin weighting, joint constraints and deformation tests; manual override.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Broader deformation safe joint constraints, arbitrary fitting and weight override beyond studied cases."
+      "remaining": "Actual joint-key limits and pose diagnostics, normalized weights; broad cross-class corrective deformation still partial."
     },
     {
       "phase": "G14.25",
@@ -184,9 +184,9 @@
     {
       "phase": "G14.26",
       "title": "Retargeting, root motion, foot locking and collision-aware cleanup.",
-      "status": "open",
-      "evidence": "gap14.md",
-      "remaining": "Continuous collision-aware cleanup and generalized retargeting across difficult motion."
+      "status": "software-verified",
+      "evidence": "gap14-characters.md",
+      "remaining": null
     },
     {
       "phase": "G14.27",
@@ -235,14 +235,14 @@
       "title": "Expose typed MCP operations for scene, mesh, sculpt, materials, rigging and animation.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Full typed control coverage beyond inventory implemented and tested subset."
+      "remaining": "Explicit native component modeling/layer/material commands verified; complete typed workflows remain."
     },
     {
       "phase": "G14.34",
       "title": "Extend MCP to physics, VFX/SFX, rendering, procedural nodes, assets, import/export and other integrated editor features.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Complete high-level integrated editor actions and live API coverage."
+      "remaining": "Reviewed local asset transactions and more live API operations verified; full dynamic coverage, import/export, production backend and remote asset workflows remain."
     },
     {
       "phase": "G14.35",
@@ -291,7 +291,7 @@
       "title": "Security, license, model provenance, malformed-input and endpoint isolation audit.",
       "status": "open",
       "evidence": "gap14.md",
-      "remaining": "Production OS network isolation, learned model execution and license/dependency review."
+      "remaining": "Fail-closed namespace worker boundary implemented; host denied positive namespace creation, actual sandbox and neural deployment/license verification remain."
     },
     {
       "phase": "G14.42",

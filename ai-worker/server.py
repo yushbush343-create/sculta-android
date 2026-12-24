@@ -5,6 +5,7 @@ For remote clients use a configured TLS reverse proxy; never expose plaintext cr
 import argparse, contextlib, hashlib, hmac, importlib, json, math, os, pathlib, platform, queue, re, threading, time, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
+from sandbox import Sandbox, SandboxError
 MAX_FILE=64*1024*1024
 MAX_JSON=1024*1024
 MAX_DISK=1024*1024*1024
@@ -81,7 +82,7 @@ def quiet_probe(fn):
     with PROBE_LOCK,contextlib.redirect_stdout(QuietProviderIO()),contextlib.redirect_stderr(QuietProviderIO()):
         return fn()
 
-KNOWN_PROVIDERS={'local-visual-hull','reference-motion-json','shap-e','triposr','sdxl-material'}
+KNOWN_PROVIDERS={'local-calibrated-stereo','local-visual-hull','reference-motion-json','shap-e','triposr','sdxl-material'}
 LEARNED_PROVIDERS={'shap-e','triposr','sdxl-material'}
 def discover():
     providers=[];unavailable=[]
@@ -106,7 +107,7 @@ class Worker:
         for folder in (self.files,self.jobs):
             require(safe_folder(folder),400,'Worker storage directory is unsafe.');folder.mkdir(mode=0o700,exist_ok=True)
         self.token=token;self.lock=threading.RLock();self.stopping=False;self.states={};self.running=None;self.cancelled=set()
-        self.providers={};self.unavailable_modules=[]
+        self.providers={};self.unavailable_modules=[];self.sandbox=Sandbox(self.root)
         entries,self.unavailable_modules=discover() if providers is None else (providers,[])
         for p in entries:
             try:
@@ -124,7 +125,12 @@ class Worker:
         self.pending=set();self.queue=queue.Queue(maxsize=MAX_JOBS+1); self.thread=threading.Thread(target=self.run,daemon=True);self.thread.start()
     def available(self,p):
         try:
-            state=quiet_probe(p.available)
+            if p.id in LEARNED_PROVIDERS:
+                ready,reason=self.sandbox.probe()
+                if not ready:return False,reason
+                reply=self.sandbox.invoke(p.id,'probe',{},timeout=60)
+                state=(reply.get('available'),reply.get('reason'))
+            else:state=quiet_probe(p.available)
             if not isinstance(state,(tuple,list)) or len(state)!=2 or type(state[0]) is not bool or not isinstance(state[1],str):
                 return False,'Invalid provider availability result.'
             available,reason=state
@@ -141,7 +147,8 @@ class Worker:
             requirements=str(getattr(p,'hardware','CPU; custom provider')) if p.id in KNOWN_PROVIDERS else 'Custom provider; requirements unqualified.'
             providers.append(dict(id=p.id,operations=list(p.operations),license=str(p.license),model=str(p.model),revision=str(p.revision),
                                   available=available,reason=reason,hardware=requirements,declaredRequirements=requirements,
-                                  preflightOnly=True,inferenceVerified=False,learned=p.id in LEARNED_PROVIDERS))
+                                  preflightOnly=True,inferenceVerified=False,learned=p.id in LEARNED_PROVIDERS,
+                                  executionBoundary='linux-namespace-required' if p.id in LEARNED_PROVIDERS else 'trusted-local-provider'))
         return dict(version=1,providers=providers,unavailableModules=self.unavailable_modules,
                     host={'architecture':platform.machine(),'logicalCpuCount':os.cpu_count(),'pythonVersion':platform.python_version()},
                     readiness='Availability is current local preflight, not model inference or production verification.')
@@ -237,7 +244,11 @@ class Worker:
                 out.mkdir(mode=0o700)
                 p=self.providers[x['provider']]
                 yes,reason=self.available(p);require(yes,422,str(reason)[:300])
-                result=p.run(x['operation'],x['input'],{k:self.files/x['project']/v for k,v in x['files'].items()},x['seed'],out,progress,cancelled)
+                files={k:self.files/x['project']/v for k,v in x['files'].items()}
+                if p.id in LEARNED_PROVIDERS:
+                    progress(.01,'Executing isolated local provider')
+                    result=self.sandbox.invoke(p.id,'run',{'operation':x['operation'],'input':x['input'],'seed':x['seed']},files,out,cancelled)
+                else:result=p.run(x['operation'],x['input'],files,x['seed'],out,progress,cancelled)
                 require(isinstance(result,dict) and set(result)<= {'assets','metrics','warnings','settings'} and isinstance(result.get('assets'),list) and 0<len(result['assets'])<=64,422,'Invalid provider result.')
                 require(all(isinstance(result.get(k,{}),dict) and bounded_json(result.get(k,{})) for k in ('metrics','settings')),422,'Invalid provider metadata.')
                 warnings=result.get('warnings',[])

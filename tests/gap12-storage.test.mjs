@@ -158,3 +158,15 @@ test('catalogue shows bounded provenance and license from head or pinned manifes
  assert.equal(row.pinnedLicense,'CC-BY-4.0');assert.equal(row.pinnedProvenanceSource,'Original source');
  assert.equal(row.provenance,undefined);assert.deepEqual((await lib.getRevision(b.revisionId)).provenance,b.provenance);
 });
+test('expected-head preference edits and revocation are transactional',async()=>{
+ const db=createMemoryAssetLibrary();const a=await make();await db.saveRevision(a,bytes,{expectedHead:null});
+ const b=await make({name:'Box revision',parentRevisionId:a.revisionId});await db.saveRevision(b,bytes,{expectedHead:a.revisionId});
+ await assert.rejects(db.updateAssetMetadata(a.assetId,{favorite:true},{expectedHead:a.revisionId}),/head conflict/i);
+ let checks=0;await assert.rejects(db.pinRevision(a.assetId,a.revisionId,{expectedHead:b.revisionId,granted(){if(++checks===2)throw Error('revoked');}}),/revoked/);
+ assert.equal((await db.getAsset(a.assetId)).pinnedRevisionId,null);
+ const {rollbackAsset}=await import('../app/src/main/assets/js/asset-library-revisions.mjs');
+ checks=0;await assert.rejects(rollbackAsset(db,a.assetId,a.revisionId,{expectedHead:b.revisionId,granted(){if(++checks===2)throw Error('revoked');}}),/revoked/);
+ assert.equal((await db.getAsset(a.assetId)).headRevisionId,b.revisionId);
+ assert.equal((await db.listRevisions(a.assetId)).length,2);
+ const r=await rollbackAsset(db,a.assetId,a.revisionId,{expectedHead:b.revisionId});assert.equal(r.asset.name,'Box');assert.equal((await db.listRevisions(a.assetId)).length,3);
+});

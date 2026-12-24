@@ -94,3 +94,83 @@ test('native meshoptimizer LOD reduces planar grid with exact retained attribute
  }
  assert.equal(source.indices.length,n*n*6);
 });
+
+test('explicit multi-rim repair closes both independent planar holes atomically',async()=>{
+ const data={...openCube,indices:openCube.indices.slice(6),colors:Array(24).fill(.7)};
+ const snapshot=JSON.stringify(data),r=await geo.fillPlanarHoles(data,{maxLoops:4});
+ assert.equal(r.before.boundaryEdges,8);assert.equal(r.after.boundaryEdges,0);
+ assert.equal(r.after.intersectionPairs,0);assert.equal(r.after.windingEdges,0);
+ assert.equal(r.closedLoops,2);assert.equal(r.addedTriangles,4);
+ assert.deepEqual(r.mesh.positions,data.positions);assert.deepEqual(r.mesh.colors,data.colors);
+ assert.equal(JSON.stringify(data),snapshot);
+ await assert.rejects(()=>geo.fillPlanarHoles(data,{maxLoops:1}),/boundary loop/i);
+ const warped={...data,positions:data.positions.slice()};warped.positions[6*3+2]=1.3;
+ await assert.rejects(()=>geo.fillPlanarHoles(warped,{maxLoops:4}),/planar/i);
+ assert.equal(JSON.stringify(data),snapshot);
+});
+test('explicit hole repair triangulates a simple concave planar L-shaped opening without filling the notch',async()=>{
+ const rim=[[0,0],[2,0],[2,1],[1,1],[1,2],[0,2]],n=rim.length;
+ const positions=[...rim.flatMap(([x,y])=>[x,y,0]),...rim.flatMap(([x,y])=>[x,y,1])],indices=[];
+ for(let i=0;i<n;i++){const j=(i+1)%n;indices.push(i,j,j+n,i,j+n,i+n);}
+ // L-shaped base, reversed winding.
+ indices.push(0,2,1,0,3,2,0,5,3,3,5,4);
+ const r=await geo.fillSingleHole({positions,indices});
+ assert.equal(r.closedLoops,1);assert.equal(r.addedTriangles,4);assert.equal(r.after.boundaryEdges,0);
+ const cap=r.mesh.indices.slice(indices.length);let area=0;
+ for(let i=0;i<cap.length;i+=3){const a=rim[cap[i]-n],b=rim[cap[i+1]-n],c=rim[cap[i+2]-n];assert.ok(a&&b&&c);area+=Math.abs((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]))/2;}
+ assert.equal(area,3);
+});
+test('overlapping or self-crossing planar boundary is refused instead of triangulating invalid surface',async()=>{
+ const rim=[[0,0],[2,2],[0,2],[2,0],[3,1]],n=rim.length;
+ const positions=[...rim.flatMap(([x,y])=>[x,y,0]),...rim.flatMap(([x,y])=>[x,y,1])],indices=[];
+ for(let i=0;i<n;i++){const j=(i+1)%n;indices.push(i,j,j+n,i,j+n,i+n);}
+ await assert.rejects(()=>geo.fillPlanarHoles({positions,indices}),/intersection|simple planar disk|degenerate/i);
+});
+test('winding repair only reverses inconsistent faces, preserving exact source attributes and face order',()=>{
+ const data={...tetra,indices:[0,1,2,...tetra.indices.slice(3)],colors:Array(12).fill(.123),uvs:[0,0,1,0,0,1,1,1],materialIndices:[0,1,0,1]};
+ const snapshot=JSON.stringify(data),r=geo.repairWinding(data);
+ assert.equal(r.before.windingEdges,3);assert.equal(r.after.windingEdges,0);assert.equal(r.flippedFaces,1);
+ assert.deepEqual(r.mesh.indices,tetra.indices);assert.deepEqual(r.mesh.positions,data.positions);
+ assert.deepEqual(r.mesh.colors,data.colors);assert.deepEqual(r.mesh.uvs,data.uvs);assert.deepEqual(r.mesh.materialIndices,data.materialIndices);
+ assert.equal(JSON.stringify(data),snapshot);
+ assert.throws(()=>geo.repairWinding({...data,indices:[...data.indices,0,1,2]}),/manifold|duplicate/i);
+});
+test('guided paired quads honor user-specified existing source edge rather than crossing it',async()=>{
+ const T=await import('three'),{pairSourceTriangles,inspect}=await import('../app/src/main/assets/js/retopo.mjs');
+ const g=new T.BufferGeometry();
+ g.setAttribute('position',new T.Float32BufferAttribute([0,0,0,1,0,0,1,1,0,0,1,0],3));g.setIndex([0,1,2,0,2,3]);
+ assert.equal(inspect(pairSourceTriangles(g)).quads,1);
+ const guarded=pairSourceTriangles(g,{guideEdges:[[0,2]]});
+ assert.equal(inspect(guarded).quads,0);assert.equal(guarded.renderIndices,undefined);
+ assert.equal(inspect(pairSourceTriangles(g,{guideEdges:[[0,1]]})).quads,1);
+ assert.throws(()=>pairSourceTriangles(g,{guideEdges:[[1,3]]}),/source edge/i);
+ assert.throws(()=>pairSourceTriangles(g,{guideEdges:[[0,99]]}),/guide/i);
+});
+test('rig design inspection validates normalized skin, actual posed morphology and read-only geometry',async()=>{
+ const T=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute([0,0,0,1,0,0,1,1,0,0,1,0],3));g.setIndex([0,1,2,0,2,3]);
+ g.setAttribute('skinIndex',new T.Uint16BufferAttribute([0,0,0,0,1,0,0,0,1,0,0,0,0,0,0,0],4));
+ g.setAttribute('skinWeight',new T.Float32BufferAttribute([1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0],4));
+ g.morphTargetsRelative=true;g.morphAttributes.position=[new T.Float32BufferAttribute(Array(12).fill(.01),3)];
+ const mesh=new T.SkinnedMesh(g,new T.MeshStandardMaterial()),root=new T.Bone(),tip=new T.Bone();
+ mesh.add(root);root.add(tip);tip.position.x=1;mesh.updateMatrixWorld(true);mesh.bind(new T.Skeleton([root,tip]));
+ mesh.morphTargetInfluences[0]=.3;tip.position.x=3.2;
+ const r=await geo.diagnoseRigPose(mesh);
+ assert.equal(r.invalidWeightVertices,0);assert.equal(r.invalidBoneReferences,0);assert.equal(r.morphTargets,1);assert.ok(r.pose.stretchedEdges>=2);
+ assert.equal(tip.position.x,3.2);assert.equal(mesh.morphTargetInfluences[0],.3);
+ assert.deepEqual([...g.attributes.position.array],[0,0,0,1,0,0,1,1,0,0,1,0]);
+ g.attributes.skinWeight.setX(0,.5);g.attributes.skinIndex.setX(1,99);
+ const bad=await geo.diagnoseRigPose(mesh);assert.equal(bad.invalidWeightVertices,1);assert.equal(bad.invalidBoneReferences,1);assert.equal(bad.pose,null);
+});
+test('rig LOD candidate evaluates retained positions across actual and isolated joint pose samples',async()=>{
+ const T=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const n=12,p=[],ix=[],si=[],sw=[];
+ for(let y=0;y<=n;y++)for(let x=0;x<=n;x++){p.push(x/n,y/n,0);si.push(0,0,0,0);sw.push(1,0,0,0);}
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){const a=y*(n+1)+x,b=a+1,c=a+n+2,d=a+n+1;ix.push(a,b,c,a,c,d);}
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setIndex(ix);g.setAttribute('skinIndex',new T.Uint16BufferAttribute(si,4));g.setAttribute('skinWeight',new T.Float32BufferAttribute(sw,4));
+ const mesh=new T.SkinnedMesh(g),bone=new T.Bone();mesh.add(bone);mesh.updateMatrixWorld(true);mesh.bind(new T.Skeleton([bone]));bone.rotation.z=.2;
+ const result=await geo.auditRigLodCandidate(mesh,{ratio:.5,maxError:.01});
+ assert.ok(result.after.triangles<result.before.triangles);assert.equal(result.poses.length,3);
+ for(const pose of result.poses){assert.equal(pose.maxRetainedPositionError,0);assert.equal(pose.candidate.collapsedFaces,0);assert.ok(Math.min(...pose.silhouetteIoU)>=.98);}
+ assert.equal(bone.rotation.z,.2);assert.equal(g.index.count,ix.length);
+});

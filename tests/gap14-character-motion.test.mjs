@@ -106,3 +106,76 @@ test('deferred facial fitting cannot mutate a changed mesh, geometry, project or
  a=capture();v.modelRoot={};assert.equal(a.current(),false);
  a=capture();selected={...v};assert.equal(a.current(),false);
 });
+
+test('AI motion enforces explicitly configured editor joint limits on authored keys, not only display',async()=>{
+ const {Quaternion,Euler}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const normal=await prepareMotion(rig,{prompt:'wave'}), constrained=await prepareMotion(rig,{prompt:'wave',jointLimits:{'shoulder.L':20,'elbow.L':0}});
+ const shoulder=constrained.tracks.find(t=>t.objectId==='shoulder.L');
+ const angle=k=>new Euler().setFromQuaternion(new Quaternion().fromArray(k.transform.quaternion)).toArray().slice(0,3);
+ assert.ok(Math.max(...normal.tracks.find(t=>t.objectId==='shoulder.L').keyframes.map(k=>Math.abs(angle(k)[2])))>.5);
+ assert.ok(shoulder.keyframes.every(k=>angle(k).every(v=>Math.abs(v)<=20*Math.PI/180+1e-7)));
+ assert.ok(constrained.tracks.find(t=>t.objectId==='elbow.L').keyframes.every(k=>angle(k).every(v=>Math.abs(v)<1e-7)));
+ assert.deepEqual(constrained.tracks.find(t=>t.objectId==='head'),normal.tracks.find(t=>t.objectId==='head'));
+ assert.ok(constrained.report.some(x=>x.includes('Joint limits')&&x.includes('shoulder.L')));
+ await assert.rejects(prepareMotion(rig,{prompt:'wave',jointLimits:{'shoulder.L':-1}}),/joint limit/i);
+ await assert.rejects(prepareMotion(rig,{prompt:'wave',jointLimits:{'wrong':20}}),/joint limit/i);
+});
+
+test('actual reference motion reports post-constraint contact drift and rejects an impossible strict foot bound',async()=>{
+ const {loadMotion}=await import('../app/src/main/assets/js/motion-import.mjs');
+ const draft=characterRecipe({type:'human',controls:'{"surface":"0","rig":"light","detail":"light","hair":"","top":"","bottom":"","shoes":""}'});
+ const made=await buildAiCharacter(draft,{prepare,textures:async()=>({})});
+ const target=createRig(made.root.getObjectByName('Body').userData.scultaOriginalRig);
+ const source=await loadMotion('walk.bvh',new Uint8Array(await readFile(new URL('./fixtures/gap6-ik-stride.bvh',import.meta.url))),{scale:.01});
+ const original=await prepareMotion(target,{reference:source,footLock:true});
+ const clamped=await prepareMotion(target,{reference:source,footLock:true,jointLimits:{'hip.L':0,'knee.L':0}});
+ assert.ok(clamped.contactAudit.feet.some(f=>f.contacts>0));
+ assert.ok(clamped.contactAudit.maxDrift>original.contactAudit.maxDrift+.01);
+ console.log('POST-CONSTRAINT CONTACT AUDIT', {original:original.contactAudit,clamped:clamped.contactAudit});
+ assert.equal(clamped.contactAudit.referenceFrame,'travelling');
+ assert.ok(clamped.report.some(r=>r.startsWith('Final sampled foot contact')));
+ await assert.rejects(prepareMotion(target,{reference:source,footLock:true,jointLimits:{'hip.L':0,'knee.L':0},maxFootDrift:.01}),/drift.*bound/i);
+ const inplace=await prepareMotion(target,{reference:source,footLock:true,root:'in-place'});
+ assert.equal(inplace.contactAudit.referenceFrame,'in-place');
+ // Relocate the same travelling BVH around a small collider initially at its hips.
+ const {worldOf,poseSampler}=await import('../app/src/main/assets/js/motion-core.mjs');
+ const {Matrix4}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const hip=worldOf(target,poseSampler(original)(0)).positions.get('hips');
+ const scene={bodies:[{id:'obstacle',mode:'static',shape:'box',position:hip,size:[.07,.07,.07]}],colliders:[]};
+ const relocated=await prepareMotion(target,{reference:source,footLock:true,maxFootDrift:.02,maxFootPenetration:.01,sceneCollision:{scene,worldMatrix:new Matrix4().toArray(),reject:true,radius:0,maxRootShift:1}});
+ assert.ok(relocated.collisionAudit.beforeHits>0);assert.equal(relocated.collisionAudit.hits,0);
+ assert.ok(Math.abs(relocated.contactAudit.maxDrift-original.contactAudit.maxDrift)<1e-7);
+ assert.ok(Math.abs(relocated.contactAudit.maxPenetration-original.contactAudit.maxPenetration)<1e-7);
+ console.log('BVH RELOCATION preserved contact',relocated.collisionAudit,relocated.contactAudit.maxDrift);
+
+ await assert.rejects(prepareMotion(target,{reference:source,footLock:true,root:'in-place',maxFootDrift:.1}),/travelling motion/i);
+ await assert.rejects(prepareMotion(target,{reference:source,footLock:true,jointLimits:{'hip.L':0,'knee.L':0},maxFootPenetration:.01}),/penetration bound/i);
+ await assert.rejects(prepareMotion(target,{prompt:'wave',footLock:true,maxFootPenetration:.01}),/supported foot-lock motion/i);
+});
+
+test('sampled authored skeleton segment intersects real static collider bounds, respects world transform and strict rejection',async()=>{
+ const {Matrix4}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const scene={bodies:[{id:'wall',mode:'static',position:[2.5,1.5,0],rotation:[0,0,0,1]},{id:'moving',mode:'dynamic',position:[2.5,1.5,0]}],colliders:[{id:'solid',bodyId:'wall',shape:'box',halfExtents:[.1,.2,.1]},{id:'ignored',bodyId:'moving',shape:'box',halfExtents:[5,5,5]}]};
+ const worldMatrix=new Matrix4().makeTranslation(2,0,0).toArray();
+ const hit=await prepareMotion(rig,{prompt:'wave',sceneCollision:{scene,worldMatrix,radius:0}});
+ assert.ok(hit.collisionAudit.hits>0);
+ assert.equal(hit.collisionAudit.first.colliderId,'solid');
+ const clean=await prepareMotion(rig,{prompt:'wave',sceneCollision:{scene,worldMatrix:new Matrix4().makeTranslation(-2,0,0).toArray(),radius:0,reject:true}});
+ assert.equal(clean.collisionAudit.hits,0);
+ await assert.rejects(prepareMotion(rig,{prompt:'wave',sceneCollision:{scene,worldMatrix,radius:0,reject:true}}),/collider.*solid/i);
+ const sensor={...scene,colliders:[{...scene.colliders[0],sensor:true}]};
+ const ignored=await prepareMotion(rig,{prompt:'wave',sceneCollision:{scene:sensor,worldMatrix,radius:0,reject:true}});
+ assert.equal(ignored.collisionAudit.hits,0);
+});
+
+test('bounded horizontal root relocation clears static collision without changing other joint tracks',async()=>{
+ const {Matrix4}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const scene={bodies:[{id:'wall',mode:'static',position:[.5,1.5,0],rotation:[0,0,0,1]}],colliders:[{id:'solid',bodyId:'wall',shape:'box',halfExtents:[.1,.2,.1]}]};
+ const options={scene,worldMatrix:new Matrix4().toArray(),radius:0,reject:true,maxRootShift:.5};
+ const original=await prepareMotion(rig,{prompt:'wave'});
+ const fixed=await prepareMotion(rig,{prompt:'wave',sceneCollision:options});
+ assert.ok(fixed.collisionAudit.beforeHits>0);assert.equal(fixed.collisionAudit.hits,0);
+ assert.ok(Math.hypot(...fixed.collisionAudit.rootShift)>0&&Math.hypot(...fixed.collisionAudit.rootShift)<=.500001);
+ assert.deepEqual(fixed.tracks.filter(t=>t.objectId!==rig.rootId),original.tracks);
+ await assert.rejects(prepareMotion(rig,{prompt:'wave',sceneCollision:{...options,maxRootShift:.001}}),/collider.*solid/i);
+});

@@ -54,7 +54,45 @@ try{
  await page.evaluate(()=>{const v=window.__gap14.view();v.selectObject(v.modelRoot.getObjectByName('Body').uuid);});
  await motion.getByLabel('Reference BVH, GLB, FBX').setInputFiles(resolve('tests/fixtures/gap6-ik-stride.bvh'));
  await motion.getByLabel('Reference scale').fill('0.01');await motion.getByLabel('Root').selectOption('in-place');await motion.getByLabel('Lock feet during walk/reference').check();
+ if(process.env.GAP14_LIMIT_CHECK){
+ await page.evaluate(()=>{const v=window.__gap14.view(),state=v.riggedMeshes.get(v.selectedObject);state.bones.get('shoulder.L').userData.limit=20;state.bones.get('elbow.L').userData.limit=0;});
+ await motion.getByLabel('Local motion prompt').fill('wave');
+ await motion.getByRole('button',{name:'Preview local motion'}).tap();
+ await page.waitForFunction(()=>[...document.querySelectorAll('#gap14-root pre')].some(p=>p.textContent.includes('Joint limits: shoulder.L')));
+ const preview=JSON.parse(await motion.locator('pre').textContent()); assert.ok(preview.report.some(x=>x.includes('Joint limits: elbow.L')));
+ await motion.getByRole('button',{name:'Apply local motion'}).tap();
+ await page.waitForFunction(()=>window.__gap14.view().riggedMeshes.get(window.__gap14.view().selectedObject).tracks.get('elbow.L')?.keyframes.length===61);
+ const limits=await page.evaluate(async()=>{const {Euler,Quaternion}=await import('/vendor/three/build/three.module.js');const v=window.__gap14.view(),s=v.riggedMeshes.get(v.selectedObject),angle=id=>Math.max(...s.tracks.get(id).keyframes.flatMap(k=>new Euler().setFromQuaternion(new Quaternion().fromArray(k.transform.quaternion)).toArray().slice(0,3).map(x=>Math.abs(x)*180/Math.PI)));v.applyAnimationPose(1);return {shoulder:angle('shoulder.L'),elbow:angle('elbow.L'),pose:s.bones.get('shoulder.L').rotation.z*180/Math.PI};});
+ assert.ok(limits.shoulder<=20.00001&&limits.shoulder>19.99);assert.ok(limits.elbow<1e-6);assert.ok(Math.abs(limits.pose)<=20.00001);console.log('LIMIT CHECK',limits);
+ }
+ if(process.env.GAP14_COLLISION_CHECK){
+ await page.evaluate(()=>{const v=window.__gap14.view(),s=v.riggedMeshes.get(v.selectedObject),bone=s.bones.get('shoulder.L');bone.updateWorldMatrix(true,false);const p=bone.matrixWorld.elements.slice(12,15);const host=window.__gap7Physics.host,scene=host.getScene();scene.bodies=[{id:'qaWall',mode:'static',shape:'box',size:[.3,.3,.3],position:p,mass:1}];scene.colliders=[];host.setScene(scene);});
+ await motion.getByLabel('Local motion prompt').fill('wave');
+ await motion.getByLabel('Check static physics boxes (skeletal proxy)').check();
+ await motion.getByRole('button',{name:'Preview local motion'}).tap();
+ await page.waitForFunction(()=>[...document.querySelectorAll('#gap14-root pre')].some(p=>p.textContent.includes('collisionAudit')));
+ const audit=JSON.parse(await motion.locator('pre').textContent()).collisionAudit;
+ assert.ok(audit.hits>0);assert.equal(audit.first.colliderId,'qaWall');
+ const tracks=await page.evaluate(()=>JSON.stringify([...window.__gap14.view().riggedMeshes.get(window.__gap14.view().selectedObject).tracks]));
+ await motion.getByRole('button',{name:'Apply local motion'}).tap();
+ await page.waitForFunction(()=>[...document.querySelectorAll('#gap14-root pre')].some(p=>p.textContent.includes('intersects static collider qaWall')));
+ assert.equal(await page.evaluate(()=>JSON.stringify([...window.__gap14.view().riggedMeshes.get(window.__gap14.view().selectedObject).tracks])),tracks);
+ console.log('COLLISION CHECK',audit);
+ if(process.env.GAP14_RELOCATE_CHECK){
+ await motion.getByLabel('Maximum horizontal whole-clip relocation (world units; 0 disables)').fill('1');
+ await motion.getByRole('button',{name:'Preview local motion'}).tap();
+ await page.waitForFunction(()=>[...document.querySelectorAll('#gap14-root pre')].some(p=>p.textContent.includes('Proposed whole-clip horizontal root relocation')));
+ const preview=JSON.parse(await motion.locator('pre').textContent()).collisionAudit;
+ assert.equal(preview.hits,0);assert.ok(preview.beforeHits>0);assert.ok(Math.hypot(...preview.rootShift)<=1.00001);
+ await motion.getByRole('button',{name:'Apply local motion'}).tap();
+ await page.waitForFunction(()=>window.__gap14.view().riggedMeshes.get(window.__gap14.view().selectedObject).tracks.has('hips')&&window.__gap14.view().riggedMeshes.get(window.__gap14.view().selectedObject).tracks.size===4);
+ const offset=await page.evaluate(()=>{const v=window.__gap14.view(),s=v.riggedMeshes.get(v.selectedObject),root=s.rig.bones.find(b=>b.id===s.rig.rootId);return s.tracks.get(root.id).keyframes[0].transform.position.map((p,i)=>p-root.restTransform.position[i]);});
+ assert.ok(Math.hypot(...offset)>0);console.log('RELOCATION CHECK',preview,offset);
+ }
+
+ await motion.getByLabel('Check static physics boxes (skeletal proxy)').uncheck();
+ }
  await motion.getByRole('button',{name:'Retarget reference motion'}).tap();await page.waitForFunction(()=>[...document.querySelectorAll('#gap14-root pre')].some(p=>p.textContent.includes('contacts, slide')),{},{timeout:120000});
- const reference=JSON.parse(await motion.locator('pre').textContent());assert.ok(reference.tracks>=10);console.log('REFERENCE',reference);
+ const reference=JSON.parse(await motion.locator('pre').textContent());assert.ok(reference.tracks>=10);assert.equal(reference.contactAudit.referenceFrame,'in-place');assert.ok(reference.contactAudit.feet.some(f=>f.contacts>0));console.log('REFERENCE',reference);
  assert.deepEqual(errors,[]);console.log('PASS reference workflow, no page errors.');
 }finally{await browser.close();server.close();}

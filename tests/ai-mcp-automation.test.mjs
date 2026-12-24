@@ -121,3 +121,62 @@ test('production still request rejects nonfinite, malformed and oversized parame
  const {host}=fixture();const run=tools.find(t=>t.name==='ai_render_still').run;
  for(const req of [{width:513,height:64},{width:64,height:64,samples:0},{width:64,height:64,backend:'invalid'},{width:64,height:64,samples:NaN}])await assert.rejects(run(host,req,()=>{}));
 });
+test('explicit component tools select bounded IDs on real mesh and reject changed geometry',async()=>{
+ const {host,v,b}=fixture();v.componentSelections={vertex:new Set(),edge:new Set(),face:new Set()};
+ v.setComponentMode=m=>{v.componentMode=m;for(const s of Object.values(v.componentSelections))s.clear();};
+ v.refreshComponentOverlay=()=>{};v.updateSelectionMetadata=()=>{};
+ v.applyModelTool=(op,o)=>{assert.equal(op,'refine');assert.deepEqual([...v.componentSelections.face],[0]);return o.preview?14:14;};
+ const run=(name,args,g=()=>{})=>tools.find(t=>t.name===name).run(host,args,g);
+ const q=await run('ai_component_query',{id:b.uuid,mode:'face',limit:2});
+ assert.equal(q.total,12);assert.equal(q.items.length,2);
+ await assert.rejects(run('ai_component_select',{id:b.uuid,mode:'vertex',ids:'[0]',token:q.token}),e=>e.code==='AI_STALE');
+ await run('ai_component_select',{id:b.uuid,mode:'face',ids:'[0]',token:q.token});
+ assert.deepEqual([...v.componentSelections.face],[0]);
+ const plan=await run('ai_model_plan',{id:b.uuid,operation:'refine',minEdge:.1});
+ assert.equal(plan.afterTriangles,14);
+ b.geometry.attributes.position.array[0]+=.5;
+ await assert.rejects(run('ai_model_apply',{id:b.uuid,operation:'refine',minEdge:.1,token:plan.token}),e=>e.code==='AI_STALE');
+});
+test('layer edits use explicit target and reviewed digest, reject concurrent changes',async()=>{
+ const {host,v,b}=fixture();v.sculptMode=true;
+ let action=null;v.editLayer=(a,value)=>{action=[a,value];};
+ const run=(name,args,g=()=>{})=>tools.find(t=>t.name===name).run(host,args,g);
+ const q=await run('ai_layer_query',{id:b.uuid});assert.equal(q.items.length,0);
+ await assert.rejects(run('ai_layer_apply',{id:b.uuid,action:'add',token:q.token},()=>{throw Error('Denied')}),/Denied/);
+ assert.equal(action,null);
+ await run('ai_layer_apply',{id:b.uuid,action:'add',token:q.token});assert.deepEqual(action,['add',undefined]);
+ b.geometry.attributes.position.array[0]+=.4;
+ await assert.rejects(run('ai_layer_apply',{id:b.uuid,action:'add',token:q.token}),e=>e.code==='AI_STALE');
+});
+test('local asset metadata writes are pinned to expected head and recheck grant in host',async()=>{
+ const {host}=fixture(),id='00000000-0000-4000-8000-000000000001',revisionId='a'.repeat(64);
+ let saved=false;host.context={aiAssetHost:()=>({updateMetadata:async(item,changes,opts)=>{assert.equal(item.assetId,id);assert.equal(opts.expectedHead,revisionId);opts.granted();saved=true;return {assetId:id,headRevisionId:revisionId,name:'Asset',favorite:changes.favorite};}})};
+ const run=tools.find(t=>t.name==='ai_asset_favorite').run;
+ await assert.rejects(run(host,{assetId:id,revisionId,favorite:true},()=>{throw Error('revoked')}),/revoked/);assert.equal(saved,false);
+ const result=await run(host,{assetId:id,revisionId,favorite:true},()=>{});assert.equal(result.favorite,true);assert.equal(saved,true);
+});
+test('reviewed explicit material plan excludes multi-slot material and rejects stale changes',async()=>{
+ const {host,v,b}=fixture();b.material=new THREE.MeshStandardMaterial({color:0x112233});
+ v.describeMaterial=()=>({color:'#'+b.material.color.getHexString(),metalness:b.material.metalness,roughness:b.material.roughness,opacity:1,transparent:false,emissive:'#000000',emissiveIntensity:0});
+ v.updateMaterial=change=>{b.material.color.set(change.color);return v.describeMaterial();};
+ const run=(name,args,g=()=>{})=>tools.find(t=>t.name===name).run(host,args,g);
+ const a={id:b.uuid,color:'#ff0000'},p=await run('ai_material_plan',a);
+ assert.equal(p.after.color,'#ff0000');assert.equal(v.describeMaterial().color,'#112233');
+ b.material.roughness=.4;await assert.rejects(run('ai_material_apply',{...a,token:p.token}),e=>e.code==='AI_STALE');
+ const q=await run('ai_material_plan',a);await run('ai_material_apply',{...a,token:q.token});assert.equal(v.describeMaterial().color,'#ff0000');
+ b.material=[b.material,b.material.clone()];await assert.rejects(run('ai_material_plan',a),e=>e.code==='AI_BLOCKED');
+});
+test('native object track key add/delete preserves unrelated keys and rejects stale preview',async()=>{
+ const {host,v,b}=fixture();b.material=new THREE.MeshStandardMaterial();v.animationCurrentTime=0;v.onAnimationChange=()=>{};v.describeAnimation=()=>({});
+ const run=(name,args,g=()=>{})=>tools.find(t=>t.name===name).run(host,args,g);
+ const a={id:b.uuid,action:'add',time:0},p=await run('ai_keyframe_plan',a);
+ assert.equal(p.afterKeys,1);assert.equal(v.animationTracks.size,0);
+ await run('ai_keyframe_apply',{...a,token:p.token});assert.equal(v.animationTracks.size,1);
+ const next={id:b.uuid,action:'add',time:1},q=await run('ai_keyframe_plan',next);
+ await run('ai_keyframe_apply',{...next,token:q.token});
+ assert.equal(v.animationTracks.get(b.userData.scultaAnimationId).keyframes.length,2);
+ const del={id:b.uuid,action:'delete',time:0},r=await run('ai_keyframe_plan',del);assert.equal(r.afterKeys,1);
+ await run('ai_keyframe_apply',{...del,token:r.token});
+ assert.deepEqual(v.animationTracks.get(b.userData.scultaAnimationId).keyframes.map(k=>k.time),[1]);
+ await assert.rejects(run('ai_keyframe_apply',{...next,token:q.token}));
+});

@@ -140,6 +140,43 @@ export function repairMesh(data){
   ]};
 }
 
+// Solve the orientation parity constraints across each shared edge. Choose the
+// sign that changes the fewest faces per connected component; do not infer
+// outward winding from a component whose inside/outside is unknown.
+export function repairWinding(data){
+  const t=topology(data),before=t.metrics;
+  check(before.triangles>0&&!before.nonManifoldEdges&&!before.disconnectedVertexFans&&!before.degenerateTriangles&&!before.duplicateTriangles,'Repair duplicate, degenerate or nonmanifold topology first.');
+  check(!data.skinIndices&&!data.skinWeights&&!data.morphAttributes,'Rig or morph geometry requires native tools.');
+  const adjacent=Array.from({length:before.triangles},()=>[]);
+  for(const edge of t.edges.values())if(edge.length===2){
+    const [a,b]=edge,parity=Number(a.u===b.u);
+    adjacent[a.face].push([b.face,parity]);adjacent[b.face].push([a.face,parity]);
+  }
+  const flip=new Int8Array(before.triangles).fill(-1);
+  for(let seed=0;seed<flip.length;seed++){
+    if(flip[seed]!==-1)continue;
+    flip[seed]=0;
+    const component=[seed];let sum=0;
+    for(let i=0;i<component.length;i++){
+      const f=component[i];sum+=flip[f];
+      for(const [g,parity] of adjacent[f]){
+        const value=flip[f]^parity;
+        if(flip[g]===-1){flip[g]=value;component.push(g);}
+        else check(flip[g]===value,'Contradictory orientation constraints; nonorientable topology.');
+      }
+    }
+    if(sum>component.length/2)for(const f of component)flip[f]^=1;
+  }
+  const mesh={...data,positions:Array.from(data.positions),indices:Array.from(data.indices)};
+  for(const key of ['colors','uvs','materialIndices','normals'])if(data[key]!==undefined)mesh[key]=Array.from(data[key]);
+  let flippedFaces=0;
+  for(let f=0;f<flip.length;f++)if(flip[f]){const i=f*3+1;[mesh.indices[i],mesh.indices[i+1]]=[mesh.indices[i+1],mesh.indices[i]];flippedFaces++;}
+  if(flippedFaces)delete mesh.normals;
+  const after=diagnoseMesh(mesh);
+  check(after.windingEdges===0&&after.triangles===before.triangles&&after.boundaryEdges===before.boundaryEdges,'Orientation repair failed verification.');
+  return {mesh,before,after,flippedFaces,warnings:['Consistent winding, not guaranteed outward orientation. Original positions and indexed vertex/face data retained; normals regenerated if faces flipped. No repair of crossings or topology beyond winding.']};
+}
+
 // Convert one selected static mesh into diagnostic data. Repair copies a bounded
 // untextured mesh only; richer editor objects stay on their original native tools.
 export function selectedMeshData(mesh,{repair=false}={}){
@@ -163,42 +200,75 @@ export function selectedMeshData(mesh,{repair=false}={}){
 }
 
 // Use the editor's well-tested native triangulation, with extra strict AI
-// safety constraints. Never guess which of multiple boundaries is a hole.
-export async function fillSingleHole(data){
+// safety constraints. Caller must explicitly select single or all unintended rims.
+export async function fillSingleHole(data){return fillPlanarHoles(data,{maxLoops:1});}
+
+export async function fillPlanarHoles(data,{maxLoops=4}={}){
+  check(Number.isInteger(maxLoops)&&maxLoops>=1&&maxLoops<=4,'1–4 loops supported.');
   check(!data.uvs&&!data.skinIndices&&!data.skinWeights&&!data.morphAttributes&&!data.materialIndices,'UV, rig and special face attributes require the native manual repair workflow.');
   const t=topology(data),before=t.metrics;
-  check(before.intersectionsChecked&&before.intersectionPairs===0&&before.triangles<=1936,'Hole copy requires a small intersection-checked mesh.');
+  check(before.intersectionsChecked&&before.intersectionPairs===0&&before.triangles<=2000,'Hole copy requires a small intersection-checked mesh.');
   check(!before.degenerateTriangles&&!before.duplicateTriangles&&!before.nonManifoldEdges&&!before.windingEdges&&!before.disconnectedVertexFans&&!before.isolatedVertices&&before.connectedComponents===1,'Repair other topology errors first.');
-  check(before.boundaryEdges>=3&&before.boundaryEdges<=64,'Select one small boundary loop (3–64 vertices).');
+  check(before.boundaryEdges>=3&&before.boundaryEdges<=64*maxLoops,'Select small boundary loops (3–64 vertices each).');
   const rim=[...t.edges.values()].filter(v=>v.length===1).map(v=>v[0]);
   const out=new Map(rim.map(({u,v})=>[u,v])),incoming=new Set(rim.map(({v})=>v));
   check(out.size===rim.length&&incoming.size===rim.length,'Ambiguous rim; select one boundary manually.');
-  const ring=[],seen=new Set();let a=rim[0].u;
-  while(!seen.has(a)&&out.has(a)){seen.add(a);ring.push(a);a=out.get(a);}
-  check(a===ring[0]&&ring.length===rim.length,'Requires exactly one boundary loop.');
-  const p=ring.map(i=>Array.from(data.positions.slice(i*3,i*3+3))),o=p[0];
-  const offsets=p.map(v=>minus(v,o)),diameter=Math.max(...offsets.map(magnitude));
-  const n=offsets.reduce((s,v,i)=>i===0?s:s.map((x,k)=>x+cp(offsets[i-1],v)[k]),[0,0,0]);
-  const len=magnitude(n);
-  check(diameter>0&&len>diameter*diameter*1e-10,'Rim is degenerate.');
-  const normal=n.map(v=>v/len);
-  check(offsets.every(v=>Math.abs(dot(v,normal))<=diameter*1e-4),'Hole rim is not planar enough for safe repair.');
-  // Strict convex loops only: avoids guessing complex silhouettes or concavities.
-  check(offsets.every((v,i)=>dot(cp(minus(offsets[(i+1)%p.length],v),minus(offsets[(i+2)%p.length],offsets[(i+1)%p.length])),normal)>diameter*diameter*1e-10),'Hole boundary must be a simple convex disk.');
+  const remaining=new Set(out.keys()),rings=[];
+  while(remaining.size){
+    const start=remaining.values().next().value,ring=[];let a=start;
+    while(remaining.delete(a)){ring.push(a);a=out.get(a);}
+    check(a===start&&ring.length>=3&&ring.length<=64,'Invalid boundary loop (3–64 vertices).');
+    rings.push(ring);
+  }
+  check(rings.length<=maxLoops,maxLoops===1?'Requires exactly one boundary loop.':'Too many boundary loops.');
+  const added=rings.reduce((sum,r)=>sum+r.length-2,0);
+  check(before.triangles+added<=2000,'Capped mesh exceeds intersection verification limit.');
+  for(const ring of rings){
+    const p=ring.map(i=>Array.from(data.positions.slice(i*3,i*3+3))),o=p[0];
+    const offsets=p.map(v=>minus(v,o)),diameter=Math.max(...offsets.map(magnitude));
+    const n=offsets.reduce((s,v,i)=>i===0?s:s.map((x,k)=>x+cp(offsets[i-1],v)[k]),[0,0,0]);
+    const len=magnitude(n),epsilon=diameter*diameter*1e-10;
+    check(diameter>0&&len>epsilon,'Rim is degenerate.');
+    const normal=n.map(v=>v/len);
+    check(offsets.every(v=>Math.abs(dot(v,normal))<=diameter*1e-4),'Hole rim is not planar enough for safe repair.');
+    // Project onto a stable orthonormal basis. Reject crossing/touching
+    // nonadjacent edges and zero-length edges, but allow simple concavity.
+    const first=offsets[1],firstLen=magnitude(first);
+    check(firstLen>diameter*1e-10,'Rim has a coincident edge.');
+    const u=first.map(v=>v/firstLen),v=cp(normal,u),polygon=offsets.map(x=>[dot(x,u),dot(x,v)]);
+    const orient=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+    const tol=diameter*1e-10;
+    const contains=(a,b,c)=>Math.abs(orient(a,b,c))<=epsilon&&[0,1].every(k=>c[k]>=Math.min(a[k],b[k])-tol&&c[k]<=Math.max(a[k],b[k])+tol);
+    for(let i=0;i<polygon.length;i++){
+      const a=polygon[i],b=polygon[(i+1)%polygon.length];
+      check(Math.hypot(b[0]-a[0],b[1]-a[1])>tol,'Rim has a coincident edge.');
+      for(let j=i+2;j<polygon.length;j++){
+        if(i===0&&j===polygon.length-1)continue;
+        const c=polygon[j],d=polygon[(j+1)%polygon.length];
+        const ac=orient(a,b,c),ad=orient(a,b,d),ca=orient(c,d,a),cb=orient(c,d,b);
+        const crosses=ac*ad<0&&ca*cb<0;
+        check(!crosses&&!contains(a,b,c)&&!contains(a,b,d)&&!contains(c,d,a)&&!contains(c,d,b),'Hole boundary must be a simple planar disk.');
+      }
+    }
+  }
   const [{editMesh},{buildMeshTopology}]=await Promise.all([import('./model-tools.mjs'),import('./mesh-edit-core.mjs')]);
-  const positions=Float32Array.from(data.positions),indices=Uint32Array.from(data.indices);
-  const native=buildMeshTopology(positions,indices);
-  const edge=native.edges.findIndex(e=>edgeKey(e.a,e.b)===edgeKey(rim[0].u,rim[0].v));
-  check(edge>=0,'Boundary edge is no longer valid.');
-  const cap=editMesh({positions,indices},{operation:'fill',ids:[edge],mode:'edge'});
-  check(cap.positions.length===positions.length&&cap.positions.every((v,i)=>v===positions[i]),'Native cap changed source points.');
-  const mesh={...data,positions:Array.from(data.positions),indices:Array.from(cap.indices)};
+  const positions=Float32Array.from(data.positions);
+  let indices=Uint32Array.from(data.indices);
+  for(const ring of rings){
+    const native=buildMeshTopology(positions,indices);
+    const edge=native.edges.findIndex(e=>edgeKey(e.a,e.b)===edgeKey(ring[0],ring[1]));
+    check(edge>=0,'Boundary edge is no longer valid.');
+    const cap=editMesh({positions,indices},{operation:'fill',ids:[edge],mode:'edge'});
+    check(cap.positions.length===positions.length&&cap.positions.every((v,i)=>v===positions[i]),'Native cap changed source points.');
+    indices=cap.indices;
+  }
+  const mesh={...data,positions:Array.from(data.positions),indices:Array.from(indices)};
   if(data.colors)mesh.colors=Array.from(data.colors);
   delete mesh.normals; // regenerate from repaired geometry at insertion
   const after=diagnoseMesh(mesh);
   check(after.boundaryEdges===0&&after.intersectionsChecked&&after.intersectionPairs===0&&!after.windingEdges&&!after.nonManifoldEdges&&!after.disconnectedVertexFans&&!after.degenerateTriangles&&!after.duplicateTriangles&&after.connectedComponents===1,'Cap would leave invalid topology or intersections.');
-  return {mesh,before,after,addedTriangles:after.triangles-before.triangles,
-    warnings:['Single explicitly requested convex planar rim capped. Original vertices and colors preserved; normals regenerated. Not suitable for intended open surfaces, UV seams or rigged data.']};
+  return {mesh,before,after,closedLoops:rings.length,addedTriangles:after.triangles-before.triangles,
+    warnings:['Explicitly requested simple planar rims capped. Original vertices and colors preserved; normals regenerated. Not suitable for intended open surfaces, UV seams or rigged data.']};
 }
 
 // Directional orthographic silhouettes sampled at 64x64 pixel centers. Reuse
@@ -253,6 +323,97 @@ export async function makeLodCopy(data,{ratio=.5,maxError=.01}={}){
   const sourceOverlap=overlaps(corners(data));uvOverlapPairs=overlaps(corners(mesh));
   check(uvOverlapPairs<=sourceOverlap,'LOD introduced UV overlap.');
  }
- return {mesh,before,after,error,silhouetteIoU,uvOverlapPairs,actualRatio:after.triangles/before.triangles,
+ return {mesh,before,after,error,silhouetteIoU,uvOverlapPairs,actualRatio:after.triangles/before.triangles,retainedVertices:[...used.keys()],
  warnings:['Native meshoptimizer uses retained source vertices. UV and color attribute values copied exactly; shading interpolation between retained vertices can differ. Three axis silhouettes sampled at 64², not arbitrary view or deformation validation.']};
+}
+
+// Inspect the actual selected skin and the current pose using the existing
+// Three-compatible deformation kernel. No pose changes or remeshing.
+export async function diagnoseRigPose(mesh){
+ const {inspectSkinnedPose}=await import('./skinned-pose-diagnostic.mjs');
+ check(mesh?.isSkinnedMesh&&mesh.skeleton,'Select a rigged mesh.');
+ const g=mesh.geometry,{position:p,skinIndex:si,skinWeight:sw}=g.attributes;
+ check(p?.itemSize===3&&p.count>0&&p.count<=10000&&(g.index?.count??p.count)<=30000,'Rig diagnostics support up to 10,000 vertices and triangles.');
+ check(si?.itemSize===4&&sw?.itemSize===4&&si.count===p.count&&sw.count===p.count,'Expected four skin influences per vertex.');
+ const boneCount=mesh.skeleton.bones.length;
+ check(boneCount>0&&mesh.skeleton.boneInverses.length===boneCount,'Missing skeleton bind matrices.');
+ let invalidWeightVertices=0,invalidBoneReferences=0;
+ for(let i=0;i<p.count;i++){
+   const weights=Array.from({length:4},(_,k)=>sw.getComponent(i,k)),ids=Array.from({length:4},(_,k)=>si.getComponent(i,k));
+   if(!weights.every(w=>Number.isFinite(w)&&w>=0&&w<=1)||Math.abs(weights.reduce((s,w)=>s+w,0)-1)>.005)invalidWeightVertices++;
+   if(!ids.every(id=>Number.isInteger(id)&&id>=0&&id<boneCount))invalidBoneReferences++;
+ }
+ const morphs=g.morphAttributes.position??[],influences=mesh.morphTargetInfluences??[];
+ check(morphs.length<=64&&influences.length===morphs.length,'Unsupported morph target configuration.');
+ let invalidMorphTargets=0;
+ for(let i=0;i<morphs.length;i++)if(!Number.isFinite(influences[i])||morphs[i].itemSize!==3||morphs[i].count!==p.count||
+   !Array.from({length:p.count},(_,v)=>[0,1,2].every(k=>Number.isFinite(morphs[i].getComponent(v,k)))).every(Boolean))invalidMorphTargets++;
+ const base=selectedMeshData(mesh),rest=diagnoseMesh(base);
+ let pose=null,posedTopology=null;
+ if(!invalidWeightVertices&&!invalidBoneReferences&&!invalidMorphTargets){
+   const {positions,riskVertices,...metrics}=inspectSkinnedPose(mesh);
+   pose={...metrics,riskVertexCount:riskVertices.length};
+   posedTopology=diagnoseMesh({positions,indices:base.indices});
+ }
+ return {boneCount,invalidWeightVertices,invalidBoneReferences,morphTargets:morphs.length,invalidMorphTargets,rest,pose,posedTopology,
+  limitations:'Current pose only; rest and pose intersection scans exclude shared-vertex faces and larger meshes. No rig mutations or LOD creation.'};
+}
+
+// Read-only LOD candidate assessment in detached geometry. A clone preserves
+// original skeleton matrices and remaps every retained source attribute;
+// neither candidate nor clone registers in live editor history.
+export async function auditRigLodCandidate(mesh,options={}){
+ const [{inspectSkinnedPose,poseSnapshot},T,{measurePoseGeometry}]=await Promise.all([
+   import('./skinned-pose-diagnostic.mjs'),import('../vendor/three/build/three.module.js'),import('./character.mjs')]);
+ const diagnosis=await diagnoseRigPose(mesh);
+ check(!diagnosis.invalidWeightVertices&&!diagnosis.invalidBoneReferences&&!diagnosis.invalidMorphTargets,'Repair invalid skin or morph data first.');
+ const source=selectedMeshData(mesh),g=mesh.geometry;
+ check(!Array.isArray(mesh.material)&&!g.groups.length&&!mesh.isInstancedMesh,'Grouped or instanced rigs require authored LOD design.');
+ check(Object.keys(g.attributes).every(k=>['position','normal','uv','color','skinIndex','skinWeight'].includes(k))&&Object.keys(g.morphAttributes).every(k=>['position','normal'].includes(k)),'Unsupported rig vertex attributes.');
+ const originalSkeleton=mesh.skeleton,sameSource=poseSnapshot(mesh,{world:true});
+ const lod=await makeLodCopy(source,options),ids=lod.retainedVertices;
+ check(sameSource(),'Rig or pose changed during LOD calculation.');
+ // Restrict to bones contained in the selected object's hierarchy.
+ const originalNodes=[];mesh.traverse(n=>originalNodes.push(n));
+ check(originalSkeleton.bones.every(b=>originalNodes.includes(b)),'External skeleton requires the native rig workflow.');
+ const clone=mesh.clone(true),cloneNodes=[];clone.traverse(n=>cloneNodes.push(n));
+ clone.geometry=g.clone();
+ const candidateGeometry=new T.BufferGeometry();
+ try{
+ const bones=originalSkeleton.bones.map(b=>cloneNodes[originalNodes.indexOf(b)]);
+ clone.skeleton=new T.Skeleton(bones,originalSkeleton.boneInverses.map(m=>m.clone()));
+ mesh.updateWorldMatrix(true,true);mesh.matrixWorld.decompose(clone.position,clone.quaternion,clone.scale);
+ clone.updateMatrixWorld(true);
+ const compact=attr=>{
+   const buffer=new Float32Array(ids.length*attr.itemSize);
+   for(let i=0;i<ids.length;i++)for(let k=0;k<attr.itemSize;k++)buffer[i*attr.itemSize+k]=attr.getComponent(ids[i],k);
+   return new T.BufferAttribute(buffer,attr.itemSize);
+ };
+ for(const [name,attr] of Object.entries(g.attributes))candidateGeometry.setAttribute(name,compact(attr));
+ for(const [name,attrs] of Object.entries(g.morphAttributes))candidateGeometry.morphAttributes[name]=attrs.map(compact);
+ candidateGeometry.morphTargetsRelative=g.morphTargetsRelative;candidateGeometry.setIndex(lod.mesh.indices);
+ const candidate=new T.SkinnedMesh(candidateGeometry,mesh.material);
+ candidate.skeleton=clone.skeleton;candidate.bindMode=clone.bindMode;candidate.bindMatrix.copy(clone.bindMatrix);candidate.bindMatrixInverse.copy(clone.bindMatrixInverse);
+ candidate.morphTargetInfluences=clone.morphTargetInfluences?.slice();
+ const current=inspectSkinnedPose(clone),expected=inspectSkinnedPose(mesh);
+ check(current.positions.every((p,i)=>Math.abs(p-expected.positions[i])<=1e-6),'Detached rig differs from source pose.');
+ const poses=[],joint=bones.find(b=>b.parent?.isBone)??bones[0],original=joint.quaternion.clone();
+  for(const [name,angle] of [['current',0],['joint +30°',Math.PI/6],['joint -30°',-Math.PI/6]]){
+   joint.quaternion.copy(original).multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,0,1),angle));
+   clone.updateMatrixWorld(true);candidate.bindMatrixInverse.copy(clone.bindMatrixInverse);
+   const {positions:posed,...base}=inspectSkinnedPose(clone);
+   const reduced=new Float64Array(ids.length*3),v=new T.Vector3();
+   for(let i=0;i<ids.length;i++)candidate.getVertexPosition(i,v).toArray(reduced,i*3);
+   let maxRetainedPositionError=0;for(let i=0;i<ids.length;i++)for(let k=0;k<3;k++)maxRetainedPositionError=Math.max(maxRetainedPositionError,Math.abs(reduced[i*3+k]-posed[ids[i]*3+k]));
+   const candidateMetrics=measurePoseGeometry(Float64Array.from(lod.mesh.positions),reduced,lod.mesh.indices);
+   const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+   for(let i=0;i<posed.length;i++){let k=i%3;lo[k]=Math.min(lo[k],posed[i]);hi[k]=Math.max(hi[k],posed[i]);}
+   const a=silhouettes(posed,source.indices,lo,hi),b=silhouettes(reduced,lod.mesh.indices,lo,hi);
+   const silhouetteIoU=a.map((mask,k)=>{let shared=0,union=0;for(let i=0;i<mask.length;i++){shared+=mask[i]&b[k][i];union+=mask[i]|b[k][i];}return union?shared/union:1;});
+   const {riskVertices,...metrics}=candidateMetrics;
+   poses.push({name,maxRetainedPositionError,silhouetteIoU,candidate:metrics,source:{collapsedFaces:base.collapsedFaces,stretchedEdges:base.stretchedEdges,compressedEdges:base.compressedEdges}});
+  }
+  const acceptable=poses.every(p=>p.maxRetainedPositionError<=1e-6&&Math.min(...p.silhouetteIoU)>=.98&&p.candidate.collapsedFaces<=p.source.collapsedFaces&&p.candidate.stretchedEdges<=p.source.stretchedEdges&&p.candidate.compressedEdges<=p.source.compressedEdges);
+  return {before:lod.before,after:lod.after,actualRatio:lod.actualRatio,poses,acceptable,limitations:'Read-only candidate audit, three isolated sampled joint poses, not full animation validation or editable rig LOD insertion.'};
+ }finally{clone.geometry.dispose();candidateGeometry.dispose();}
 }

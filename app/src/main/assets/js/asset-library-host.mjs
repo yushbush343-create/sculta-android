@@ -52,8 +52,8 @@ export function createAssetHost({openStore=()=>openAssetLibrary(),snapshot,thumb
    if(spec.role==='assembly-legacy'){if(additive)throw Error('Open and resave this legacy asset as a complete assembly first.');inspectGlb(bytes);await restoreLegacy(bytes,m);}
    else {let candidate=bytes;if(makeUnique||additive)for(const link of listLinkedAssemblies(candidate))candidate=makeLinkedUnique(candidate,link.instanceId).bytes;const merged=additive?mergeAssemblyBytes((await currentEntry()).bytes,candidate,{instanceId:createAssetId(),offset}):null;const data=inspectAssembly(merged?merged.bytes:makeUnique?namespaceAssembly(candidate,createAssetId()).bytes:candidate);await restore(merged?{...data,skipped:merged.skipped}:data,m);}
    return true;});},
-  async updateMetadata(item,changes){const store=await db();
-   if(Object.keys(changes).every(k=>k==='favorite'))return store.updateAssetMetadata(item.assetId,changes);
+  async updateMetadata(item,changes,{expectedHead,granted}={}){const store=await db();
+   if(Object.keys(changes).every(k=>k==='favorite'))return store.updateAssetMetadata(item.assetId,changes,{expectedHead,granted});
    const current=await store.getAsset(item.assetId),m=await read(current,store);const allowed=Object.fromEntries(Object.entries(changes).filter(([k])=>['name','description','collection','tags','license','provenance'].includes(k)));
    if(allowed.provenance)allowed.provenance={...m.provenance,...allowed.provenance};const revised=await createRevision({...m,...allowed,parentRevisionId:m.revisionId,createdAt:when()});return (await store.saveRevision(revised,new Map(),{expectedHead:m.revisionId})).asset;},
 
@@ -64,8 +64,8 @@ export function createAssetHost({openStore=()=>openAssetLibrary(),snapshot,thumb
   async verify(item){const store=await db(),m=await read(item,store);return recoverAssetBlobs(store,m);},
   async remoteRecover(item,{allowRemote=false}={}){const store=await db(),m=await read(item,store),c=await requireConnection();return recoverAssetBlobs(store,m,{allowRemote,remote:(spec,revision)=>c.client.download(revision.assetId,revision.revisionId,spec.hash)});},
   async recover(item,opts={}){const store=await db(),m=await read(item,store);return recoverAssetBlobs(store,m,opts);},
-  async rollback(item,revisionId){return exclusive(async store=>{const a=await store.getAsset(item.assetId);return rollbackAsset(store,item.assetId,revisionId,{expectedHead:a.headRevisionId});});},
-  async pin(item,revision){const store=await db();return store.pinRevision(item.assetId,typeof revision==='string'?revision:revision?.revisionId??null);},
+  async rollback(item,revisionId,{expectedHead,granted}={}){return exclusive(async store=>{const a=await store.getAsset(item.assetId);return rollbackAsset(store,item.assetId,revisionId,{expectedHead:expectedHead??a.headRevisionId,granted});});},
+  async pin(item,revision,{expectedHead,granted}={}){const store=await db();return store.pinRevision(item.assetId,typeof revision==='string'?revision:revision?.revisionId??null,{expectedHead,granted});},
   async relink(item,bytes,hash){return exclusive(async store=>{if(hash&&await hashBytes(bytes)!==hash)throw Error('Selected file does not match the expected hash.');return relinkAssetBlob(store,await read(item,store),bytes);});},
   async fork(item,name){return exclusive(async store=>{const m=await read(item,store);return forkAsset(store,m.revisionId,{assetId:createAssetId(),name});});},
   async usage(){return (await db()).usage();},async compactStorage(opts){return (await db()).compactStorage(opts);},async setQuota(bytes){return (await db()).setQuota(bytes);},

@@ -82,3 +82,48 @@ CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/gap14-inspect-cleanup-touch.
 ```
 
 Actual editor test passed with a six-triangle tetrahedral fixture including one duplicate and one repeated-index degenerate face: corrected copy has four triangles, zero duplicate/degenerate/non-manifold defects, and all seven silhouette deviations are exactly **0** (5% rejection threshold unchanged). The original six-triangle mesh remained intact; the clean-copy review stopped without creating another edit, Undo removed the new copy, and cancellation after an actual original render preserved source geometry. Two defects surfaced in live QA and were corrected: native surface-swap Undo cannot rebuild corrupted repeated-index topology, so the approved action now inserts a separate corrected copy; the adaptive viewport pixel ratio incorrectly scaled a manually set offscreen viewport, so the fixed-size physical viewport provided by the render target is now used. The final actual Chromium run passes both improvements.
+
+## Orthographic visibility-aware photo projection (third swarm)
+
+Texture panel now accepts up to six matching mesh-local orthographic photos (+/-X, +/-Y, +/-Z). The shared UV rasterizer constructs a separate depth buffer for every photo, rejects back-facing and hidden samples, and blends visible photographs using squared face/view incidence and input alpha. Unobserved surface texels retain the procedural base rather than inventing photo measurements. Ambiguous overlapping UV interiors retain the base as well; bounded two-pixel gutter dilation only extends photo colors into unused atlas space. Paired UV seam RGB measurements are reported both before and after projection. Original selected material and geometry remain intact until explicit Apply, then the existing material transaction and Undo apply. Standalone PBR material library accepts the new method and saves the actual encoded map PNGs; noncolor maps are still procedural estimates. The UI refuses stale geometry/UV versions before applying.
+
+Limits: tightly cropped matching orthographic cameras only, no perspective calibration, pose estimation, exposure matching, de-lighting, physical BRDF recovery or arbitrary UV seam optimization. Depth visibility is approximate at photo raster resolution; projection supports up to 30,000 triangles, 1–6 input images (editor downsampled to max 512), 128/256/512 UV pixels, bounded raster work, finite UVs in [0,1]. Does not replace learned reconstruction, texture compression benchmarks or end-to-end photographic asset acceptance.
+
+```sh
+node --test tests/gap14-photo-projection.test.mjs tests/gap14-materials.test.mjs tests/gap14-material-library.test.mjs
+CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/gap14-photo-projection-touch.py
+```
+Node projection fixtures cover self-occlusion, opposite-facing charts, overlap rejection, two-view blend and transparent reference handling.
+
+Actual mobile-size Chromium verification passed: two stacked triangular UV charts yielded 11,781 projected texels, 11,679 unobserved texels, 1,126 gutter texels, zero overlapping texels, exact visible input color [240,20,10,255] and retained procedural hidden sample [169,102,69,255]. Applied through live selected-mesh material transaction and saved standalone map asset. Focused Node tests passed 14/14. No physical device or learned material inference was exercised.
+
+## Calibrated pinhole photo projection and smooth-chart seam treatment
+
+The same photo panel now accepts JSON indexed by photo side, e.g. `{"+Z":{"position":[0.5,0.5,3],"right":[1,0,0],"up":[0,1,0],"forward":[0,0,-1],"fx":1.5,"fy":1.5,"cx":0.5,"cy":0.5}}`. Camera extrinsics are mesh-local orthonormal right/up/forward vectors with right × up = −forward; intrinsics normalized to image extents (top-left origin). An omitted calibration retains orthographic mode. Calibrated images reject off-frame/behind-camera samples, use squared local view incidence, and use bounded BVH ray-segment triangle tests for visibility, not approximate raster depth. Lens distortion and calibration estimation remain unsupported.
+
+Optional equalization pairs exact matching geometric edges on adjacent smooth charts (normal dot ≥0.9), samples corresponding edges, and averages only texels observed by a valid camera in **both** charts. Occluded, overlapping, and sharp-crease chart samples are not equalized. Reports paired seam/affected texel counts; existing seam diagnostics show before/after RGB data, without claiming all intentional boundaries should match. Original inputs and hidden base samples preserved. Focused Node suite 16/16, including calibrated occlusion, validation and observed smooth chart equalization. Run `CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/gap14-photo-perspective-touch.py` for actual editor fixture.
+Actual calibrated perspective mobile Chromium PASS: 11,781 projected, 11,679 hidden retained, 1,126 gutter pixels, exact visible RGB and unchanged hidden procedural RGB; applied live material and saved standalone PBR maps. This stacked fixture has no paired smooth seam; seam treatment was verified by the separate Node fixture.
+
+## Explicit material slots and optional native ETC preview asset
+
+An explicit material slot index now permits authoring and reusing standalone materials on a mesh with multiple material groups. The selected slot must exist and be referenced by a nonempty geometry group. Other material instances (including transparent protected slots), geometry, UVs, attributes, and group ranges remain identical. The original material array is restored by one Undo. Painting/transparent/displaced material protections still apply to the targeted slot. Async preview captures the exact selected slot and material identity before image/worker/library loading and rejects a changed slot. Photo projection remains single-atlas-only rather than misleadingly projecting arbitrary independent material UV atlases.
+
+Optional **Save native ETC color preview** uses the existing Android NativeBridge.compressSurface and bounded 128/256 opaque RGB ETC mip-chain request. On success the immutable asset stores a separate `pbr-base-etc` binary blob with SHA-256, format, color space, orientation and dimensions, alongside all six full-quality PNG maps. The same SLA1 package securely round-trips the derivative; dimensions and byte ranges of every mip validated on save/load. It is preview cache data only, never substituted for authored PNGs or used for scalar/normal maps. A 256 square chain is 43,704 bytes (versus 262,144 bytes raw RGBA base level); no physical encoder latency or measured GPU residency claim. The desktop UI explicitly reports fallback when the native bridge is unavailable, saving all six original maps. Native ETC decoding/rendering on physical Android remains deferred.
+
+```sh
+node --test tests/gap14-materials.test.mjs tests/gap14-material-library.test.mjs tests/gap14-photo-projection.test.mjs tests/gap12-package.test.mjs
+CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/gap14-material-multislot-touch.py
+```
+
+24/24 focused Node tests passed (ETC package fixture uses synthetic block payload solely for transport/validation, not image quality). Actual mobile-sized Chromium passed 324,555-byte six-PNG package import/export, exact preview after saved asset decode, multi-material slot application, preservation of original other transparent slot and geometry identity and one-step Undo. Native ETC unavailable fallback was verified.
+
+## G14.11 calibrated two-camera workflow verification
+
+Actual mobile-sized Chromium editor blended two calibrated pinhole views with separate red/blue gradients on a UV-split coplanar surface. Pixel [44,20,38,255] proves contributions from both. Coverage: 23,460 projected surface texels, 0 unobserved, 0 overlaps, 2,248 padded. One paired smooth edge, 361 corrected texels and 252 observed corresponding-edge measurements: RGB mean absolute channel difference reduced from **0.318783 to 0.041005** (87.1%). Equalization now rolls back if total measured observed-pair difference increases. Whole-chart bilinear seam diagnostics on the initial procedural base versus final projection reported mean 24.1836→0.1968, max 34.9610→0.5208. Separate earlier stacked fixture established hidden surfaces remain untouched. These are synthetic controlled camera fixtures, not claims of arbitrary photogrammetric reconstruction.
+
+The actual editor exported its projected five-slot material as GLB. Independent Blender 4.3.2 import passed: 1 mesh, four 256×256 embedded images (one sRGB and three Non-Color), linked Base Color, Metallic, Roughness and Normal. Supports G14.11's texture projection, visibility-aware blend and measured smooth-seam correction for explicitly calibrated/orthographic camera sets. Arbitrary camera pose reconstruction, specular removal, learned PBR, multi-material photo atlases and hardware verification remain outside this demonstrated scope.
+
+```sh
+CHROMIUM_EXECUTABLE_PATH=/tmp/chromium python tests/gap14-photo-blend-touch.py
+blender -b -t 1 --python tests/gap14-materials-blender.py -- /tmp/g14/photo-qa/calibrated-pbr.glb
+```

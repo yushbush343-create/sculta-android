@@ -87,7 +87,7 @@ export function inspect({points,edges,faces,bands}) {
 
 // Pair adjacent compatible triangles; this preserves the existing positions
 // and surfaces. Unlike guided projection, holes or concavities need no rays.
-export function pairSourceTriangles(geometry,{keepRenderSeams=false,faceIds,materialIds}={}){
+export function pairSourceTriangles(geometry,{keepRenderSeams=false,faceIds,materialIds,guideEdges=[]}={}){
   const index=geometry?.index,position=geometry?.attributes.position;
   const total=index?.count??position?.count??0;
   check(position?.itemSize===3&&total>=3&&total%3===0&&total<=30000,
@@ -112,6 +112,19 @@ export function pairSourceTriangles(geometry,{keepRenderSeams=false,faceIds,mate
     }
     indices[i]=next;sourceIndices[i]=id;
   }
+  // Guides reference actual source vertex IDs. Validate source edge membership
+  // before mapping to welded topological points so seams cannot erase a guide.
+  check(Array.isArray(guideEdges)&&guideEdges.length<=256,'At most 256 guide edges.');
+  const rawEdges=new Set();
+  for(let i=0;i<total;i+=3)for(let k=0;k<3;k++)rawEdges.add(key(sourceIndices[i+k],sourceIndices[i+(k+1)%3]));
+  const guides=new Set();
+  for(const edge of guideEdges){
+    check(Array.isArray(edge)&&edge.length===2&&edge.every(id=>Number.isInteger(id)&&remap.has(id))&&edge[0]!==edge[1],'Invalid guide vertex IDs.');
+    check(rawEdges.has(key(...edge)),'Guide must be an existing source edge.');
+    const mapped=edge.map(v=>remap.get(v));
+    check(mapped[0]!==mapped[1],'Guide edge collapses after source mapping.');
+    guides.add(key(...mapped));
+  }
   const {faces,twin,next,origin}=buildSculptConnectivity(Float32Array.from(points.flat()),indices);
   const vectors=points.map(vector),candidates=[];
   const normals=faces.map(([a,b,c])=>new Triangle(vectors[a],vectors[b],vectors[c]).getNormal(new Vector3()));
@@ -122,6 +135,7 @@ export function pairSourceTriangles(geometry,{keepRenderSeams=false,faceIds,mate
     const aFace=Math.floor(h/3),bFace=Math.floor(mate/3),dot=normals[aFace].dot(normals[bFace]);
     if(dot<.72||faceIds&&faceIds[aFace]!==faceIds[bFace]||materialIds&&materialIds[aFace]!==materialIds[bFace])continue;
     const a=origin[h],b=origin[next[h]],c=origin[next[next[h]]],d=origin[next[next[mate]]];
+    if(guides.has(key(a,b)))continue;
     if(new Set([a,b,c,d]).size!==4)continue;
     const rawA=sourceIndices[h],rawB=sourceIndices[next[h]];
     const sharesRenderEdge=rawA===sourceIndices[next[mate]]&&rawB===sourceIndices[mate];

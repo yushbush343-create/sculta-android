@@ -3,24 +3,31 @@ import {AI_MATERIAL_KINDS,generateTextureSet,blendTextureRegion,textureMetrics} 
 import {organization,visibleInScene} from './outliner.mjs';
 import {sceneMetadataFor} from './gap16-scene.mjs';
 import {paintings} from './uv.mjs';
+import {PHOTO_AXES,projectPhotographs} from './ai-texture-projection.mjs';
 import {pairedSeamMetrics,periodicRegionMask} from './ai-texture-seams.mjs';
+import {requestETC} from './surface-cache.mjs';
 import {openAssetLibrary} from './asset-library-store.mjs';
 import {saveMaterialAsset,listMaterialAssets,loadMaterialAsset} from './ai-texture-library.mjs';
 const slots=['map','roughnessMap','metalnessMap','normalMap','aoMap'];
 const fail=message=>{throw Error(message);};
-export function textureTarget(host,expectedMesh){
+export function textureTarget(host,expectedMesh,materialSlot){
  const v=host.view(),mesh=v?.selectedObject;
  if(expectedMesh&&expectedMesh!==mesh)fail('Selection changed; regenerate or reselect the original mesh.');
  if(!mesh?.isMesh||v.componentMode!=='object'||!v.modelRoot||!visibleInScene(mesh)||v.modelRoot.getObjectById(mesh.id)!==mesh||
   host.busy?.()||v.paint||v.sculptMode||v.weights||v.retopo||v.animationPlaying||v.cinematicPlaying||v.renderingFilm)
   fail('Select an editable visible mesh in Object mode and finish active tools.');
  for(let o=mesh;o;o=o.parent)if(organization.get(o)?.locked||sceneMetadataFor(o)?.locked)fail('Unlock the object or its parent first.');
- if(mesh.isInstancedMesh||Array.isArray(mesh.material)||!mesh.material?.isMeshStandardMaterial)fail('Choose a single PBR material mesh.');
+ if(mesh.isInstancedMesh)fail('Choose an editable PBR material mesh.');
+ const materials=mesh.material;
+ if(Array.isArray(materials)&&(!Number.isInteger(materialSlot)||materialSlot<0||materialSlot>=materials.length||!mesh.geometry.groups.some(g=>g.materialIndex===materialSlot&&g.count>0)))fail('Choose an explicit used material slot.');
+ if(!Array.isArray(materials)&&materialSlot!==undefined&&materialSlot!==0)fail('Single material meshes use slot zero.');
+ const material=Array.isArray(materials)?materials[materialSlot]:materials;
+ if(!material?.isMeshStandardMaterial)fail('Choose a PBR material slot.');
  const uv=mesh.geometry?.attributes?.uv;
  if(!uv||uv.count!==mesh.geometry.attributes.position.count)fail('Unwrap the selected mesh before adding UV textures.');
- if(paintings.has(mesh.material.map))fail('This material already has painted layers. Export or duplicate it first to preserve those layers.');
- if(mesh.material.alphaMap||mesh.material.transparent||mesh.material.displacementMap)fail('Preserve the existing transparent or displaced material; duplicate it before regenerating.');
- return {v,mesh};
+ if(paintings.has(material.map))fail('This material already has painted layers. Export or duplicate it first to preserve those layers.');
+ if(material.alphaMap||material.transparent||material.displacementMap)fail('Preserve the existing transparent or displaced material; duplicate it before regenerating.');
+ return {v,mesh,material};
 }
 export function mapCanvas(data,size){
  const canvas=document.createElement('canvas');canvas.width=canvas.height=size;
@@ -28,11 +35,11 @@ export function mapCanvas(data,size){
  ctx.putImageData(new ImageData(data,size,size),0,0);return canvas;
 }
 const defaultFactory=(data,size)=>new T.CanvasTexture(mapCanvas(data,size));
-export function applyTextureSet(host,set,{granted=()=>{},expectedMesh,expectedMaterial,textureFactory=defaultFactory}={}){
- const {v,mesh}=textureTarget(host,expectedMesh);
+export function applyTextureSet(host,set,{granted=()=>{},expectedMesh,expectedMaterial,materialSlot,textureFactory=defaultFactory}={}){
+ const {v,mesh,material:original}=textureTarget(host,expectedMesh,materialSlot);
  if(expectedMaterial&&mesh.material!==expectedMaterial)fail('Material changed during generation. Regenerate before applying.');
  if(![128,256,512].includes(set?.size)||!slots.every(key=>set.maps[key]?.length===set.size**2*4))fail('Invalid PBR maps.');
- const original=mesh.material,material=original.clone(),created=[];
+ const originalArray=mesh.material,material=original.clone(),created=[];
  let installed=false;
  try{
   for(const key of slots){
@@ -48,12 +55,13 @@ export function applyTextureSet(host,set,{granted=()=>{},expectedMesh,expectedMa
   material.userData.scultaMaterialRecipe={...set.request,method:set.method,warnings:set.warnings,...(set.provenance?{provenance:set.provenance}:{})};
   material.needsUpdate=true;
   granted();
-  textureTarget(host,mesh);
-  if(mesh.material!==original)fail('Material changed before applying.');
-  v.swapSurfaces([{mesh,geometry:mesh.geometry,material}]);
+  textureTarget(host,mesh,materialSlot);
+  if(mesh.material!==originalArray||(Array.isArray(originalArray)&&originalArray[materialSlot]!==original))fail('Material changed before applying.');
+  const next=Array.isArray(originalArray)?originalArray.map((m,i)=>i===materialSlot?material:m):material;
+  v.swapSurfaces([{mesh,geometry:mesh.geometry,material:next}]);
   installed=true;
   host.checkpoint?.();
-  return {meshId:mesh.uuid,maps:slots,recipe:set.request,method:set.method,metrics:textureMetrics(set),warnings:set.warnings};
+  return {meshId:mesh.uuid,materialSlot:materialSlot??0,maps:slots,recipe:set.request,method:set.method,metrics:textureMetrics(set),warnings:set.warnings};
  }finally{
   if(!installed&&mesh.material!==material){for(const texture of created)texture.dispose();material.dispose();}
  }
@@ -91,15 +99,17 @@ export async function workerMaterialPreview(host,input,{consent=false,signal,onS
  return {...set,method:'sdxl-diffuse-procedural-pbr',provenance:status.manifest.provenance,
   warnings:[...set.warnings,...status.manifest.warnings,'The neural candidate was tiled using mirrored reference sampling. Noncolor maps are procedural estimates.']};
 }
-const requestFields={prompt:{type:'string',maxLength:1000},seed:{type:'integer',minimum:0,maximum:2147483647},size:{type:'integer',enum:[128,256,512]},scale:{type:'integer',minimum:2,maximum:32},colorHex:{type:'string',pattern:'^#[0-9a-fA-F]{6}$'}};
+const requestFields={materialSlot:{type:'integer',minimum:0,maximum:255},prompt:{type:'string',maxLength:1000},seed:{type:'integer',minimum:0,maximum:2147483647},size:{type:'integer',enum:[128,256,512]},scale:{type:'integer',minimum:2,maximum:32},colorHex:{type:'string',pattern:'^#[0-9a-fA-F]{6}$'}};
 export const tools=[
  {name:'ai_texture_plan',description:'Preview deterministic procedural PBR recipe and bounded map metrics. Does not infer arbitrary materials.',properties:requestFields,required:['prompt'],read:true,run(host,args){const set=generateTextureSet(args);return {recipe:set.request,metrics:textureMetrics(set),warnings:set.warnings};}},
- {name:'ai_texture_apply',description:'Apply editable UV PBR color/roughness/metallic/normal/AO maps to one selected mesh in one undoable change. Uses local procedural recipes, not neural inference.',properties:requestFields,required:['prompt'],read:false,run(host,args,granted){return applyTextureSet(host,generateTextureSet(args),{granted});}},
+ {name:'ai_texture_apply',description:'Apply editable UV PBR color/roughness/metallic/normal/AO maps to one selected mesh in one undoable change. Uses local procedural recipes, not neural inference.',properties:requestFields,required:['prompt'],read:false,run(host,args,granted){return applyTextureSet(host,generateTextureSet(args),{granted,materialSlot:args.materialSlot});}},
 ];
 function element(tag,text){const el=document.createElement(tag);if(text)el.textContent=text;return el;}
 const pngBytes=async canvas=>new Uint8Array(await (await new Promise((ok,bad)=>canvas.toBlob(blob=>blob?ok(blob):bad(Error('Image encoding failed.')),'image/png'))).arrayBuffer());
 export function mount(root,host){
  const desc=element('p','Offline material recipes: '+AI_MATERIAL_KINDS.join(', ')+'. Optional reference image and grayscale UV mask. Physical channels are estimated; not neural inference.');
+ const slot=element('input');slot.type='number';slot.min=0;slot.max=255;slot.placeholder='Single material (default)';slot.setAttribute('aria-label','Optional material slot index');
+ const slotValue=()=>slot.value===''?undefined:Number(slot.value);
  const prompt=element('input');prompt.type='text';prompt.maxLength=1000;prompt.value='weathered brushed copper';prompt.setAttribute('aria-label','Material prompt');
  const size=element('select');for(const n of [128,256,512])size.append(new Option(n+' × '+n,n));size.value='256';size.setAttribute('aria-label','Map resolution');
  const seed=element('input');seed.type='number';seed.value=7;seed.min=0;seed.max=2147483647;seed.setAttribute('aria-label','Material seed');
@@ -112,11 +122,20 @@ export function mount(root,host){
  for(const b of [libraryRefresh,libraryLoad,libraryPrev,libraryNext])b.type='button';
  libraryLoad.disabled=libraryPrev.disabled=libraryNext.disabled=true;
  let catalogue=[],catalogueOffset=0,catalogueNext=null;
+ const photos=element('details');photos.append(element('summary','Orthographic photo projection'),element('p','Choose up to six mesh-local orthographic photos tightly cropped to the object. Match the indicated camera directions. Unseen and overlapping UV regions retain the procedural base; photo lighting is not removed.'));
+ const photoInputs=PHOTO_AXES.map(axis=>{const row=element('label','Camera '+axis+' '),input=element('input');input.type='file';input.accept='image/png,image/jpeg,image/webp';input.setAttribute('aria-label','Photo '+axis);row.append(input);photos.append(row);return {axis,input};});
+ const calibration=element('textarea');calibration.maxLength=12000;calibration.setAttribute('aria-label','Optional photo camera JSON');calibration.placeholder='{"+Z":{"position":[0,0,3],"right":[1,0,0],"up":[0,1,0],"forward":[0,0,-1],"fx":1,"fy":1,"cx":0.5,"cy":0.5}}' ;
+ photos.append(element('p','Optional camera calibration JSON keyed by photo side. Use mesh-local camera position/basis and normalized pinhole intrinsics fx/fy/cx/cy; omit a side for orthographic projection.'),calibration);
+ const equalize=element('input');equalize.type='checkbox';equalize.setAttribute('aria-label','Equalize visible smooth UV seams');const seamLabel=element('label',' Equalize mutually observed smooth UV seams');seamLabel.prepend(equalize);photos.append(seamLabel);
+ const photoButton=element('button','Preview projected photos');photoButton.type='button';photos.append(photoButton);const photoReport=element('div');photoReport.setAttribute('aria-label','Photo projection metrics');photos.append(photoReport);
+ const etc=element('input');etc.type='checkbox';etc.setAttribute('aria-label','Save native ETC color preview');const etcLabel=element('label',' Save optional native ETC color preview (128/256 only; source PNGs always retained)');etcLabel.prepend(etc);
  const preview=element('div'),status=element('p');status.setAttribute('role','status');
  const generate=element('button','Preview PBR'),remote=element('button','Worker neural diffuse preview'),cancel=element('button','Cancel texture job'),region=element('button','Regenerate UV region'),apply=element('button','Apply to selected mesh'),save=element('button','Save standalone PBR maps'),height=element('button','Export height PNG');
  for(const b of [generate,remote,cancel,region,apply,save,height])b.type='button';
  region.disabled=apply.disabled=save.disabled=height.disabled=cancel.disabled=true;
- let prepared=null,target=null,before=null,installed=null,working=false,remoteController=null,jobId=null;
+ let prepared=null,target=null,before=null,installed=null,working=false,remoteController=null,jobId=null,photoGeometry=null,preparedSlot;
+ const geometryStamp=g=>[g,g.attributes.position,g.attributes.position.version,g.attributes.uv,g.attributes.uv.version,g.index,g.index?.version];
+ const stampMatches=(g,stamp)=>geometryStamp(g).every((x,i)=>x===stamp[i]);
  const show=set=>{
   preview.replaceChildren();
   for(const k of ['map','roughnessMap','metalnessMap','normalMap','aoMap','height']){
@@ -124,7 +143,7 @@ export function mount(root,host){
    map.setAttribute('aria-label',label.textContent);cell.append(label,map);preview.append(cell);
   }
   preview.firstElementChild.open=true;const m=textureMetrics(set);
-  status.textContent=set.method+' · '+m.size+' px · '+(m.bytes/1048576).toFixed(2)+' MiB · edge delta '+m.maxEdgeDelta+'. '+set.warnings.join(' ');
+  status.textContent=set.method+(set.etcPreview?' · stored ETC preview '+set.etcPreview.reduce((n,m)=>n+m.data.length,0)+' bytes':'')+' · '+m.size+' px · '+(m.bytes/1048576).toFixed(2)+' MiB · edge delta '+m.maxEdgeDelta+'. '+set.warnings.join(' ');
   apply.disabled=height.disabled=region.disabled=save.disabled=seamButton.disabled=false;seamReport.textContent='';
  };
  const failUI=e=>{status.textContent=e.message;host.notify?.(e.message,true);};
@@ -132,11 +151,12 @@ export function mount(root,host){
    if(working)return;
    working=true;generate.disabled=remote.disabled=region.disabled=apply.disabled=true;
    try{
-    const selected=textureTarget(host),original=selected.mesh.material;
+    const chosen=slotValue(),selected=textureTarget(host,undefined,chosen),original=selected.mesh.material;
     const ref=reference.files[0]?await decodeTextureImage(reference.files[0]):undefined;
     let next=generateTextureSet({prompt:prompt.value,size:+size.value,seed:+seed.value},{reference:ref});
     if(regional){
-      if(!prepared||target!==selected.mesh||prepared.size!==next.size)fail('Preview a material at matching resolution first.');
+      if(!prepared||target!==selected.mesh||preparedSlot!==slotValue()||prepared.size!==next.size)fail('Preview a material at matching resolution first.');
+      if(photoGeometry&&!stampMatches(selected.mesh.geometry,photoGeometry))fail('UV geometry changed; project photos again.');
       const im=await decodeTextureImage(mask.files[0],next.size);
       const c=document.createElement('canvas');c.width=c.height=next.size;const ctx=c.getContext('2d');
       const src=document.createElement('canvas');src.width=im.width;src.height=im.height;src.getContext('2d').putImageData(im,0,0);
@@ -146,26 +166,42 @@ export function mount(root,host){
       if(safeTile.checked)weights=periodicRegionMask(weights,next.size);
       next=blendTextureRegion(prepared,next,weights);
     }
-    textureTarget(host,selected.mesh);if(selected.mesh.material!==original)fail('Material changed. Preview again.');
-    prepared=next;target=selected.mesh;before=original;installed=null;show(next);
+    textureTarget(host,selected.mesh,chosen);if(chosen!==slotValue()||selected.mesh.material!==original||((Array.isArray(original)?original[chosen]:original)!==selected.material))fail('Material changed. Preview again.');
+    preparedSlot=chosen;prepared=next;target=selected.mesh;before=original;installed=null;if(!regional)photoGeometry=null;show(next);
    }catch(e){failUI(e);}finally{working=false;generate.disabled=remote.disabled=false;region.disabled=apply.disabled=!prepared;}
  };
  generate.onclick=()=>produce(false);region.onclick=()=>produce(true);
- seamButton.onclick=()=>{try{const {mesh}=textureTarget(host,target);seamReport.textContent=JSON.stringify(pairedSeamMetrics(mesh.geometry,prepared),null,2);}catch(e){failUI(e);}};
+ photoButton.onclick=async()=>{
+  if(working)return;working=true;photoButton.disabled=generate.disabled=remote.disabled=region.disabled=apply.disabled=true;
+  try{
+   const chosen=slotValue(),{mesh}=textureTarget(host,undefined,chosen);if(Array.isArray(mesh.material))fail('Photo projection currently requires a single UV material atlas.');const original=mesh.material,stamp=geometryStamp(mesh.geometry),views=[];
+   const cameras=calibration.value.trim()?JSON.parse(calibration.value):{};
+   if(!cameras||typeof cameras!=='object'||Array.isArray(cameras)||Object.keys(cameras).some(k=>!PHOTO_AXES.includes(k)))fail('Invalid camera JSON; keys must be photo sides.');
+   for(const {axis,input} of photoInputs)if(input.files[0])views.push({axis,image:await decodeTextureImage(input.files[0],512),calibration:cameras[axis]});
+   textureTarget(host,mesh,chosen);if(chosen!==slotValue()||mesh.material!==original||!stampMatches(mesh.geometry,stamp))fail('Mesh or material changed. Preview again.');
+   const base=generateTextureSet({prompt:prompt.value,size:+size.value,seed:+seed.value});
+   const projection=projectPhotographs(mesh.geometry,base.size,base.maps.map,views,{equalizeSeams:equalize.checked});
+   if(!projection.metrics.projectedTexels)fail('No visible UV texels matched these photos.');
+   const next={...base,maps:{...base.maps,map:projection.data},method:projection.metrics.calibratedViews?'calibrated-photo-projection':'orthographic-photo-projection',warnings:[...base.warnings,'Photo base color only; matching orthographic framing or calibrated pinhole inputs required. Lighting and material properties are not recovered. Unobserved and ambiguous UVs retain estimated color.']};
+   photoGeometry=stamp;preparedSlot=chosen;prepared=next;target=mesh;before=original;installed=null;show(next);
+   photoReport.textContent=JSON.stringify({projection:projection.metrics,seamsBefore:pairedSeamMetrics(mesh.geometry,base).channels.map,seamsAfter:pairedSeamMetrics(mesh.geometry,next).channels.map},null,2);
+  }catch(e){failUI(e);}finally{working=false;photoButton.disabled=generate.disabled=remote.disabled=false;region.disabled=apply.disabled=!prepared;}
+ };
+ seamButton.onclick=()=>{try{const {mesh}=textureTarget(host,target,preparedSlot);seamReport.textContent=JSON.stringify(pairedSeamMetrics(mesh.geometry,prepared),null,2);}catch(e){failUI(e);}};
  remote.onclick=async()=>{
   if(working)return;
   try{
-   const selected=textureTarget(host),original=selected.mesh.material,request={prompt:prompt.value,seed:+seed.value};
+   const chosen=slotValue(),selected=textureTarget(host,undefined,chosen),original=selected.mesh.material,request={prompt:prompt.value,seed:+seed.value};
    if(!globalThis.confirm?.('Send this material prompt to the configured AI worker? No local images will be uploaded.'))return;
    working=true;remoteController=new AbortController();jobId=null;generate.disabled=remote.disabled=region.disabled=apply.disabled=true;cancel.disabled=false;
    const next=await workerMaterialPreview(host,request,{consent:true,signal:remoteController.signal,onStatus:s=>{status.textContent=s.state+' · '+Math.round(s.progress*100)+'% · '+s.message;},onJob:id=>jobId=id});
-   textureTarget(host,selected.mesh);if(selected.mesh.material!==original)fail('Material changed while worker ran. Preview again.');
-   prepared=next;target=selected.mesh;before=original;installed=null;show(next);
+   textureTarget(host,selected.mesh,chosen);if(chosen!==slotValue()||selected.mesh.material!==original||((Array.isArray(original)?original[chosen]:original)!==selected.material))fail('Material changed while worker ran. Preview again.');
+   preparedSlot=chosen;prepared=next;target=selected.mesh;before=original;installed=null;photoGeometry=null;show(next);
   }catch(e){failUI(e);}finally{working=false;remoteController=null;jobId=null;cancel.disabled=true;generate.disabled=remote.disabled=false;region.disabled=apply.disabled=!prepared;}
  };
  cancel.onclick=async()=>{const id=jobId;remoteController?.abort();if(id)try{await host.jobs.cancel(id);}catch(e){failUI(e);}};
 
- apply.onclick=()=>{try{applyTextureSet(host,prepared,{expectedMesh:target,expectedMaterial:before});installed=target.material;status.textContent='PBR applied; Undo restores previous material.';apply.disabled=true;save.disabled=false;}catch(e){failUI(e);}};
+ apply.onclick=()=>{try{if(preparedSlot!==slotValue())fail('Material slot changed; preview again.');if(photoGeometry&&!stampMatches(target.geometry,photoGeometry))fail('UV geometry changed; project photos again.');applyTextureSet(host,prepared,{expectedMesh:target,expectedMaterial:before,materialSlot:preparedSlot});installed=target.material;status.textContent='PBR applied; Undo restores previous material.';apply.disabled=true;save.disabled=false;}catch(e){failUI(e);}};
  async function useLibrary(fn){const store=await openAssetLibrary();try{return await fn(store);}finally{store.close();}}
  const refresh=async(offset=0)=>{
   const page=await useLibrary(store=>listMaterialAssets(store,{offset,limit:100}));
@@ -180,20 +216,28 @@ export function mount(root,host){
  libraryLoad.onclick=async()=>{
   if(working)return;
   try{
-   const selected=textureTarget(host),original=selected.mesh.material,row=catalogue[+librarySelect.value];if(!row)fail('Select a saved material.');
+   const chosen=slotValue(),selected=textureTarget(host,undefined,chosen),original=selected.mesh.material,row=catalogue[+librarySelect.value];if(!row)fail('Select a saved material.');
    working=true;libraryLoad.disabled=apply.disabled=generate.disabled=remote.disabled=region.disabled=true;
    const next=await useLibrary(store=>loadMaterialAsset(store,row));
-   textureTarget(host,selected.mesh);if(selected.mesh.material!==original)fail('Material changed during loading.');
-   prepared=next;target=selected.mesh;before=original;installed=null;show(next);
+   textureTarget(host,selected.mesh,chosen);if(chosen!==slotValue()||selected.mesh.material!==original||((Array.isArray(original)?original[chosen]:original)!==selected.material))fail('Material changed during loading.');
+   preparedSlot=chosen;prepared=next;target=selected.mesh;before=original;installed=null;photoGeometry=null;show(next);
   }catch(e){failUI(e);}finally{working=false;libraryLoad.disabled=!catalogue.length;apply.disabled=region.disabled=!prepared;generate.disabled=remote.disabled=false;}
  };
  save.onclick=async()=>{
   if(!prepared||working)return;const value=prepared;
   save.disabled=true;
-  try{const asset=await useLibrary(store=>saveMaterialAsset(store,value));await refresh();status.textContent='Standalone PBR material saved: '+asset.name+' · six map blobs.';}
+  try{
+   let authored=value,note='';
+   if(etc.checked&&!value.etcPreview){
+    const levels=await requestETC({width:value.size,height:value.size,data:value.maps.map},globalThis.NativeBridge,undefined,{flipY:false});
+    if(levels){authored={...value,etcPreview:levels};note=' Native ETC color preview saved.';}
+    else note=' Native ETC unavailable; original PNGs saved.';
+   }
+   const asset=await useLibrary(store=>saveMaterialAsset(store,authored));await refresh();status.textContent='Standalone PBR material saved: '+asset.name+' · six map blobs.'+note;
+  }
   catch(e){failUI(e);}finally{save.disabled=!prepared;}
  };
 
  height.onclick=async()=>{try{await host.exportFile('ai-height.png','image/png',await pngBytes(mapCanvas(prepared.maps.height,prepared.size)));}catch(e){failUI(e);}};
- root.append(desc,prompt,size,seed,element('p','Reference (optional)'),reference,element('p','Region mask (optional)'),mask,tileLabel,generate,remote,cancel,region,seamButton,seamReport,apply,save,height,element('p','Saved standalone PBR materials'),libraryRefresh,librarySelect,libraryPrev,libraryNext,libraryLoad,status,preview);
+ root.append(desc,prompt,size,seed,element('p','Explicit material slot (for multi-material meshes)'),slot,element('p','Reference (optional)'),reference,element('p','Region mask (optional)'),mask,tileLabel,generate,photos,remote,cancel,region,seamButton,seamReport,apply,etcLabel,save,height,element('p','Saved standalone PBR materials'),libraryRefresh,librarySelect,libraryPrev,libraryNext,libraryLoad,status,preview);
 }

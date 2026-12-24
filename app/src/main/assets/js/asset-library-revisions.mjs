@@ -39,14 +39,14 @@ export async function recoverAssetBlobs(store,manifest,{local,remote,allowRemote
  }
  return {present,recovered,missing,missingDependencies};
 }
-async function copiedRevision(store,source,changes,expectedHead){
+async function copiedRevision(store,source,changes,expectedHead,granted){
  const closure=await inspectDependencies(store,source);if(closure.missing.length)throw Error('Pinned dependencies missing');
  const blobs=new Map();for(const spec of source.blobs??[]){const bytes=await store.getBlob(spec.hash);if(!await verifiedBlob(spec,bytes))throw Error('Missing or corrupt revision blob');blobs.set(spec.hash,bytes);}
- const raw={...source,...changes};delete raw.revisionId;const manifest=await createRevision(raw);return store.saveRevision(manifest,blobs,{expectedHead});
+ const raw={...source,...changes};delete raw.revisionId;const manifest=await createRevision(raw);return store.saveRevision(manifest,blobs,{expectedHead,granted});
 }
-export async function rollbackAsset(store,assetId,toRevisionId,{expectedHead,createdAt}={}){
+export async function rollbackAsset(store,assetId,toRevisionId,{expectedHead,createdAt,granted}={}){
  if(!expectedHead)throw Error('Expected head required');const source=await store.getRevision(toRevisionId);if(!source||source.assetId!==assetId)throw Error('Cannot rollback unrelated revision');
- return copiedRevision(store,source,{parentRevisionId:expectedHead,createdAt:createdAt??new Date().toISOString()},expectedHead);
+ return copiedRevision(store,source,{parentRevisionId:expectedHead,createdAt:createdAt??new Date().toISOString()},expectedHead,granted);
 }
 export async function forkAsset(store,sourceRevisionId,{assetId,name,createdAt}={}){
  if(!assetId)throw Error('New asset ID required');let source=await store.getRevision(sourceRevisionId);if(!source||assetId===source.assetId)throw Error('Fork requires a distinct asset identity');

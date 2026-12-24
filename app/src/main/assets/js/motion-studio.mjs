@@ -32,6 +32,7 @@ export function buildPerformance(source, rig, options = {}) {
   const { overrides, align = true, dropouts = null, repair, spike = 0, smooth = 0, loopBlend = 0, footLock = false,
     slopePercent = 0, contact = {}, path = null, fps = 0, root = 'keep', reduce = false } = options;
   const report = [];
+  let contactReport = [];
   let motion = source;
   if (dropouts) {
     const found = findDropouts(motion, dropouts);
@@ -76,6 +77,7 @@ export function buildPerformance(source, rig, options = {}) {
     const floor = restFloor(rig), slope = (slopePercent || 0) / 100;
     const locked = lockFeet(result, { ...contact, ground: (x, z) => floor + slope * z });
     result = locked.motion;
+    contactReport = locked.report;
     const minimum = contact.minDuration ?? 0.1;
     for (const foot of locked.report) for (const part of [foot, foot.toe]) if (part)
       report.push(`${part.boneId}: ${part.contacts.length} contacts, slide ${fixed(part.before.drift)} → ${fixed(part.after.drift)}.` +
@@ -92,7 +94,7 @@ export function buildPerformance(source, rig, options = {}) {
     result = reduced.motion;
     report.push(`Keys ${reduced.before} → ${reduced.after}; max error ${fixed(reduced.maxPosition)} units, ${fixed(reduced.maxAngleDeg, 2)}°.`);
   }
-  return { ...result, map, report };
+  return { ...result, map, report, contactReport };
 }
 
 // Export to GLB, read it back and compare world transforms; also the project JSON form.

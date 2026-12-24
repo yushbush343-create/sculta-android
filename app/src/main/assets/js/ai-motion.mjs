@@ -2,18 +2,20 @@
 // reference motion from BVH/GLB/FBX and worker manifests → Gap6 cleanup.
 import {createRig,validateRigAnimationTracks} from './rigging-core.mjs';
 import {createAnimationTrack,animationDuration} from './animation-core.mjs';
-import {quatMultiply,quatFromAxisAngle} from './rig-contract.mjs';
+import {invert,transformPoint,quatMultiply,quatFromAxisAngle} from './rig-contract.mjs';
 import {semanticRoles,hipsOf,restFloor} from './motion-retarget.mjs';
-import {worldOf} from './motion-core.mjs';
+import {worldOf,poseSampler,timeGrid} from './motion-core.mjs';
 import {personWalk} from './gait.mjs';
 import {loadMotion} from './motion-import.mjs';
 import {buildPerformance,checkRoundTrip} from './motion-studio.mjs';
-import {lockFeet} from './motion-feet.mjs';
+import {lockFeet,slide} from './motion-feet.mjs';
 import {extractRootMotion} from './motion-root.mjs';
 import {keyStamp} from './channel-ownership.mjs';
 import {auditRigTimeline} from './skinned-clip-audit.mjs';
 import {poseSnapshot} from './skinned-pose-diagnostic.mjs';
 import {active as facialClip} from './morph.mjs';
+import {Euler,Quaternion} from '../vendor/three/build/three.module.js';
+import {colliderBounds,validateCollider} from './physics-colliders.mjs';
 
 const need=(ok,msg)=>{if(!ok)throw Error(msg);};
 const finite=(v,min,max)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
@@ -81,11 +83,129 @@ function generated(rig,intent){
  }
  return {rig,tracks,duration,fps:frames/duration,warnings:['Local constrained procedural motion; not neural motion inference.']};
 }
+// Match native poseRig's authored XYZ joint limit convention. Constrain the
+// stored tracks too, so export and round-trip do not bypass viewport limits.
+function constrainTrackKeys(rig,tracks,jointLimits,report){
+ if(jointLimits==null)return tracks;
+ need(typeof jointLimits==='object'&&!Array.isArray(jointLimits),'Invalid joint limits.');
+ for(const [id,value] of Object.entries(jointLimits))need(rig.boneIndexById.has(id)&&finite(value,0,180),'Invalid joint limit for '+id+'.');
+ return tracks.map(t=>{
+  const limit=Object.hasOwn(jointLimits,t.objectId)?jointLimits[t.objectId]:180;
+  if(limit>=180)return t;
+  const max=limit*Math.PI/180,q=new Quaternion(),e=new Euler(),clamp=v=>Math.max(-max,Math.min(max,v));let changed=0;
+  const keys=t.keyframes.map(k=>{
+   q.fromArray(k.transform.quaternion);e.setFromQuaternion(q,'XYZ');
+   const x=clamp(e.x),y=clamp(e.y),z=clamp(e.z);
+   if(Math.max(Math.abs(e.x-x),Math.abs(e.y-y),Math.abs(e.z-z))<1e-10)return k;
+   changed++;q.setFromEuler(e.set(x,y,z,'XYZ'));
+   return {...k,transform:{...k.transform,quaternion:q.toArray()}};
+  });
+  if(changed)report.push('Joint limits: '+t.objectId+' '+changed+' authored keys clamped to ±'+limit+'° per XYZ axis.');
+  return changed?createAnimationTrack(t.objectId,keys,t.step):t;
+ });
+}
+// Keep original contact spans; redetecting after a bad clamp would simply
+// drop moving contacts and hide regressions. Twice-rate sampling catches
+// errors between retained keys, without claiming continuous collision safety.
+function finalContactAudit(motion,contacts,referenceFrame){
+ const {rig}=motion, floor=restFloor(rig),rest=worldOf(rig).positions;
+ const count=Math.min(9999,Math.max(1,Math.round(motion.duration*motion.fps*2)));
+ need((count+1)*rig.bones.length<=MAX_KEYS*2,'Contact audit exceeds bounded sample budget.');
+ const times=timeGrid(motion.duration,count/motion.duration),sample=poseSampler(motion);
+ const parts=contacts.flatMap(c=>[c,c.toe].filter(Boolean));
+ const positions=new Map(parts.map(c=>[c.boneId,[]]));
+ for(const t of times){
+  const now=worldOf(rig,sample(t)).positions;
+  for(const c of parts)positions.get(c.boneId).push(now.get(c.boneId));
+ }
+ const feet=parts.map(c=>{
+  const clearance=rest.get(c.boneId)[1]-floor,points=positions.get(c.boneId);
+  const spans=c.contacts.map(([a,b])=>[Math.max(0,Math.ceil(a/motion.duration*count-1e-8)),Math.min(count,Math.floor(b/motion.duration*count+1e-8))]).filter(([a,b])=>a<=b);
+  return {boneId:c.boneId,contacts:spans.length,drift:slide(points,spans).drift,
+   penetration:Math.max(0,...points.map(p=>floor+clearance-p[1]))};
+ });
+ return {referenceFrame,samples:times.length,feet,maxDrift:Math.max(0,...feet.map(f=>f.drift)),maxPenetration:Math.max(0,...feet.map(f=>f.penetration))};
+}
+// Conservative sampled bone-segment vs expanded static world AABB audit.
+// Expansion is an L-infinity envelope, not an exact capsule or deformed skin.
+function segmentBox(a,b,box,radius){
+ let lo=0,hi=1;
+ for(let k=0;k<3;k++){
+  const d=b[k]-a[k],min=box.min[k]-radius,max=box.max[k]+radius;
+  if(Math.abs(d)<1e-12){if(a[k]<min||a[k]>max)return false;continue;}
+  const u=(min-a[k])/d,v=(max-a[k])/d;
+  lo=Math.max(lo,Math.min(u,v));hi=Math.min(hi,Math.max(u,v));if(lo>hi)return false;
+ }
+ return true;
+}
+function auditStaticCollision(motion,options){
+ const {scene,worldMatrix,radius=.02,reject=false,maxRootShift=0}=options;
+ need(finite(maxRootShift,0,2),'Root collision relocation bound must be 0–2 world units.');
+ need(scene&&Array.isArray(scene.bodies)&&Array.isArray(scene.colliders)&&scene.bodies.length<=4096&&scene.colliders.length<=4096,'Invalid physics scene for collision audit.');
+ need(Array.isArray(worldMatrix)&&worldMatrix.length===16&&worldMatrix.every(Number.isFinite)&&finite(radius,0,1),'Invalid collision audit transform or margin.');
+ const bodies=new Map(scene.bodies.map(b=>[b.id,b])),boxes=[],explicitOwners=new Set(scene.colliders.map(c=>c.bodyId));
+ const add=(c,body)=>{
+  if(c.sensor||c.shape!=='box')return;
+  need(validateCollider(c,'static').ok,'Invalid static box collider '+c.id);
+  const box=colliderBounds(c,body);
+  need([...box.min,...box.max].every(Number.isFinite),'Invalid static collider transform.');
+  boxes.push({id:c.id,...box});
+ };
+ for(const c of scene.colliders){const body=bodies.get(c.bodyId);if(body?.mode==='static')add(c,body);}
+ for(const b of scene.bodies)if(b.mode==='static'&&b.shape==='box'&&!explicitOwners.has(b.id))add({id:b.id,shape:'box',halfExtents:b.size?.map(s=>s/2)},b);
+ const {rig}=motion,edges=rig.bones.filter(b=>b.parentId),times=timeGrid(motion.duration,Math.min(motion.fps*2,9999/motion.duration));
+ need(edges.length*times.length*Math.max(1,boxes.length)<=2000000,'Scene collision audit exceeds bounded sample/box budget.');
+ // Cache sampled world segments once. Candidate offsets do not change
+ // joint shapes or their horizontal travel relative to original foot plants.
+ const sample=poseSampler(motion),segments=[];
+ for(const time of times){
+  const positions=worldOf(rig,sample(time)).positions;
+  for(const b of edges)segments.push({time,boneId:b.id,a:transformPoint(worldMatrix,positions.get(b.parentId)),b:transformPoint(worldMatrix,positions.get(b.id))});
+ }
+ function measure(offset){
+  let hits=0,first=null;
+  for(const seg of segments){
+   const a=seg.a.map((v,k)=>v+offset[k]),b=seg.b.map((v,k)=>v+offset[k]);
+   for(const box of boxes)if(segmentBox(a,b,box,radius)){hits++;first??={time:seg.time,boneId:seg.boneId,colliderId:box.id};}
+  }
+  return {hits,first};
+ }
+ const before=measure([0,0,0]);let after=before,rootShift=[0,0,0],attempts=0;
+ if(before.hits&&maxRootShift>0){
+  // 8 directions x 4 distances, smallest displacement first. Bound total
+  // work and report an unresolved collision rather than silently widening.
+  need(segments.length*Math.max(1,boxes.length)*33<=4000000,'Root collision search exceeds bounded work budget.');
+  outer:for(let ring=1;ring<=4;ring++)for(let dir=0;dir<8;dir++){
+   const angle=dir*Math.PI/4,d=maxRootShift*ring/4,offset=[Math.cos(angle)*d,0,Math.sin(angle)*d];
+   attempts++;const found=measure(offset);
+   if(found.hits===0){rootShift=offset;after=found;break outer;}
+  }
+ }
+ const result={...after,beforeHits:before.hits,rootShift,attempts,staticBoxes:boxes.length,samples:times.length,radius,method:'sampled bone segments against expanded static world AABBs, not skinned mesh or continuous collision; dynamic, sensor, non-box and self-collision excluded'};
+ if(reject)need(!result.hits,'Motion intersects static collider '+before.first?.colliderId+' (sampled skeletal proxy); no safe bounded relocation found.');
+ return result;
+}
+function relocateRoot(motion,worldMatrix,shift){
+ if(!shift.some(Boolean))return motion;
+ const origin=transformPoint(invert(worldMatrix),[0,0,0]),point=transformPoint(invert(worldMatrix),shift),delta=point.map((v,k)=>v-origin[k]);
+ need(delta.every(Number.isFinite),'Cannot relocate root through singular world transform.');
+ // Only a horizontal rig-space offset preserves ground/foot clearance.
+ need(Math.abs(delta[1])<1e-7,'Horizontal world relocation would change rig floor clearance; use upright parent transform.');
+ const {rig}=motion,root=rig.bones[rig.boneIndexById.get(rig.rootId)],track=motion.tracks.find(t=>t.objectId===root.id);
+ const keys=(track?.keyframes??[0,motion.duration].map(time=>({time,transform:root.restTransform}))).map(k=>({...k,transform:{...k.transform,position:k.transform.position.map((v,i)=>v+delta[i])}}));
+ need(motion.tracks.filter(t=>t.objectId!==root.id).reduce((sum,t)=>sum+t.keyframes.length,keys.length)<=MAX_KEYS,'Root relocation exceeds key budget.');
+ const next=createAnimationTrack(root.id,keys,track?.step);
+ return {...motion,tracks:validateRigAnimationTracks(rig,[...motion.tracks.filter(t=>t.objectId!==root.id),next])};
+}
+
 export async function prepareMotion(rig,args={}){
  const {prompt='wave',reference,root,footLock=false,overrides}=args;
  need(root==null||['keep','bone','in-place'].includes(root),'Unknown root motion mode.');
  need(rig.bones.length<=MAX_BONES,'Motion target exceeds bone budget.');
  const intent=reference?null:motionIntent(prompt);
+ const mode=root??intent?.root??'keep';
+ for(const key of ['maxFootDrift','maxFootPenetration'])if(args[key]!=null)need(footLock&&finite(args[key],0,1000),'Invalid '+key+' bound (enable foot lock and supply 0–1000 rig units).');
+ need(args.maxFootDrift==null||mode!=='in-place','A planted drift bound requires travelling motion; in-place slides by design.');
  if(reference)need(reference.rig.bones.length<=MAX_BONES&&reference.duration<=120&&reference.fps<=60&&Math.round(reference.duration*reference.fps+1)*(reference.rig.bones.length+rig.bones.length)<=MAX_KEYS,'Reference retarget exceeds bounded frame or bone budget; trim/downsample first.');
  let result=reference?buildPerformance(reference,rig,{overrides,footLock,root:root==='in-place'?'inPlace':root??'keep',reduce:true}):generated(rig,intent);
  // Use the same cleanup as captured motion. Ground locking samples travelling
@@ -94,15 +214,39 @@ export async function prepareMotion(rig,args={}){
   const report=[...result.warnings];
   if(footLock&&intent.preset==='walk'){
    const out=lockFeet(result,{ground:()=>restFloor(rig)});
-   result=out.motion;
+   result={...out.motion,contactReport:out.report};
    for(const f of out.report)report.push(f.boneId+': '+f.contacts.length+' contacts; slide '+f.before.drift.toFixed(4)+' → '+f.after.drift.toFixed(4)+' m.');
   }
-  const mode=root??intent.root;
   if(mode!=='keep'&&intent.preset==='walk')result=extractRootMotion(result,hipsOf(rig),{mode:mode==='in-place'?'inPlace':mode}).motion;
   result={...result,report};
  }
  need(result.tracks.reduce((s,t)=>s+t.keyframes.length,0)<=MAX_KEYS,'Generated motion exceeds key budget.');
- return {...result,tracks:validateRigAnimationTracks(rig,result.tracks)};
+ const report=[...(result.report??[])],tracks=constrainTrackKeys(rig,result.tracks,args.jointLimits,report);
+ let motion={...result,report,tracks:validateRigAnimationTracks(rig,tracks)};
+ if(args.sceneCollision){
+  const audit=auditStaticCollision(motion,args.sceneCollision);
+  if(audit.rootShift.some(Boolean)){
+   motion=relocateRoot(motion,args.sceneCollision.worldMatrix,audit.rootShift);
+   const checked=auditStaticCollision(motion,{...args.sceneCollision,maxRootShift:0});
+   need(checked.hits===0,'Relocated authored root did not clear sampled static collider.');
+  }
+  motion.collisionAudit=audit;
+  report.push('Static collision proxy: '+audit.beforeHits+' → '+audit.hits+' sampled segment-box intersections across '+audit.staticBoxes+' boxes; '+audit.method+'.');
+  if(audit.rootShift.some(Boolean))report.push('Proposed whole-clip horizontal root relocation '+audit.rootShift.map(v=>v.toFixed(4)).join(', ')+' world units; does not reroute path or alter articulation.');
+ }
+ if(footLock&&result.contactReport?.length){
+  const contactAudit=finalContactAudit(motion,result.contactReport,mode==='in-place'?'in-place':'travelling');
+  motion.contactAudit=contactAudit;
+  report.push('Final sampled foot contact ('+contactAudit.referenceFrame+'): max planted drift '+contactAudit.maxDrift.toFixed(4)+', max ankle/toe floor-clearance proxy violation '+contactAudit.maxPenetration.toFixed(4)+' rig units; not mesh/obstacle collision.');
+  if(mode==='in-place')report.push('In-place motion slides unless travelling displacement is restored.');
+  if(args.maxFootDrift!=null){
+   need(contactAudit.feet.some(f=>f.contacts>0),'Cannot verify drift bound without detected contacts.');
+   need(contactAudit.maxDrift<=args.maxFootDrift,'Final planted drift exceeds configured bound.');
+  }
+  if(args.maxFootPenetration!=null)need(contactAudit.maxPenetration<=args.maxFootPenetration,'Final floor clearance exceeds configured penetration bound.');
+ }else need(args.maxFootDrift==null&&args.maxFootPenetration==null,'Foot clearance bounds require a supported foot-lock motion.');
+
+ return motion;
 }
 function selected(host){
  const v=host.view(),mesh=v?.selectedObject,state=v?.riggedMeshes?.get(mesh);
@@ -128,7 +272,7 @@ export function applyAiMotion(host,v,mesh,state,result,granted){
  install(v,state,tracks,new Map(state.rig.bones.map(b=>[b.id,b.restTransform])),[],0);}
  catch(error){if(clip!==undefined&&v.importedClip!==clip)v.bindImportedClip(clip);install(v,state,old,poses,events,time);throw error;}
  v.editHistory.push(entry);v.trimEditHistory();v.hasEdits=true;refresh(v);host.checkpoint?.();
- return {tracks:tracks.size,keys:result.tracks.reduce((s,t)=>s+t.keyframes.length,0),duration:result.duration,report:result.report};
+ return {tracks:tracks.size,keys:result.tracks.reduce((s,t)=>s+t.keyframes.length,0),duration:result.duration,report:result.report,contactAudit:result.contactAudit,collisionAudit:result.collisionAudit};
 }
 export function swapAiMotionHistory(v,entry){
  const {mesh,state}=entry;
@@ -139,9 +283,21 @@ export function swapAiMotionHistory(v,entry){
 }
 async function prepareSelected(host,args,granted,reference){
  const {v,mesh,state}=selected(host),before=keyStamp(state.tracks);
- const result=await prepareMotion(state.rig,{...args,reference});
+ const readLimits=()=>Object.fromEntries([...state.bones].filter(([,bone])=>Number.isFinite(bone.userData?.limit)).map(([id,bone])=>[id,bone.userData.limit]));
+ const collisionSnapshot=()=>{
+  if(!args.checkStaticCollision)return undefined;
+  const physics=globalThis.__gap7Physics?.host;
+  need(physics?.getScene,'Static physics scene unavailable.');
+  const parent=state.bones.get(state.rig.rootId)?.parent;
+  need(parent?.matrixWorld,'Rig world transform unavailable.');
+  parent.updateWorldMatrix(true,false);
+  return {scene:physics.getScene(),worldMatrix:parent.matrixWorld.toArray(),radius:args.collisionMargin??.02,maxRootShift:args.maxRootShift??0,reject:!args.preview};
+ };
+ const jointLimits=readLimits(),sceneCollision=collisionSnapshot(),result=await prepareMotion(state.rig,{...args,reference,jointLimits,sceneCollision});
+ if(sceneCollision)need(JSON.stringify({...collisionSnapshot(),reject:sceneCollision.reject})===JSON.stringify(sceneCollision),'Static collision scene or rig transform changed; retry.');
+ need(JSON.stringify(readLimits())===JSON.stringify(jointLimits),'Joint limits changed during preparation; retry.');
  need(keyStamp(state.tracks)===before,'Rig keys changed during preparation; retry.');
- if(args.preview===true)return {duration:result.duration,tracks:result.tracks.length,keys:result.tracks.reduce((s,t)=>s+t.keyframes.length,0),report:result.report};
+ if(args.preview===true)return {duration:result.duration,tracks:result.tracks.length,keys:result.tracks.reduce((s,t)=>s+t.keyframes.length,0),report:result.report,contactAudit:result.contactAudit,collisionAudit:result.collisionAudit};
  need(args.replace===true,'Explicitly approve replacing the selected rig keys.');
  return applyAiMotion(host,v,mesh,state,result,granted);
 }
@@ -164,9 +320,9 @@ export async function diagnoseSelectedRig(host){
 }
 export const tools=[
  {name:'ai_motion_intent',description:'Interpret supported constrained local motion prompt. Not neural inference.',read:true,properties:{prompt:{type:'string'}},required:['prompt'],run:(_host,args)=>motionIntent(args.prompt)},
- {name:'ai_motion_preview',description:'Preview procedural motion key count and cleanup metrics for selected rig, without mutation.',read:true,properties:{prompt:{type:'string'},root:{type:'string',enum:['keep','bone','in-place']},footLock:{type:'boolean'}},required:['prompt'],run:(host,args)=>prepareSelected(host,{...args,preview:true},()=>{})},
- {name:'ai_motion_apply',description:'Apply editable procedural motion to selected rig. Replaces bone keys, requires explicit approval, supports undo/redo.',properties:{prompt:{type:'string'},root:{type:'string',enum:['keep','bone','in-place']},footLock:{type:'boolean'},replace:{type:'boolean'}},required:['prompt','replace'],run:prepareSelected},
- {name:'ai_motion_worker_apply',description:'Apply verified motion JSON asset from succeeded worker job to selected rig through retargeting. Requires explicit replacement.',properties:{id:{type:'string'},asset:{type:'string'},root:{type:'string',enum:['keep','bone','in-place']},footLock:{type:'boolean'},replace:{type:'boolean'}},required:['id','asset','replace'],run:async(host,args,granted)=>{
+ {name:'ai_motion_preview',description:'Preview procedural motion key count and cleanup metrics for selected rig, without mutation.',read:true,properties:{prompt:{type:'string'},root:{type:'string',enum:['keep','bone','in-place']},footLock:{type:'boolean'},checkStaticCollision:{type:'boolean'},collisionMargin:{type:'number',minimum:0,maximum:1},maxRootShift:{type:'number',minimum:0,maximum:2},maxFootDrift:{type:'number',minimum:0,maximum:1000},maxFootPenetration:{type:'number',minimum:0,maximum:1000}},required:['prompt'],run:(host,args)=>prepareSelected(host,{...args,preview:true},()=>{})},
+ {name:'ai_motion_apply',description:'Apply editable procedural motion to selected rig. Replaces bone keys, requires explicit approval, supports undo/redo.',properties:{prompt:{type:'string'},root:{type:'string',enum:['keep','bone','in-place']},footLock:{type:'boolean'},checkStaticCollision:{type:'boolean'},collisionMargin:{type:'number',minimum:0,maximum:1},maxRootShift:{type:'number',minimum:0,maximum:2},maxFootDrift:{type:'number',minimum:0,maximum:1000},maxFootPenetration:{type:'number',minimum:0,maximum:1000},replace:{type:'boolean'}},required:['prompt','replace'],run:prepareSelected},
+ {name:'ai_motion_worker_apply',description:'Apply verified motion JSON asset from succeeded worker job to selected rig through retargeting. Requires explicit replacement.',properties:{id:{type:'string'},asset:{type:'string'},root:{type:'string',enum:['keep','bone','in-place']},footLock:{type:'boolean'},checkStaticCollision:{type:'boolean'},collisionMargin:{type:'number',minimum:0,maximum:1},maxRootShift:{type:'number',minimum:0,maximum:2},maxFootDrift:{type:'number',minimum:0,maximum:1000},maxFootPenetration:{type:'number',minimum:0,maximum:1000},replace:{type:'boolean'}},required:['id','asset','replace'],run:async(host,args,granted)=>{
   need(args.replace===true,'Explicitly approve replacing the selected rig keys.');need(host.jobs,'Configure worker first.');
   const {v,mesh,state}=selected(host),prior=keyStamp(state.tracks);
   const status=await host.jobs.status(args.id),asset=status.manifest?.assets?.find(a=>a.name===args.asset&&a.kind==='motion');
@@ -187,8 +343,11 @@ export function mount(root,host){
  const prompt=field(root,'Local motion prompt','input',{value:'wave',maxLength:300}),feet=field(root,'Lock feet during walk/reference','input',{type:'checkbox'}),mode=field(root,'Root','select');
  for(const x of ['keep','in-place','bone']){const o=document.createElement('option');o.value=o.textContent=x;mode.append(o);}
  const file=field(root,'Reference BVH, GLB, FBX','input',{type:'file',accept:'.bvh,.glb,.fbx,.gltf'}),scale=field(root,'Reference scale','input',{type:'number',min:'0.0001',max:'1000',step:'any',value:'1'}),overrides=field(root,'Manual bone map (JSON)','textarea',{value:'{}',rows:3}),status=document.createElement('pre');status.style.whiteSpace='pre-wrap';
- const options=()=>({prompt:prompt.value,root:mode.value,footLock:feet.checked});
- const confirmKeys=()=>{need(window.confirm('Replace currently authored bone keys? Main Undo will restore them.'),'Cancelled.');};
+ const drift=field(root,'Maximum planted drift (optional rig units)','input',{type:'number',min:'0',max:'1000',step:'any'}),penetration=field(root,'Maximum floor proxy penetration (optional rig units)','input',{type:'number',min:'0',max:'1000',step:'any'});
+ const collision=field(root,'Check static physics boxes (skeletal proxy)','input',{type:'checkbox'}),margin=field(root,'Static collision margin (world units)','input',{type:'number',min:'0',max:'1',step:'any',value:'.02'});
+ const relocate=field(root,'Maximum horizontal whole-clip relocation (world units; 0 disables)','input',{type:'number',min:'0',max:'2',step:'any',value:'0'});
+ const options=()=>({maxRootShift:relocate.valueAsNumber,checkStaticCollision:collision.checked,collisionMargin:margin.valueAsNumber,prompt:prompt.value,root:mode.value,footLock:feet.checked,maxFootDrift:drift.value===''?undefined:drift.valueAsNumber,maxFootPenetration:penetration.value===''?undefined:penetration.valueAsNumber});
+ const confirmKeys=()=>{need(window.confirm('Replace currently authored bone keys? '+(collision.checked&&relocate.valueAsNumber>0?'Allow whole-clip horizontal root relocation up to '+relocate.valueAsNumber+' world units. ':'')+'Main Undo will restore them.'),'Cancelled.');};
  action(root,'Preview local motion',()=>prepareSelected(host,{...options(),preview:true},()=>{}),status);
  action(root,'Apply local motion',()=>{confirmKeys();return prepareSelected(host,{...options(),replace:true},()=>{});},status);
  action(root,'Retarget reference motion',async()=>{

@@ -164,6 +164,47 @@ export const AI_TOOL_DEFINITIONS=[
   }
  },
  {
+  "name": "sculta_ai_stereo_submit",
+  "description": "Start calibrated rectified stereo surface reconstruction. Stereo JSON specifies left/right file IDs, fx/fy/cx/cy pixels, baseline in world units, minDisparity and maxDisparity. Or use groups JSON: [{stereo,cameraToWorld:{rotation:[9 row-major values],translation:[x,y,z]}}] with voxelSize. Explicit upload consent required.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "stereo": {
+     "type": "string"
+    },
+    "groups": {
+     "type": "string"
+    },
+    "voxelSize": {
+     "type": "number",
+     "minimum": 0.000001,
+     "maximum": 1000
+    },
+    "files": {
+     "type": "string"
+    },
+    "seed": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 2147483647
+    },
+    "idempotencyKey": {
+     "type": "string"
+    },
+    "consent": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "files",
+    "idempotencyKey",
+    "consent"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
   "name": "sculta_ai_reconstruct_apply",
   "description": "Insert validated reconstruction mesh from a completed worker job as one undoable scene edit.",
   "read": false,
@@ -192,6 +233,39 @@ export const AI_TOOL_DEFINITIONS=[
   }
  },
  {
+  "name": "sculta_ai_rig_pose_diagnose",
+  "description": "Read selected rigged mesh current-pose topology, skin-weight normalization, bone references, morph data and deformation strain. Does not mutate the selected mesh or skeleton.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_rig_lod_audit",
+  "description": "Audit read-only decimated rig candidate on current and two isolated sampled joint poses. Does not insert a mesh or modify live rig.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "ratio": {
+     "type": "number",
+     "minimum": 0.2,
+     "maximum": 0.9
+    },
+    "maxError": {
+     "type": "number",
+     "minimum": 0.00001,
+     "maximum": 0.1
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
   "name": "sculta_ai_mesh_repair_copy",
   "description": "Insert a repaired static mesh copy; remove duplicate/degenerate triangles and compact vertices. Refuses rigged, textured and specialized editor data. Original remains unchanged.",
   "read": false,
@@ -204,18 +278,32 @@ export const AI_TOOL_DEFINITIONS=[
  },
  {
   "name": "sculta_ai_mesh_fill_hole_copy",
-  "description": "After explicit confirmation, cap one isolated convex planar boundary on a small untextured static mesh, producing a separate undoable copy. Rejects UV/rig data or uncertain topology.",
+  "description": "After explicit confirmation, cap one isolated simple planar boundary or all (up to four) confirmed unintended rims on a small untextured static mesh, producing a separate undoable copy. Rejects UV/rig data or uncertain topology.",
   "read": false,
   "inputSchema": {
    "type": "object",
    "properties": {
     "confirmHole": {
      "type": "boolean"
+    },
+    "allHoles": {
+     "type": "boolean"
     }
    },
    "required": [
     "confirmHole"
    ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_mesh_winding_copy",
+  "description": "Repair inconsistent shared-edge winding on a static indexed mesh copy, preserving original vertex and face data. Does not infer outward orientation; rejects rigged/protected data.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
    "additionalProperties": false
   }
  },
@@ -263,11 +351,15 @@ export const AI_TOOL_DEFINITIONS=[
  },
  {
   "name": "sculta_ai_reconstruct_quad_copy",
-  "description": "Pair all compatible source triangles into a native editable quad-panel copy preserving positions, UVs and face attributes. Refuses incomplete pairing, not arbitrary anatomical retopology.",
+  "description": "Pair all compatible source triangles into a native editable quad-panel copy preserving positions, UVs and face attributes. Optional guideEdges JSON array of source vertex-ID pairs protects existing edge flow. Refuses incomplete pairing.",
   "read": false,
   "inputSchema": {
    "type": "object",
-   "properties": {},
+   "properties": {
+    "guideEdges": {
+     "type": "string"
+    }
+   },
    "required": [],
    "additionalProperties": false
   }
@@ -471,6 +563,29 @@ export const AI_TOOL_DEFINITIONS=[
     },
     "footLock": {
      "type": "boolean"
+    },
+    "checkStaticCollision": {
+     "type": "boolean"
+    },
+    "collisionMargin": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "maxRootShift": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 2
+    },
+    "maxFootDrift": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1000
+    },
+    "maxFootPenetration": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1000
     }
    },
    "required": [
@@ -499,6 +614,29 @@ export const AI_TOOL_DEFINITIONS=[
     },
     "footLock": {
      "type": "boolean"
+    },
+    "checkStaticCollision": {
+     "type": "boolean"
+    },
+    "collisionMargin": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "maxRootShift": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 2
+    },
+    "maxFootDrift": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1000
+    },
+    "maxFootPenetration": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1000
     },
     "replace": {
      "type": "boolean"
@@ -534,6 +672,29 @@ export const AI_TOOL_DEFINITIONS=[
     },
     "footLock": {
      "type": "boolean"
+    },
+    "checkStaticCollision": {
+     "type": "boolean"
+    },
+    "collisionMargin": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "maxRootShift": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 2
+    },
+    "maxFootDrift": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1000
+    },
+    "maxFootPenetration": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1000
     },
     "replace": {
      "type": "boolean"
@@ -576,6 +737,11 @@ export const AI_TOOL_DEFINITIONS=[
   "inputSchema": {
    "type": "object",
    "properties": {
+    "materialSlot": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 255
+    },
     "prompt": {
      "type": "string",
      "maxLength": 1000
@@ -616,6 +782,11 @@ export const AI_TOOL_DEFINITIONS=[
   "inputSchema": {
    "type": "object",
    "properties": {
+    "materialSlot": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 255
+    },
     "prompt": {
      "type": "string",
      "maxLength": 1000
@@ -813,6 +984,601 @@ export const AI_TOOL_DEFINITIONS=[
    },
    "required": [
     "id"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_keyframe_plan",
+  "description": "Preview recording current object transform or deleting exact native object keyframe; leaves unrelated keys and pose untouched.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "action": {
+     "type": "string",
+     "enum": [
+      "add",
+      "delete"
+     ]
+    },
+    "time": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 3600
+    }
+   },
+   "required": [
+    "id",
+    "action",
+    "time"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_keyframe_apply",
+  "description": "Apply reviewed object key add/replace/delete on exact track, pose and playhead with native undo history.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "action": {
+     "type": "string",
+     "enum": [
+      "add",
+      "delete"
+     ]
+    },
+    "time": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 3600
+    },
+    "token": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    }
+   },
+   "required": [
+    "id",
+    "action",
+    "time",
+    "token"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_material_plan",
+  "description": "Preview native single-slot PBR material properties on the explicit selected object without conversion, texture replacement or mutation.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "color": {
+     "type": "string",
+     "pattern": "^#[0-9a-fA-F]{6}$",
+     "maxLength": 7
+    },
+    "metalness": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "roughness": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "opacity": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "transparent": {
+     "type": "boolean"
+    },
+    "emissive": {
+     "type": "string",
+     "pattern": "^#[0-9a-fA-F]{6}$",
+     "maxLength": 7
+    },
+    "emissiveIntensity": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 8
+    }
+   },
+   "required": [
+    "id"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_material_apply",
+  "description": "Apply reviewed native PBR material property changes on unchanged explicit selected object; uses native material history.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "color": {
+     "type": "string",
+     "pattern": "^#[0-9a-fA-F]{6}$",
+     "maxLength": 7
+    },
+    "metalness": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "roughness": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "opacity": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "transparent": {
+     "type": "boolean"
+    },
+    "emissive": {
+     "type": "string",
+     "pattern": "^#[0-9a-fA-F]{6}$",
+     "maxLength": 7
+    },
+    "emissiveIntensity": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 8
+    },
+    "token": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    }
+   },
+   "required": [
+    "id",
+    "token"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_asset_favorite",
+  "description": "Set local favorite flag for an explicit asset at the exact expected immutable head. Reviewed IndexedDB transaction; no cloud or scene edit.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "assetId": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "revisionId": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    },
+    "favorite": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "assetId",
+    "revisionId",
+    "favorite"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_asset_pin",
+  "description": "Pin a historical immutable asset revision for local use, or explicitly unpin. Reviewed transaction at expected head.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "assetId": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "revisionId": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    },
+    "pinRevision": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    },
+    "unpin": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "assetId",
+    "revisionId"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_asset_rollback",
+  "description": "Restore an earlier revision as a new immutable child revision at the expected current head. Previous revisions retained; reviewed local transaction.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "assetId": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "revisionId": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    },
+    "restoreRevision": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    }
+   },
+   "required": [
+    "assetId",
+    "revisionId",
+    "restoreRevision"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_layer_query",
+  "description": "Inspect the actual selected sculpt mesh layer stack and return a digest without leaking raw sculpt buffers.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    }
+   },
+   "required": [
+    "id"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_layer_apply",
+  "description": "Apply a reviewed native sculpt-layer action to the inspected explicit selected mesh. Uses existing sculpt history.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "token": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    },
+    "action": {
+     "type": "string",
+     "enum": [
+      "select",
+      "rename",
+      "opacity",
+      "lock",
+      "move",
+      "add",
+      "duplicate",
+      "toggleVisibility",
+      "splitMask",
+      "mirrorX",
+      "merge",
+      "remove",
+      "bake"
+     ]
+    },
+    "index": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 7
+    },
+    "name": {
+     "type": "string",
+     "maxLength": 32,
+     "minLength": 1
+    },
+    "opacity": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "locked": {
+     "type": "boolean"
+    },
+    "direction": {
+     "type": "integer",
+     "enum": [
+      -1,
+      1
+     ]
+    }
+   },
+   "required": [
+    "id",
+    "token",
+    "action"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_component_query",
+  "description": "Inspect bounded explicit vertex, edge or face IDs on an independent static mesh UUID; return geometry/selection digest.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "mode": {
+     "type": "string",
+     "enum": [
+      "vertex",
+      "edge",
+      "face"
+     ]
+    },
+    "offset": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 1000000
+    },
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 100
+    }
+   },
+   "required": [
+    "id",
+    "mode"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_component_select",
+  "description": "Select a bounded list of explicit component IDs in the real editor using the current inspection digest. Requires review.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "mode": {
+     "type": "string",
+     "enum": [
+      "vertex",
+      "edge",
+      "face"
+     ]
+    },
+    "ids": {
+     "type": "string",
+     "maxLength": 8192,
+     "minLength": 1
+    },
+    "token": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    }
+   },
+   "required": [
+    "id",
+    "mode",
+    "ids",
+    "token"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_model_plan",
+  "description": "Preview a native safe mesh editing operation on the selected explicit UUID and component IDs; returns exact reviewed digest.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "operation": {
+     "type": "string",
+     "enum": [
+      "normals",
+      "cleanup",
+      "separate",
+      "refine",
+      "ring",
+      "slide",
+      "loop",
+      "knife",
+      "dissolve",
+      "merge",
+      "bridge",
+      "fill",
+      "snap",
+      "soft"
+     ]
+    },
+    "minEdge": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 10000
+    },
+    "distance": {
+     "type": "number",
+     "minimum": 0.000001,
+     "maximum": 10000
+    },
+    "axis": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 2
+    },
+    "fraction": {
+     "type": "number",
+     "minimum": 0.000001,
+     "maximum": 0.999999
+    },
+    "x": {
+     "type": "number",
+     "minimum": -10000,
+     "maximum": 10000
+    },
+    "y": {
+     "type": "number",
+     "minimum": -10000,
+     "maximum": 10000
+    },
+    "z": {
+     "type": "number",
+     "minimum": -10000,
+     "maximum": 10000
+    }
+   },
+   "required": [
+    "id",
+    "operation"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_model_apply",
+  "description": "Run a previously previewed native mesh operation on the unchanged target and component selection, with one native undo item.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "operation": {
+     "type": "string",
+     "enum": [
+      "normals",
+      "cleanup",
+      "separate",
+      "refine",
+      "ring",
+      "slide",
+      "loop",
+      "knife",
+      "dissolve",
+      "merge",
+      "bridge",
+      "fill",
+      "snap",
+      "soft"
+     ]
+    },
+    "minEdge": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 10000
+    },
+    "distance": {
+     "type": "number",
+     "minimum": 0.000001,
+     "maximum": 10000
+    },
+    "axis": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 2
+    },
+    "fraction": {
+     "type": "number",
+     "minimum": 0.000001,
+     "maximum": 0.999999
+    },
+    "x": {
+     "type": "number",
+     "minimum": -10000,
+     "maximum": 10000
+    },
+    "y": {
+     "type": "number",
+     "minimum": -10000,
+     "maximum": 10000
+    },
+    "z": {
+     "type": "number",
+     "minimum": -10000,
+     "maximum": 10000
+    },
+    "token": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    }
+   },
+   "required": [
+    "id",
+    "operation",
+    "token"
    ],
    "additionalProperties": false
   }

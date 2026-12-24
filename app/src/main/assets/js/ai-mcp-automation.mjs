@@ -1,5 +1,13 @@
 // Gap 14: explicit-target and bounded editor operations. All model-generated
 // inputs are untrusted data; do not dispatch arbitrary functions or scripts.
+import {applyReviewedObjectTrack} from './gap19-host.mjs';
+import {createAnimationTrack,upsertKeyframe} from './animation-core.mjs';
+import {updateMaterialSettings} from './material-core.mjs';
+import {buildMeshTopology} from './mesh-edit-core.mjs';
+import {layersFor,changeLayers} from './sculpt-layers.mjs';
+import {faces} from './morph.mjs';
+import {regions} from './regions.mjs';
+import {levelsFor} from './multires.mjs';
 import {organization,visibleInScene} from './outliner.mjs';
 import {stamp} from './history.mjs';
 import {collectSceneItems} from './scene-tree.mjs';
@@ -226,8 +234,159 @@ async function still(host,args,granted){
   const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('PNG encoding failed.')),'image/png'));require(blob.size<=4*1024*1024,'AI_INVALID','PNG exceeds MCP response limit.');granted();return {mimeType:'image/png',encoding:'base64',data:bytesToBase64(new Uint8Array(await blob.arrayBuffer())),width:result.width,height:result.height,metadata:result.metadata};
  }finally{clearTimeout(timeout);}
 }
+// Explicit indices are valid only on the exact geometry and editor selection
+// inspected by the caller. No synthetic pointer events or unrestricted tool dispatch.
+function componentStage(host,id){
+ const v=idlePreview(host);eligible(v,v.modelRoot.getObjectByProperty('uuid',id));
+ const mesh=v.modelRoot.getObjectByProperty('uuid',id),g=mesh.geometry;
+ require(collectSceneItems(v.modelRoot).some(i=>i.id===id&&i.type==='Mesh'),'AI_BLOCKED','Choose an authored scene mesh, not an editor overlay.');
+ require(!v.animationTracks?.size&&!v.importedClips?.length&&!v.riggedMeshes?.size&&
+ ![...(v.modifierStacks?.values()??[])].some(s=>s.some(m=>m.live)),'AI_BLOCKED','Component edits require a static scene without live modifier targets.');
+ require(g?.index&&g.index.count<=300000&&g.attributes.position.count<=100000&&
+ !Array.isArray(mesh.material)&&!g.morphAttributes.position?.length&&
+ Object.keys(g.attributes).every(k=>['position','normal','uv'].includes(k))&&
+ !g.attributes.position.isInterleavedBufferAttribute&&!g.attributes.uv?.isInterleavedBufferAttribute&&
+ !g.attributes.position.normalized&&!g.attributes.uv?.normalized&&
+ !v.modifierStacks.get(id)?.length&&!levelsFor.has(mesh)&&!regions.has(g)&&!faces.has(mesh)&&!layersFor.has(mesh),
+ 'AI_BLOCKED','Choose an independent indexed static mesh within the 100,000 triangle/vertex cap; finish modifiers, layers and shape keys.');
+ let shared=false;v.modelRoot.traverse(o=>{if(o!==mesh&&o.geometry===g&&!o.userData.componentOverlay)shared=true;});
+ require(!shared,'AI_BLOCKED','Use an independent mesh without shared geometry.');
+ const selection=Object.fromEntries(Object.entries(v.componentSelections??{}).map(([m,s])=>[m,[...s]]));
+ const fingerprint=JSON.stringify([v.modelRoot.uuid,id,g.uuid,v.selectedObject?.uuid,v.componentMode,selection,
+ Array.from(g.attributes.position.array),Array.from(g.index.array),g.attributes.uv?Array.from(g.attributes.uv.array):null,mesh.userData.scultaMask?Array.from(mesh.userData.scultaMask):null]);
+ return {v,mesh,g,selection,fingerprint};
+}
+function componentRows(s,mode){
+ require(['vertex','edge','face'].includes(mode),'AI_INVALID','Choose vertex, edge or face.');
+ const {g}=s, t=buildMeshTopology(g.attributes.position.array,g.index.array);
+ if(mode==='vertex')return Array.from({length:t.vertexCount},(_,id)=>({id,position:Array.from(g.attributes.position.array.slice(id*3,id*3+3))}));
+ if(mode==='edge')return t.edges.map((e,id)=>({id,vertices:[e.a,e.b],adjacentFaces:e.faces.length}));
+ return t.faces.map((vertices,id)=>({id,vertices}));
+}
+async function componentQuery(host,a){
+ const s=componentStage(host,a.id),rows=componentRows(s,a.mode),token=await tokenOf({fingerprint:JSON.stringify([s.fingerprint,a.mode])});
+ require(componentStage(host,a.id).fingerprint===s.fingerprint,'AI_STALE','Mesh or selection changed during inspection.');
+ return {...page(rows,a),token,mode:a.mode,selected:s.v.selectedObject===s.mesh?s.selection[a.mode]??[]:[]};
+}
+async function componentSelect(host,a,granted){
+ const s=componentStage(host,a.id),rows=componentRows(s,a.mode);
+ let ids;try{ids=JSON.parse(a.ids);}catch{fail('AI_INVALID','Invalid component ID JSON.');}
+ require(Array.isArray(ids)&&ids.length<=512&&new Set(ids).size===ids.length&&ids.every(i=>Number.isSafeInteger(i)&&i>=0&&i<rows.length),'AI_INVALID','Choose up to 512 unique component IDs from the inspected geometry.');
+ require(await tokenOf({fingerprint:JSON.stringify([s.fingerprint,a.mode])})===a.token&&componentStage(host,a.id).fingerprint===s.fingerprint,'AI_STALE','Mesh, mode or selection changed; inspect again.');
+ granted();
+ const v=s.v;if(v.selectedObject!==s.mesh)v.setSelection(s.mesh);
+ v.setComponentMode(a.mode);for(const id of ids)v.componentSelections[a.mode].add(id);
+ v.refreshComponentOverlay();v.updateSelectionMetadata();v.onEditChange(v.describeEditState());
+ return {id:a.id,mode:a.mode,selected:ids};
+}
+function modelStage(host,a){
+ const s=componentStage(host,a.id),v=s.v;
+ require(v.selectedObject===s.mesh,'AI_STALE','Explicit target must be the currently selected mesh.');
+ const op=a.operation, required={refine:'face',ring:'edge',slide:'edge',loop:'edge',knife:'edge',dissolve:'vertex',merge:'vertex',bridge:'edge',fill:'edge'};
+ require(['normals','cleanup','separate','snap','soft',...Object.keys(required)].includes(op),'AI_INVALID','Unsupported native modeling operation.');
+ require(!required[op]||v.componentMode===required[op],'AI_INVALID','Select the required component type first.');
+ require(v.componentMode!=='object'||['normals','cleanup','separate'].includes(op),'AI_INVALID','Select components first.');
+ const options={minEdge:a.minEdge??0,distance:a.distance??.1,axis:a.axis??0,fraction:a.fraction??.5,delta:[a.x??0,a.y??0,a.z??0]};
+ require(options.minEdge>=0&&options.distance>0&&[0,1,2].includes(options.axis)&&options.fraction>0&&options.fraction<1&&[options.minEdge,options.distance,...options.delta].every(n=>Number.isFinite(n)&&Math.abs(n)<=10000),'AI_INVALID','Modeling parameters are outside safe bounds.');
+ s.fingerprint=JSON.stringify([s.fingerprint,op,options]);
+ return {...s,op,options};
+}
+async function modelPlan(host,a){
+ const s=modelStage(host,a),afterTriangles=s.v.applyModelTool(s.op,{...s.options,preview:true}),token=await tokenOf(s);
+ require(modelStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Mesh or selection changed during preview.');
+ return {beforeTriangles:s.g.index.count/3,afterTriangles,token};
+}
+async function modelApply(host,a,granted){
+ const s=modelStage(host,a);
+ require(await tokenOf(s)===a.token&&modelStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Mesh, selection or operation changed; preview again.');
+ granted();const triangles=s.v.applyModelTool(s.op,s.options);host.checkpoint?.();
+ return {id:a.id,operation:s.op,triangles,undo:'one viewport history item'};
+}
+const componentMode={type:'string',enum:['vertex','edge','face']},digest={type:'string',pattern:'^[a-f0-9]{64}$',maxLength:64};
+const modelArgs={id:text(),operation:{type:'string',enum:['normals','cleanup','separate','refine','ring','slide','loop','knife','dissolve','merge','bridge','fill','snap','soft']},minEdge:{type:'number',minimum:0,maximum:10000},distance:{type:'number',minimum:.000001,maximum:10000},axis:int(0,2),fraction:{type:'number',minimum:.000001,maximum:.999999},x:{type:'number',minimum:-10000,maximum:10000},y:{type:'number',minimum:-10000,maximum:10000},z:{type:'number',minimum:-10000,maximum:10000}};
+function layerStage(host,id){
+ const v=viewFor(host),mesh=v.modelRoot.getObjectByProperty('uuid',id);
+ eligible(v,mesh);require(mesh===v.selectedObject&&v.sculptMode&&!host.busy?.()&&!v.sculptStroke&&!v.paint&&!v.retopo&&!v.weights&&!v.animationPlaying&&!v.renderingFilm,'AI_BLOCKED','Select the target in Sculpt mode and finish the active stroke.');
+ const g=mesh.geometry,level=levelsFor.get(mesh),state=layersFor.get(mesh);
+ require(g?.index&&g.attributes.position.count<=40000&&(!level||level.active===level.levels.length-1)&&!v.geometryShared?.(mesh),'AI_BLOCKED','Use an independent indexed mesh of at most 40,000 vertices at its highest subdivision.');
+ const fingerprint=JSON.stringify([v.modelRoot.uuid,id,g.uuid,Array.from(g.attributes.position.array),Array.from(g.index.array),mesh.userData.scultaMask?Array.from(mesh.userData.scultaMask):null,
+ level?.active,state?.active,state?Array.from(state.base):null,state?.items.map(({delta,...meta})=>[meta,Array.from(delta)])]);
+ return {v,mesh,state,fingerprint};
+}
+function layerSummary(s){return {active:s.state?.active??null,items:s.state?.items.map(({delta,...meta},index)=>({index,name:meta.name??'Layer '+(index+1),opacity:meta.opacity,locked:!!meta.locked,hasDetail:delta.some(Boolean)}))??[]};}
+async function layerQuery(host,{id}){
+ const s=layerStage(host,id),token=await tokenOf(s);require(layerStage(host,id).fingerprint===s.fingerprint,'AI_STALE','Layer stack changed during inspection.');return {...layerSummary(s),token};
+}
+async function layerApply(host,a,granted){
+ const s=layerStage(host,a.id);
+ const {action}=a;let value;
+ const expected={select:'index',rename:'name',opacity:'opacity',lock:'locked',move:'direction'}[action];
+ require(['select','rename','opacity','lock','move','add','duplicate','toggleVisibility','splitMask','mirrorX','merge','remove','bake'].includes(action),'AI_INVALID','Unknown native layer action.');
+ require(['index','name','opacity','locked','direction'].every(k=>k===expected?Object.hasOwn(a,k):!Object.hasOwn(a,k)),'AI_INVALID','Supply only the action-specific argument.');
+ if(expected)value=a[expected];
+ // Preview using the native pure layer kernel before any editor mutation. Bake
+ // has no kernel call, so check its own constraints here.
+ if(action==='bake')require(s.state&&!s.state.items.some(i=>i.locked),'AI_INVALID','Unlock existing layers before baking.');
+ else changeLayers(s.state,s.mesh.geometry.attributes.position.array,action,action==='splitMask'?s.mesh.userData.scultaMask:action==='mirrorX'?Uint32Array.from(s.mesh.geometry.index.array):value);
+ require(await tokenOf(s)===a.token&&layerStage(host,a.id).fingerprint===s.fingerprint,'AI_STALE','Mesh or layer stack changed; inspect again.');
+ granted();s.v.editLayer(action,value);host.checkpoint?.();
+ return {...layerSummary({state:layersFor.get(s.mesh)}),undo:action==='select'?'selection only':'native sculpt history item'};
+}
+function assetWriteArgs(host,a,granted){
+ const api=assetHost(host),id=assetId(a.assetId);
+ require(isHash(a.revisionId),'AI_INVALID','Supply the expected current immutable head revision.');
+ return {api,item:{assetId:id,headRevisionId:a.revisionId},options:{expectedHead:a.revisionId,granted}};
+}
+function assetWriteSummary(a){return {assetId:a.assetId,headRevisionId:a.headRevisionId,name:a.name,favorite:a.favorite,pinnedRevisionId:a.pinnedRevisionId??null};}
+async function assetFavorite(host,a,granted){const {api,item,options}=assetWriteArgs(host,a,granted);require(typeof a.favorite==='boolean','AI_INVALID','Expected a boolean favorite flag.');return assetWriteSummary(await api.updateMetadata(item,{favorite:a.favorite},options));}
+async function assetPin(host,a,granted){const {api,item,options}=assetWriteArgs(host,a,granted);require(a.unpin===true?!a.pinRevision:isHash(a.pinRevision),'AI_INVALID','Specify exactly one revision to pin or unpin=true.');return assetWriteSummary(await api.pin(item,a.unpin?null:a.pinRevision,options));}
+async function assetRollback(host,a,granted){const {api,item,options}=assetWriteArgs(host,a,granted);require(isHash(a.restoreRevision)&&a.restoreRevision!==a.revisionId,'AI_INVALID','Choose a different immutable revision from asset history.');const result=await api.rollback(item,a.restoreRevision,options);return {...assetWriteSummary(result.asset),restoredFrom:a.restoreRevision};}
+function materialStage(host,a){
+ const v=idlePreview(host),mesh=v.modelRoot.getObjectByProperty('uuid',a.id);
+ eligible(v,mesh);require(v.selectedObject===mesh&&v.componentMode==='object','AI_BLOCKED','Select the explicit target in Object mode.');
+ const m=mesh.material;require(m&&(m.isMeshStandardMaterial||m.isMeshPhysicalMaterial)&&!Array.isArray(m),'AI_BLOCKED','Choose a single-slot standard or physical material; no implicit material conversion or multiple slots.');
+ const changes=Object.fromEntries(Object.entries(a).filter(([k])=>k!=='id'&&k!=='token'));
+ require(Object.keys(changes).length>0,'AI_INVALID','Provide at least one material property.');
+ const before=v.describeMaterial(),after=updateMaterialSettings(before,changes);
+ const fingerprint=JSON.stringify([v.modelRoot.uuid,mesh.uuid,m.uuid,m.version,before,changes]);
+ return {v,before,after,changes,fingerprint};
+}
+async function materialPlan(host,a){const s=materialStage(host,a),token=await tokenOf(s);require(materialStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Material changed during preview.');return {before:s.before,after:s.after,token};}
+async function materialApply(host,a,granted){const s=materialStage(host,a);require(await tokenOf(s)===a.token&&materialStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Material or selection changed; preview again.');granted();const after=s.v.updateMaterial(s.changes);host.checkpoint?.();return {id:a.id,after,undo:'one native viewport history item'};}
+const colorCode={type:'string',pattern:'^#[0-9a-fA-F]{6}$',maxLength:7},unit={type:'number',minimum:0,maximum:1},materialArgs={id:text(),color:colorCode,metalness:unit,roughness:unit,opacity:unit,transparent:{type:'boolean'},emissive:colorCode,emissiveIntensity:{type:'number',minimum:0,maximum:8}};
+function keyframeStage(host,a){
+ const v=idlePreview(host),mesh=v.modelRoot.getObjectByProperty('uuid',a.id);
+ eligible(v,mesh);require(mesh===v.selectedObject&&v.componentMode==='object'&&!v.importedMixer&&!v.importedClips?.length&&!v.hasWardrobe&&!v.riggedMeshes?.size&&mesh.material?.isMeshStandardMaterial&&!Array.isArray(mesh.material)&&![...(v.modifierStacks?.values()??[])].some(x=>x.some(m=>m.live)),'AI_BLOCKED','Select a standalone standard-material static mesh without rigs, cloth, imports or live modifiers.');
+ const id=mesh.userData.scultaAnimationId??'sculta-'+mesh.uuid;let duplicate=false;
+ v.modelRoot.traverse(o=>{if(o!==mesh&&o.userData.scultaAnimationId===id)duplicate=true;});
+ require(!duplicate,'AI_BLOCKED','Duplicate animation target ID.');
+ for(let p=mesh.parent;p;p=p.parent){require(!p.isMesh&&!p.isBone&&!v.animationTracks.has(p.userData.scultaAnimationId),'AI_BLOCKED','Animated or mesh parent unsupported.');if(p===v.modelRoot)break;}
+ const before=structuredClone(v.animationTracks.get(id)??null),pose={position:mesh.position.toArray(),quaternion:mesh.quaternion.toArray(),scale:mesh.scale.toArray()};
+ require(Number.isFinite(a.time)&&a.time>=0&&a.time<=3600&&['add','delete'].includes(a.action),'AI_INVALID','Specify add or delete at a finite time from 0 to 3600 seconds.');
+ let next;
+ if(a.action==='add')next=upsertKeyframe(before??createAnimationTrack(id),{time:a.time,transform:pose});
+ else {require(before?.keyframes.some(k=>k.time===a.time),'AI_INVALID','No key at that exact time.');const remaining=before.keyframes.filter(k=>k.time!==a.time);next=remaining.length?createAnimationTrack(id,remaining,before.step):null;}
+ const fingerprint=JSON.stringify([v.modelRoot.uuid,mesh.uuid,id,mesh.parent.uuid,v.animationCurrentTime,before,pose,a.action,a.time]);
+ return {v,mesh,before,next,fingerprint};
+}
+async function keyframePlan(host,a){const s=keyframeStage(host,a),token=await tokenOf(s);require(keyframeStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Track changed during preview.');return {beforeKeys:s.before?.keyframes.length??0,afterKeys:s.next?.keyframes.length??0,token};}
+async function keyframeApply(host,a,granted){const s=keyframeStage(host,a);require(await tokenOf(s)===a.token&&keyframeStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Track, pose or playhead changed; preview again.');granted();const result=applyReviewedObjectTrack(s.v,s.mesh,s.before,s.next);host.checkpoint?.();return {...result,undo:'one native viewport history item'};}
+const keyframeArgs={id:text(),action:{type:'string',enum:['add','delete']},time:{type:'number',minimum:0,maximum:3600}};
 const tool=(name,description,read,properties,required,run)=>({name,description,read,properties,required,run});
 export const tools=[
+ tool('ai_keyframe_plan','Preview recording current object transform or deleting exact native object keyframe; leaves unrelated keys and pose untouched.',true,keyframeArgs,['id','action','time'],keyframePlan),
+ tool('ai_keyframe_apply','Apply reviewed object key add/replace/delete on exact track, pose and playhead with native undo history.',false,{...keyframeArgs,token:digest},['id','action','time','token'],keyframeApply),
+ tool('ai_material_plan','Preview native single-slot PBR material properties on the explicit selected object without conversion, texture replacement or mutation.',true,materialArgs,['id'],materialPlan),
+ tool('ai_material_apply','Apply reviewed native PBR material property changes on unchanged explicit selected object; uses native material history.',false,{...materialArgs,token:digest},['id','token'],materialApply),
+ tool('ai_asset_favorite','Set local favorite flag for an explicit asset at the exact expected immutable head. Reviewed IndexedDB transaction; no cloud or scene edit.',false,{assetId:text(),revisionId:digest,favorite:{type:'boolean'}},['assetId','revisionId','favorite'],assetFavorite),
+ tool('ai_asset_pin','Pin a historical immutable asset revision for local use, or explicitly unpin. Reviewed transaction at expected head.',false,{assetId:text(),revisionId:digest,pinRevision:digest,unpin:{type:'boolean'}},['assetId','revisionId'],assetPin),
+ tool('ai_asset_rollback','Restore an earlier revision as a new immutable child revision at the expected current head. Previous revisions retained; reviewed local transaction.',false,{assetId:text(),revisionId:digest,restoreRevision:digest},['assetId','revisionId','restoreRevision'],assetRollback),
+ tool('ai_layer_query','Inspect the actual selected sculpt mesh layer stack and return a digest without leaking raw sculpt buffers.',true,{id:text()},['id'],layerQuery),
+ tool('ai_layer_apply','Apply a reviewed native sculpt-layer action to the inspected explicit selected mesh. Uses existing sculpt history.',false,{id:text(),token:digest,action:{type:'string',enum:['select','rename','opacity','lock','move','add','duplicate','toggleVisibility','splitMask','mirrorX','merge','remove','bake']},index:int(0,7),name:text(32),opacity:{type:'number',minimum:0,maximum:1},locked:{type:'boolean'},direction:{type:'integer',enum:[-1,1]}},['id','token','action'],layerApply),
+ tool('ai_component_query','Inspect bounded explicit vertex, edge or face IDs on an independent static mesh UUID; return geometry/selection digest.',true,{id:text(),mode:componentMode,offset:int(0,1000000),limit:int(1,100)},['id','mode'],componentQuery),
+ tool('ai_component_select','Select a bounded list of explicit component IDs in the real editor using the current inspection digest. Requires review.',false,{id:text(),mode:componentMode,ids:text(8192),token:digest},['id','mode','ids','token'],componentSelect),
+ tool('ai_model_plan','Preview a native safe mesh editing operation on the selected explicit UUID and component IDs; returns exact reviewed digest.',true,modelArgs,['id','operation'],modelPlan),
+ tool('ai_model_apply','Run a previously previewed native mesh operation on the unchanged target and component selection, with one native undo item.',false,{...modelArgs,token:digest},['id','operation','token'],modelApply),
  tool('ai_scene_query','Query existing scene objects by name, UUID, collection or tag; includes local transforms, hierarchy and mesh counts.',true,{query:{type:'string',maxLength:160},offset:int(0,1000000),limit:int(1,100)},[],queryScene),
  tool('ai_batch_plan','Validate and preview 1–64 explicit UUID transforms on independent static meshes, return before/after and digest. Does not edit.',true,{steps:text(20000)},['steps'],(h,a)=>planBatch(h,a.steps)),
  tool('ai_batch_apply','Apply the exact previously previewed UUID transform batch as one viewport undo/redo item; use its digest. Stale plans rejected.',false,{steps:text(20000),token:{type:'string',pattern:'^[a-f0-9]{64}$',maxLength:64}},['steps','token'],(h,a,g)=>applyBatch(h,a.steps,a.token,g)),

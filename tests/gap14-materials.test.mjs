@@ -142,3 +142,12 @@ test('render-gated improvement preserves geometry on bad or cancelled candidate 
  assert.ok(good.summary.improved);assert.equal(mesh.geometry,g);assert.equal(good.summary.renderComparison.pass,true);
  applyCleanup(host,good);assert.equal(mesh.geometry,g);assert.equal(root.children.length,2);assert.equal(root.children[1].geometry.index.count,3);
 });
+test('explicit material slot application preserves geometry, other slots, and protected materials',()=>{
+ const g=new T.BoxGeometry(),original=[new T.MeshStandardMaterial(),new T.MeshStandardMaterial({transparent:true})];g.groups.forEach((group,i)=>group.materialIndex=i%2);const mesh=new T.Mesh(g,original),root=new T.Group();root.add(mesh);
+ const v={modelRoot:root,selectedObject:mesh,componentMode:'object',swapSurfaces(rows){mesh.material=rows[0].material;}};
+ const host={view:()=>v},set=generateTextureSet({prompt:'wood',size:128}),factory=(pixels,size)=>new T.DataTexture(pixels,size,size);
+ assert.throws(()=>applyTextureSet(host,set,{textureFactory:factory}));
+ assert.throws(()=>applyTextureSet(host,set,{textureFactory:factory,materialSlot:1}));
+ applyTextureSet(host,set,{textureFactory:factory,materialSlot:0});
+ assert.equal(mesh.geometry,g);assert.equal(mesh.material[1],original[1]);assert.notEqual(mesh.material[0],original[0]);assert.equal(original[0].map,null);
+});

@@ -19,3 +19,13 @@ test('standalone six-map material preserves byte-identical pixels through portab
  const corrupt={...other,getBlob:async()=>new Uint8Array(32)};
  await assert.rejects(loadMaterialAsset(corrupt,imported,{decode:fakeDecode}),/missing or corrupt/i);
 });
+test('derived ETC preview chain is optional and preserves source PNG maps through package',async()=>{
+ const lib=createMemoryAssetLibrary(),other=createMemoryAssetLibrary(),set=generateTextureSet({prompt:'wood',size:128});
+ const levels=[];for(let n=128;n>=1;n/=2)levels.push({width:n,height:n,data:new Uint8Array(8*Math.ceil(n/4)**2).fill(n)});
+ const item=await saveMaterialAsset(lib,{...set,etcPreview:levels},{encode:pngLike});
+ assert.ok(item.payloadRoles.includes('pbr-base-etc'));
+ await importAssetPackage(other,await exportAssetPackage(lib,item.assetId,item.headRevisionId));
+ const copy=await loadMaterialAsset(other,(await listMaterialAssets(other)).items[0],{decode:fakeDecode});
+ assert.deepEqual(copy.maps,set.maps);assert.deepEqual(copy.etcPreview,levels);
+ await assert.rejects(saveMaterialAsset(lib,{...set,etcPreview:levels.slice(1)},{encode:pngLike}));
+});

@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "scope": "Third swarm actual Chromium generated outputs; not neural or physical device verification",
+  "artifacts": [
+    {
+      "case": "stereo-bench",
+      "name": "stereo-editor.glb",
+      "sha256": "825415b62a3e7ee4a11c1b3708bceac16da0853de952a0c45a168fe8a7c3f6d2",
+      "bytes": 312956
+    },
+    {
+      "case": "stereo-bench",
+      "name": "stereo-editor.png",
+      "sha256": "2c7a72f57acb3aaccd3eda4affa54770ac6c916040c1db2f87f0ce0c279a51ec",
+      "bytes": 43355
+    },
+    {
+      "case": "stereo-bench",
+      "name": "stereo-preview.png",
+      "sha256": "7ab7b3b7a9563aa24484348567b68797b7c44f95bdc1fe48dd87b9e3c85814ab",
+      "bytes": 24040
+    },
+    {
+      "case": "stereo-fusion-bench",
+      "name": "stereo-editor.glb",
+      "sha256": "0d7d9154629c4ea2cfebc29a517268ae84221b24bb25fb4cb78fdef301641c93",
+      "bytes": 313944
+    },
+    {
+      "case": "stereo-fusion-bench",
+      "name": "stereo-editor.png",
+      "sha256": "7b1f94b1402de284a8cbc42afbdd22f74b3396d64fcd439b83724c27dbb0611b",
+      "bytes": 43644
+    },
+    {
+      "case": "stereo-fusion-bench",
+      "name": "stereo-preview.png",
+      "sha256": "0217271e6959581eb481e3db3bfed6e2e6d574a98e728c1570f6a2193398a9ea",
+      "bytes": 24104
+    },
+    {
+      "case": "stereo-group-bench",
+      "name": "stereo-editor.glb",
+      "sha256": "7b5fa246bb722f17732354a9055d20382126ccd91821d3795cfe7a85a9036033",
+      "bytes": 313944
+    },
+    {
+      "case": "stereo-group-bench",
+      "name": "stereo-editor.png",
+      "sha256": "8ce3c70e9cddfaca0184ec2c6e3749313958eeaab9912c85153c0028b4d763de",
+      "bytes": 43614
+    },
+    {
+      "case": "stereo-group-bench",
+      "name": "stereo-group-fusion.png",
+      "sha256": "d8acf782587f2d8c6eb7b59488e967a8b173c4e65f4f3e5237759a798aef5bfd",
+      "bytes": 73511
+    },
+    {
+      "case": "stereo-group-bench",
+      "name": "stereo-preview.png",
+      "sha256": "0217271e6959581eb481e3db3bfed6e2e6d574a98e728c1570f6a2193398a9ea",
+      "bytes": 24104
+    },
+    {
+      "case": "reconstruction-bench",
+      "name": "guide-quad-editor.png",
+      "sha256": "0305d86c395fcc576d44d07bd05168f9b4e04374b2f328ae74491b0cb7bca1ca",
+      "bytes": 52807
+    },
+    {
+      "case": "reconstruction-bench",
+      "name": "multi-hole-repaired-editor.png",
+      "sha256": "13ad9ef7ced1f20d5708d95f02ff1be17f1f6a701c37ff2933612915bd5d9f7d",
+      "bytes": 40955
+    },
+    {
+      "case": "reconstruction-bench",
+      "name": "rig-pose-diagnostic-editor.png",
+      "sha256": "a1702ff145f2ccc63a5fdcd5c734609dc158df5049dc97a0dc10b1df2db3ce47",
+      "bytes": 48481
+    },
+    {
+      "case": "reconstruction-bench",
+      "name": "winding-repaired-editor.png",
+      "sha256": "1edc3df842516e9658aac11491775a2804ab6d9d9dc6b87327ff02a650b850fb",
+      "bytes": 40957
+    }
+  ]
+}

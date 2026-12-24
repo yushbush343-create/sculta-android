@@ -1,6 +1,6 @@
 // Calibrated foreground reconstruction. No external uploads without explicit consent.
 import {jobRequest} from './ai-contract.mjs';
-import {diagnoseMesh,repairMesh,selectedMeshData,fillSingleHole,makeLodCopy} from './ai-geometry.mjs';
+import {diagnoseMesh,diagnoseRigPose,auditRigLodCandidate,repairMesh,repairWinding,selectedMeshData,fillPlanarHoles,makeLodCopy} from './ai-geometry.mjs';
 const CAMERAS=['front','back','right','left','top','bottom'];
 const ID=/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const SHA=/^[0-9a-f]{64}$/;
@@ -30,6 +30,46 @@ export function reconstructionRequest({views,bounds,resolution=32,seed=0,files,p
     input:{views:inputViews,bounds,resolution},seed,files:Object.fromEntries(inputViews.map(v=>[v.file,files[v.file]])),project,idempotencyKey,consent});
 }
 
+export function stereoRequest({stereo,seed=0,files,project,idempotencyKey,consent=false}){
+  check(consent===true,'Remote processing consent required for references.');
+  check(stereo&&typeof stereo==='object','Provide calibrated stereo parameters.');
+  const {left,right,fx,fy,cx,cy,baseline,minDisparity=1,maxDisparity=48,autoVerticalRegistration=false,partners=[]}=stereo;
+  check(left!==right&&[left,right].every(v=>typeof v==='string'&&ID.test(v)&&SHA.test(files?.[v]??'')),'Provide two distinct stereo image files.');
+  for(const [k,v,min,max] of [['fx',fx,1,1e5],['fy',fy,1,1e5],['cx',cx,0,383],['cy',cy,0,383],['baseline',baseline,1e-5,1e3]])check(Number.isFinite(v)&&v>=min&&v<=max,'Invalid stereo '+k+'.');
+  const cameraKeys=new Set([left,right]);
+  const rangeOK=(lo,hi)=>Number.isInteger(lo)&&Number.isInteger(hi)&&lo>=1&&lo<hi&&hi<=64;
+  check(rangeOK(minDisparity,maxDisparity),'Invalid disparity range.');
+  check(typeof autoVerticalRegistration==='boolean','Invalid stereo registration setting.');
+  check(Array.isArray(partners)&&partners.length<=2,'Use at most two additional rectified partner cameras.');
+  const extra=partners.map(p=>{
+    check(p&&typeof p.right==='string'&&ID.test(p.right)&&SHA.test(files?.[p.right]??'')&&!cameraKeys.has(p.right),'Stereo camera files must be distinct.');
+    cameraKeys.add(p.right);
+    const {right,baseline,minDisparity=1,maxDisparity=48,autoVerticalRegistration=false}=p;
+    check(Number.isFinite(baseline)&&baseline>=1e-5&&baseline<=1e3&&rangeOK(minDisparity,maxDisparity)&&typeof autoVerticalRegistration==='boolean','Invalid stereo partner calibration.');
+    return {right,baseline,minDisparity,maxDisparity,...(autoVerticalRegistration?{autoVerticalRegistration}: {})};
+  });
+  return jobRequest({provider:'local-calibrated-stereo',operation:'multiview-to-3d',input:{stereo:{left,right,fx,fy,cx,cy,baseline,minDisparity,maxDisparity,...(autoVerticalRegistration?{autoVerticalRegistration}:{}),...(extra.length?{partners:extra}:{})}},seed,files:Object.fromEntries([...cameraKeys].map(k=>[k,files[k]])),project,idempotencyKey,consent});
+}
+
+export function stereoGroupRequest({groups,voxelSize,seed=0,files,project,idempotencyKey,consent=false}){
+  check(consent===true,'Remote processing consent required for references.');
+  check(Number.isFinite(voxelSize)&&voxelSize>=1e-6&&voxelSize<=1000,'Invalid fusion voxel size.');
+  check(Array.isArray(groups)&&groups.length>=2&&groups.length<=4,'Use 2–4 calibrated stereo groups.');
+  const mergedFiles={};
+  const calibrated=groups.map(g=>{
+    const t=g?.cameraToWorld;
+    check(t&&Array.isArray(t.rotation)&&t.rotation.length===9&&Array.isArray(t.translation)&&t.translation.length===3&&[...t.rotation,...t.translation].every(v=>Number.isFinite(v)&&Math.abs(v)<=1e5),'Invalid camera-to-world extrinsics.');
+    const r=t.rotation;
+    const orthogonal=[0,1,2].every(a=>[0,1,2].every(b=>Math.abs([0,1,2].reduce((v,j)=>v+r[j*3+a]*r[j*3+b],0)-(a===b?1:0))<=1e-5));
+    const det=r[0]*(r[4]*r[8]-r[5]*r[7])-r[1]*(r[3]*r[8]-r[5]*r[6])+r[2]*(r[3]*r[7]-r[4]*r[6]);
+    check(orthogonal&&Math.abs(det-1)<1e-5,'Camera rotation must be orthonormal and right-handed.');
+    const pair=stereoRequest({stereo:g.stereo,seed,files,project,idempotencyKey,consent});
+    Object.assign(mergedFiles,pair.files);
+    return {stereo:pair.input.stereo,cameraToWorld:{rotation:[...r],translation:[...t.translation]}};
+  });
+  check(Object.keys(mergedFiles).length<=16,'Too many calibrated reference files.');
+  return jobRequest({provider:'local-calibrated-stereo',operation:'multiview-to-3d',input:{groups:calibrated,voxelSize},seed,files:mergedFiles,project,idempotencyKey,consent});
+}
 export function confidenceColors(data,confidence){
   const v=confidence?.observedVertexFraction;
   check(confidence?.version===1&&Array.isArray(v)&&v.length===data.positions.length/3&&v.every(n=>Number.isFinite(n)&&n>=0&&n<=1),'Invalid confidence data.');
@@ -54,6 +94,17 @@ export const tools=[{
     granted();return host.jobs.submit(request);
   }
 },{
+  name:'ai_stereo_submit',description:'Start calibrated rectified stereo surface reconstruction. Stereo JSON specifies left/right file IDs, fx/fy/cx/cy pixels, baseline in world units, minDisparity and maxDisparity. Or use groups JSON: [{stereo,cameraToWorld:{rotation:[9 row-major values],translation:[x,y,z]}}] with voxelSize. Explicit upload consent required.',
+  properties:{stereo:string,groups:string,voxelSize:{type:'number',minimum:0.000001,maximum:1000},files:string,seed:{type:'integer',minimum:0,maximum:2147483647},idempotencyKey:string,consent:{type:'boolean'}},
+  required:['files','idempotencyKey','consent'],read:false,
+  async run(host,args,granted){
+    check(host.jobs,'Configure worker first.');
+    check((typeof args.stereo==='string')!==(typeof args.groups==='string'),'Provide stereo or calibrated groups, not both.');
+    const options={...args,files:JSON.parse(args.files),project:projectId(host)};
+    const request=args.groups?stereoGroupRequest({...options,groups:JSON.parse(args.groups)}):stereoRequest({...options,stereo:JSON.parse(args.stereo)});
+    granted();return host.jobs.submit(request);
+  }
+},{
   name:'ai_reconstruct_apply',description:'Insert validated reconstruction mesh from a completed worker job as one undoable scene edit.',
   properties:{id:string},required:['id'],read:false,
   async run(host,{id},granted){
@@ -61,13 +112,21 @@ export const tools=[{
     const {applyAiResult}=await import('./ai-mesh-result.mjs');
     const beforeProject=projectId(host);
     const status=await host.jobs.status(id);
-    check(['local-visual-hull','triposr'].includes(status.manifest?.provenance.provider),'Not a supported reconstruction result.');
+    check(['local-visual-hull','triposr','local-calibrated-stereo'].includes(status.manifest?.provenance.provider),'Not a supported reconstruction result.');
     return applyAiResult(host,status,()=>{check(beforeProject===projectId(host),'Project changed before insertion.');granted();});
   }
 },{
   name:'ai_mesh_diagnose',description:'Read selected mesh topology and normal diagnostics. Intersection scan is bounded and reports unchecked for >2000 triangles.',
   properties:{},required:[],read:true,
   run(host){return diagnoseMesh(selectedMeshData(host.view()?.selectedObject));}
+},{
+  name:'ai_rig_pose_diagnose',description:'Read selected rigged mesh current-pose topology, skin-weight normalization, bone references, morph data and deformation strain. Does not mutate the selected mesh or skeleton.',
+  properties:{},required:[],read:true,
+  async run(host){const v=host.view(),source=v?.selectedObject;const report=await diagnoseRigPose(source);check(v===host.view()&&source===v.selectedObject,'Selection changed during inspection.');return report;}
+},{
+  name:'ai_rig_lod_audit',description:'Audit read-only decimated rig candidate on current and two isolated sampled joint poses. Does not insert a mesh or modify live rig.',
+  properties:{ratio:{type:'number',minimum:.2,maximum:.9},maxError:{type:'number',minimum:.00001,maximum:.1}},required:[],read:true,
+  async run(host,args){const v=host.view(),source=v?.selectedObject;const report=await auditRigLodCandidate(source,args);check(source===v.selectedObject&&v===host.view(),'Selection changed during inspection.');return report;}
 },{
   name:'ai_mesh_repair_copy',description:'Insert a repaired static mesh copy; remove duplicate/degenerate triangles and compact vertices. Refuses rigged, textured and specialized editor data. Original remains unchanged.',
   properties:{},required:[],read:false,
@@ -89,9 +148,9 @@ export const tools=[{
     }catch(e){mesh.geometry.dispose();mesh.material.dispose();throw e;}
   }
 },{
-  name:'ai_mesh_fill_hole_copy',description:'After explicit confirmation, cap one isolated convex planar boundary on a small untextured static mesh, producing a separate undoable copy. Rejects UV/rig data or uncertain topology.',
-  properties:{confirmHole:{type:'boolean'}},required:['confirmHole'],read:false,
-  async run(host,{confirmHole},granted){
+  name:'ai_mesh_fill_hole_copy',description:'After explicit confirmation, cap one isolated simple planar boundary or all (up to four) confirmed unintended rims on a small untextured static mesh, producing a separate undoable copy. Rejects UV/rig data or uncertain topology.',
+  properties:{confirmHole:{type:'boolean'},allHoles:{type:'boolean'}},required:['confirmHole'],read:false,
+  async run(host,{confirmHole,allHoles=false},granted){
     check(confirmHole===true,'Confirm that this open rim is an unintended hole.');
     const v=host.view(),source=v?.selectedObject,geometry=source?.geometry;
     check(source?.isMesh&&geometry?.index&&v.modelRoot&&typeof v.placeRetopoCopy==='function','Select an indexed static mesh.');
@@ -107,12 +166,38 @@ export const tools=[{
       check(data.positions.every((x,i)=>x===geometry.attributes.position.getComponent(Math.floor(i/3),i%3))&&
         data.indices.every((x,i)=>x===geometry.index.getX(i))&&data.indices.length===geometry.index.count,'Geometry changed during repair.');
     };
-    exact();const result=await fillSingleHole(data);exact();
+    exact();const result=await fillPlanarHoles(data,{maxLoops:allHoles===true?4:1});exact();
     const mesh=createAiMesh({...result.mesh,name:(source.name||'Mesh').slice(0,100)+' capped copy'},THREE);
     try{
       granted();exact();v.placeRetopoCopy(source,mesh);
       const uuid=host.insertMesh(mesh,source.userData.scultaProvenance);
-      return {uuid,before:result.before,after:result.after,addedTriangles:result.addedTriangles,warnings:result.warnings};
+      return {uuid,before:result.before,after:result.after,closedLoops:result.closedLoops,addedTriangles:result.addedTriangles,warnings:result.warnings};
+    }catch(e){mesh.geometry.dispose();mesh.material.dispose();throw e;}
+  }
+},{
+  name:'ai_mesh_winding_copy',description:'Repair inconsistent shared-edge winding on a static indexed mesh copy, preserving original vertex and face data. Does not infer outward orientation; rejects rigged/protected data.',
+  properties:{},required:[],read:false,
+  async run(host,args,granted){
+    const v=host.view(),source=v?.selectedObject,geometry=source?.geometry;
+    check(source?.isMesh&&geometry?.index&&v.modelRoot&&typeof v.placeRetopoCopy==='function','Select an indexed static mesh.');
+    check(!host.busy?.()&&v.componentMode==='object'&&!v.sculptMode&&!v.paint&&!v.weights&&!v.retopo&&!v.animationPlaying,'Finish active editor tools first.');
+    const data=selectedMeshData(source,{repair:true}),beforeProject=projectId(host);
+    const [{createAiMesh},THREE,{levelsFor},{layersFor},{regions},{organization},{sceneMetadataFor}]=await Promise.all([
+      import('./ai-mesh-result.mjs'),import('../vendor/three/build/three.module.js'),
+      import('./multires.mjs'),import('./sculpt-layers.mjs'),import('./regions.mjs'),import('./outliner.mjs'),import('./gap16-scene.mjs')]);
+    const exact=()=>{
+      check(beforeProject===projectId(host)&&v===host.view()&&source===v.selectedObject&&geometry===source.geometry,'Selection or project changed.');
+      check(!levelsFor.has(source)&&!layersFor.has(source)&&!regions.has(geometry)&&!v.modifierStacks?.get(source.uuid)?.length,'Protected geometry requires native tools.');
+      for(let o=source;o;o=o.parent){const id=o.userData?.scultaAnimationId;check(!organization.get(o)?.locked&&!sceneMetadataFor(o)?.locked,'Unlock this object first.');check(!id||!v.animationTracks?.get(id)?.keyframes?.length,'Animated objects require native repair.');}
+      check(data.positions.every((x,i)=>x===geometry.attributes.position.getComponent(Math.floor(i/3),i%3))&&
+        data.indices.every((x,i)=>x===geometry.index.getX(i))&&data.indices.length===geometry.index.count,'Geometry changed during repair.');
+    };
+    exact();const result=repairWinding(data);check(result.flippedFaces>0,'Mesh already has consistent winding.');exact();
+    const mesh=createAiMesh({...result.mesh,name:(source.name||'Mesh').slice(0,100)+' oriented copy'},THREE);
+    try{
+      granted();exact();v.placeRetopoCopy(source,mesh);
+      const uuid=host.insertMesh(mesh,source.userData.scultaProvenance);
+      return {uuid,before:result.before,after:result.after,flippedFaces:result.flippedFaces,warnings:result.warnings};
     }catch(e){mesh.geometry.dispose();mesh.material.dispose();throw e;}
   }
 },{
@@ -139,7 +224,7 @@ export const tools=[{
       if(result.mesh.normals)mesh.geometry.setAttribute('normal',new THREE.Float32BufferAttribute(result.mesh.normals,3));
       granted();exact();v.placeRetopoCopy(source,mesh);
       const uuid=host.insertMesh(mesh,source.userData.scultaProvenance);
-      const {mesh:ignored,...metrics}=result;return {uuid,...metrics};
+      const {mesh:ignored,retainedVertices:ignoredIds,...metrics}=result;return {uuid,...metrics};
     }catch(e){mesh.geometry.dispose();mesh.material.dispose();throw e;}
   }
 },{
@@ -157,8 +242,8 @@ export const tools=[{
     host.checkpoint?.();return result;
   }
 },{
-  name:'ai_reconstruct_quad_copy',description:'Pair all compatible source triangles into a native editable quad-panel copy preserving positions, UVs and face attributes. Refuses incomplete pairing, not arbitrary anatomical retopology.',
-  properties:{},required:[],read:false,
+  name:'ai_reconstruct_quad_copy',description:'Pair all compatible source triangles into a native editable quad-panel copy preserving positions, UVs and face attributes. Optional guideEdges JSON array of source vertex-ID pairs protects existing edge flow. Refuses incomplete pairing.',
+  properties:{guideEdges:{type:'string'}},required:[],read:false,
   async run(host,args,granted){
     const v=host.view(),source=v?.selectedObject;
     check(source?.isMesh&&v.modelRoot&&typeof v.makePairedSurface==='function','Select an editable static mesh.');
@@ -171,7 +256,8 @@ export const tools=[{
     check(!levelsFor.has(source)&&!layersFor.has(source)&&!v.modifierStacks?.get(source.uuid)?.length,'Bake sculpt layers, levels and modifiers first.');
     const faceIds=regions.get(geometry)?.ids.slice(),materialIds=projectMaterialIds(source);
     const keepRenderSeams=!!geometry.attributes.uv||!!geometry.attributes.uv1;
-    const cage=pairSourceTriangles(geometry,{keepRenderSeams,faceIds,materialIds});
+    const guideEdges=args.guideEdges===undefined?[]:JSON.parse(args.guideEdges);
+    const cage=pairSourceTriangles(geometry,{keepRenderSeams,faceIds,materialIds,guideEdges});
     check(cage.renderIndices,'Not all triangles could be safely paired. Use manual or guided retopology.');
     granted();
     const copy=v.makePairedSurface(source,cage.renderIndices,cage.renderFaceIds,cage.renderMaterialIds);
@@ -179,7 +265,7 @@ export const tools=[{
     cages.set(copy,editable);
     try{
       const uuid=host.insertMesh(copy,source.userData.scultaProvenance);
-      return {uuid,quadPanels:cage.faces.length,triangles:renderIndices.length/3,sourceGeometryPreserved:true,limitations:'Compatible triangle pairing only; not anatomical edge-flow generation.'};
+      return {uuid,quadPanels:cage.faces.length,triangles:renderIndices.length/3,sourceGeometryPreserved:true,protectedGuideEdges:guideEdges.length,limitations:'Compatible triangle pairing only; not anatomical edge-flow generation.'};
     }catch(e){copy.geometry.dispose();for(const m of Array.isArray(copy.material)?copy.material:[copy.material])m.dispose();throw e;}
   }
 }];
@@ -203,10 +289,19 @@ export function mount(root,host){
   available.onclick=async()=>{try{
     const rows=await host.jobs.providers(),model=rows.find(x=>x.id==='triposr'&&x.available);
     provider.replaceChildren(local);
+    if(rows.some(x=>x.id==='local-calibrated-stereo'&&x.available)){const o=el('option','Calibrated rectified stereo (CPU)');o.value='local-calibrated-stereo';provider.append(o);}
+    provider.onchange?.();
     if(model){const o=el('option','TripoSR learned mesh (one image)');o.value='triposr';provider.append(o);}
     else host.notify?.('TripoSR is not available on this worker.');
   }catch(e){host.notify?.(e.message,true);}};
-  provider.onchange=()=>{frame.disabled=provider.value==='triposr';if(frame.disabled)frame.checked=false;};
+  const stereoBox=el('fieldset');stereoBox.hidden=true;root.append(stereoBox);
+  stereoBox.append(el('legend','Rectified stereo calibration'));
+  stereoBox.append(el('p','Use the front slot for the left camera and back slot for the right camera. Use same-size pre-rectified photos (16–384 px). Camera baseline is in scene units; focal lengths and principal point are pixels. Not arbitrary photographs.'));
+  const stereoFields=Object.fromEntries([['fx',120,1,1e5,.1],['fy',120,1,1e5,.1],['cx',48,0,383,.1],['cy',32,0,383,.1],['baseline',.1,.00001,1000,.001],['minDisparity',1,1,63,1],['maxDisparity',48,2,64,1]].map(([k,v,min,max,step])=>[k,number(stereoBox,k,v,min,max,step)]));
+  const autoRegister=el('input');autoRegister.type='checkbox';label(stereoBox,'Estimate residual vertical offset (up to 8 pixels)',autoRegister);
+  stereoBox.append(el('p','Optional third/fourth same-intrinsics cameras: put the additional rightward baselines in right/left slots respectively.'));
+  const partnerBaselines={right:number(stereoBox,'Third camera baseline',.15,.00001,1000,.001),left:number(stereoBox,'Fourth camera baseline',.2,.00001,1000,.001)};
+  provider.onchange=()=>{frame.disabled=provider.value!=='local-visual-hull';if(frame.disabled)frame.checked=false;stereoBox.hidden=provider.value!=='local-calibrated-stereo';};
   const bounds=['Width X','Height Y','Depth Z'].map((s,i)=>number(root,s,i===1?2:1,.001,1000,.01));
   const n=number(root,'Voxel resolution',32,8,48,1);
   const bg=el('input');bg.type='checkbox';label(root,'Use explicit solid background instead of transparency',bg);
@@ -224,18 +319,27 @@ export function mount(root,host){
   const certainty=el('input');certainty.type='checkbox';certainty.disabled=true;label(root,'Show observed-surface map (red unseen, green observed; not geometric accuracy)',certainty);
   root.append(start,cancel,resume,progress,report,canvas,apply);
   const diagnosis=el('button','Diagnose selected mesh');diagnosis.type='button';
+  const rigDiagnosis=el('button','Diagnose selected rig pose');rigDiagnosis.type='button';
+  const rigLod=el('button','Audit 50% rig LOD candidate');rigLod.type='button';
   const repair=el('button','Insert repaired copy');repair.type='button';
+  const winding=el('button','Repair winding (copy)');winding.type='button';
   const hole=el('button','Cap one unintended planar hole (copy)');hole.type='button';
+  const holes=el('button','Cap all unintended planar holes (copy)');holes.type='button';
   const lod=el('button','Create 50% LOD copy');lod.type='button';
   const bake=el('button','Bake selected colors to UV atlas');bake.type='button';
   const quad=el('button','Create paired quad copy');quad.type='button';
+  const guideEdges=el('input');guideEdges.placeholder='[[0,1],[1,2]]';guideEdges.setAttribute('aria-label','Protected source edge vertex IDs (JSON)');
   const quality=el('pre');quality.setAttribute('aria-live','polite');
-  root.append(el('p','Mesh diagnostics and conservative repair. Texture, rig and editor-specific data are not modified; use native tools for those objects.'),diagnosis,repair,hole,bake,quad,lod,quality);
+  root.append(el('p','Mesh diagnostics and conservative repair. Texture, rig and editor-specific data are not modified; use native tools for those objects.'),diagnosis,rigDiagnosis,rigLod,repair,winding,hole,holes,bake,el('p','Optional protected source edges by vertex ID (JSON pairs). Existing edges only.'),guideEdges,quad,lod,quality);
   const diagTool=tools.find(t=>t.name==='ai_mesh_diagnose'),repairTool=tools.find(t=>t.name==='ai_mesh_repair_copy');
   diagnosis.onclick=()=>{try{quality.textContent=JSON.stringify(diagTool.run(host),null,2);}catch(e){quality.textContent=e.message;}};
+  rigDiagnosis.onclick=async()=>{rigDiagnosis.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_rig_pose_diagnose').run(host,{},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{rigDiagnosis.disabled=false;}};
+  rigLod.onclick=async()=>{rigLod.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_rig_lod_audit').run(host,{ratio:.5,maxError:.01}),null,2);}catch(e){quality.textContent=e.message;}finally{rigLod.disabled=false;}};
   bake.onclick=async()=>{bake.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_reconstruct_bake_uv').run(host,{size:512},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{bake.disabled=false;}};
-  quad.onclick=async()=>{quad.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_reconstruct_quad_copy').run(host,{},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{quad.disabled=false;}};
+  quad.onclick=async()=>{quad.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_reconstruct_quad_copy').run(host,{guideEdges:guideEdges.value.trim()||'[]'},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{quad.disabled=false;}};
+  winding.onclick=async()=>{winding.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_mesh_winding_copy').run(host,{},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{winding.disabled=false;}};
   hole.onclick=async()=>{if(!globalThis.confirm('Close one unintended planar opening in a separate mesh copy? This cannot identify artist-intended openings.'))return;hole.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_mesh_fill_hole_copy').run(host,{confirmHole:true},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{hole.disabled=false;}};
+  holes.onclick=async()=>{if(!globalThis.confirm('Close all (up to four) unintended planar openings in a separate mesh copy? Use only when every opening is unwanted.'))return;holes.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_mesh_fill_hole_copy').run(host,{confirmHole:true,allHoles:true},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{holes.disabled=false;}};
   lod.onclick=async()=>{lod.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_mesh_lod_copy').run(host,{ratio:.5,maxError:.01},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{lod.disabled=false;}};
   repair.onclick=async()=>{repair.disabled=true;try{quality.textContent=JSON.stringify(await repairTool.run(host,{},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{repair.disabled=false;}};
 
@@ -248,7 +352,7 @@ export function mount(root,host){
   const fail=e=>{report.textContent=String(e.message??e);host.notify?.(String(e.message??e),true);};
   async function display(status){
     update(status);if(status.state!=='succeeded')return;
-    check(['local-visual-hull','triposr'].includes(status.manifest?.provenance.provider),'Result is not from a supported reconstruction provider.');
+    check(['local-visual-hull','triposr','local-calibrated-stereo'].includes(status.manifest?.provenance.provider),'Result is not from a supported reconstruction provider.');
     meshHelpers=await import('./ai-mesh-result.mjs');
     const beforeProject=projectId(host);
     result=await meshHelpers.loadAiResult(host,status);
@@ -264,7 +368,7 @@ export function mount(root,host){
     const metrics=result.metrics??{};
     const iou=Object.entries(metrics.silhouetteIoU??{}).map(([d,v])=>d+' '+Math.round(v*100)+'%').join(', ');
     const reg=Object.entries(metrics.calibration??{}).filter(([,x])=>x.method==='color-frame').map(([d,x])=>d+' '+x.residualPixels.toFixed(2)+'px marker residual').join(', ');
-    report.textContent=(iou?'Silhouette agreement: '+iou+'. Observed surface: '+Math.round((metrics.observedSurfaceFraction??0)*100)+'%. ':'Learned reconstruction: no measured hidden geometry or silhouette agreement. ')+(reg?'Registered frames: '+reg+'. ':'')+(result.warnings??[]).join(' ');
+    report.textContent=(iou?'Silhouette agreement: '+iou+'. Observed surface: '+Math.round((metrics.observedSurfaceFraction??0)*100)+'%. ':metrics.groups!==undefined?'Calibrated group fusion: '+metrics.groups+' groups, '+metrics.mergedVertices+' vertices welded. ':metrics.consistentMatchFraction!==undefined?'Consistent stereo matches: '+Math.round(metrics.consistentMatchFraction*100)+'%. Depth range: '+metrics.depthRange.map(x=>x.toFixed(3)).join(' – ')+' scene units. ':'Learned reconstruction: no measured hidden geometry or silhouette agreement. ')+(reg?'Registered frames: '+reg+'. ':'')+(metrics.verticalRegistration?' Stereo row offset: '+metrics.verticalRegistration.offsetPixels+'px. ':'')+(metrics.cameraCount>2?' Fused '+metrics.cameraCount+' cameras; shared support '+Math.round(metrics.fusedOverlapFraction*100)+'%. ':'')+(result.warnings??[]).join(' ');
     apply.disabled=false;
   }
   async function waitFor(status){
@@ -287,7 +391,13 @@ export function mount(root,host){
       const background=bg.checked?color.value.slice(1).match(/../g).map(x=>parseInt(x,16)):undefined;
       const providerId=provider.value;
       const views=selected.map(({direction})=>({direction,file:direction,...(frame.checked?{calibration:'color-frame'}:{}),...(background?{background,tolerance:Number(tolerance.value)}:{})}));
-      reconstructionRequest({views,provider:providerId,bounds:dimensions,resolution,files:Object.fromEntries(views.map(v=>[v.file,'0'.repeat(64)])),project,idempotencyKey,consent:true});
+      const stereo=providerId==='local-calibrated-stereo'?{left:'front',right:'back',autoVerticalRegistration:autoRegister.checked,...Object.fromEntries(Object.entries(stereoFields).map(([k,v])=>[k,Number(v.value)]))}:null;
+      if(stereo){
+        check(selected.length>=2&&selected.length<=4&&selected.some(x=>x.direction==='front')&&selected.some(x=>x.direction==='back')&&selected.every(x=>['front','back','right','left'].includes(x.direction)),'Stereo requires front/back, optionally right/left partner images.');
+        stereo.partners=selected.filter(x=>Object.hasOwn(partnerBaselines,x.direction)).map(x=>({right:x.direction,baseline:Number(partnerBaselines[x.direction].value),minDisparity:stereo.minDisparity,maxDisparity:stereo.maxDisparity,autoVerticalRegistration:autoRegister.checked}));
+      }
+      const makeRequest=files=>stereo?stereoRequest({stereo,files,project,idempotencyKey,consent:true}):reconstructionRequest({views,provider:providerId,bounds:dimensions,resolution,files,project,idempotencyKey,consent:true});
+      makeRequest(Object.fromEntries(views.map(v=>[v.file,'0'.repeat(64)])));
       setBusy(true);controller=new AbortController();active=null;
       report.textContent='Uploading selected references…';
       const files={};
@@ -296,7 +406,7 @@ export function mount(root,host){
         files[direction]=await host.jobs.upload(new Uint8Array(await file.arrayBuffer()),{consent:true,signal:controller.signal});
       }
       check(!controller.signal.aborted,'Cancelled.');
-      const req=reconstructionRequest({views,provider:providerId,bounds:dimensions,resolution,files,project,idempotencyKey,consent:true});
+      const req=makeRequest(files);
       await waitFor(await host.jobs.submit(req));
     }catch(e){if(controller?.signal.aborted)report.textContent='Cancelled.';else fail(e);}
     finally{setBusy(false);controller=null;active=null;consent.checked=false;}
