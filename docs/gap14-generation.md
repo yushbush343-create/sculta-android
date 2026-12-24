@@ -106,6 +106,25 @@ print(p) # Set SCULTA_SHAPE_E_SNAPSHOT to this trusted path.
 PY
 ```
 
+Verify the exact pinned local files (including eight config/tokenizer SHA-256
+hashes) without network access:
+
+```sh
+python scripts/gap14-verify-shap-e.py /path/to/pinned/local/snapshot
+# Optional: copy only the eleven allowlisted verified files into a fresh
+# destination after reviewing the model license. It verifies again after copying.
+python scripts/gap14-verify-shap-e.py /path/to/pinned/local/snapshot \
+  --install-to /path/to/fresh/verified-model --accept-model-license
+```
+
+The script never downloads anything, does not install dependencies, does not
+copy legacy pickle files/unknown files, and refuses overwriting a destination.
+Verification is not an inference test. The worker also checks exact weight and
+configuration hashes before loading and refuses extra unverified files in
+model component directories. Use the clean installer destination for inference,
+not the full upstream cache. No actual model snapshot was obtained or
+tested in this environment.
+
 Set `SCULTA_SHAPE_E_SNAPSHOT` and start the documented authenticated worker.
 Use its health endpoint to check availability, then refresh provider list in AI
 Studio, review the exact endpoint, permit the prompt upload, select Shap-E and
@@ -141,3 +160,21 @@ runtime memory, not suitable for inference directly on the target phone.
   All four imported as one mesh each with exact triangulated faces
   (3548, 6972, 6720, 816) and material counts (5, 3, 1, 2). This is
   interchange evidence, not visual parity or Roblox Studio verification.
+
+
+### Machine-readable generation benchmark evidence
+`docs/gap14-generation-benchmarks.json` records the four actual procedural
+benchmarks, per-file size and SHA-256, origin/seed/settings, exact native-project
+roundtrip geometry, Blender verification, and PNG size. Regenerate from the
+actual evidence directory with:
+
+```sh
+python scripts/gap14-generation-manifest.py /tmp/g14/generation-bench \
+  --output /tmp/g14/generation-bench/manifest.json
+python tests/gap14-setup.test.py
+```
+
+The manifest builder refuses a partial benchmark set or inconsistent
+editor/GLB/Blender counts/provenance; all four assets are explicitly procedural,
+not learned inference. The five focused offline setup/manifest tests passed;
+license review and actual model execution remain separate gates.

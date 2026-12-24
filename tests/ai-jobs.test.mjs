@@ -119,3 +119,13 @@ test('upload refuses oversized file before materializing or hashing',async()=>{
  await assert.rejects(c.upload({size:64*1024*1024+1,arrayBuffer(){called=true;return Promise.resolve(bytes.buffer);}},{consent:true}),/64 MiB/);
  assert.equal(called,false);
 });
+test('native disconnect invalidates pending callbacks and tells bridge to clear configured origin',async()=>{
+ let pendingId='',disconnected=0;
+ const bridge={aiConfigure:()=>true,aiDisconnect:()=>{disconnected++},aiRequest(id){pendingId=id;return true;}};
+ const c=createAiJobClient({project:()=> 'p',bridge,storage:storage(),crypto:webcrypto});
+ c.configure({url:'https://worker.example',token:'z'.repeat(40)});
+ const pending=c.health(),rejected=assert.rejects(pending,{name:'AbortError'});c.disconnect();
+ await rejected;assert.equal(disconnected,1);
+ globalThis.onAiResponse(pendingId,200,btoa('{"version":1,"providers":[]}'),'{}');
+ await assert.rejects(c.health(),/configured/);
+});

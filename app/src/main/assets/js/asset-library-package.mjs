@@ -8,7 +8,7 @@ const allowedRoles=new Map([
  ['mesh',new Set(['model/gltf-binary','application/octet-stream'])],['scene',new Set(['model/gltf-binary','application/octet-stream'])],
  ['thumbnail',new Set(['image/png'])],['texture',new Set(['image/png','image/jpeg','image/webp'])],
  ['animation',new Set(['application/json','application/octet-stream','model/gltf-binary'])],
- ['metadata',new Set(['application/json'])],['audio',new Set(['audio/wav','audio/ogg','audio/mpeg'])]
+ ['metadata',new Set(['application/json'])],...['pbr-base','pbr-roughness','pbr-metallic','pbr-normal','pbr-ao','pbr-height'].map(role=>[role,new Set(['image/png'])]),['audio',new Set(['audio/wav','audio/ogg','audio/mpeg'])]
 ]);
 function checkSpec(spec){if(!allowedRoles.get(spec.role)?.has(spec.mime))throw Error('Unsupported package role or MIME: '+spec.role+' '+spec.mime);}
 const exact=(obj,keys)=>obj!==null&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).length===keys.length&&keys.every(k=>Object.hasOwn(obj,k));

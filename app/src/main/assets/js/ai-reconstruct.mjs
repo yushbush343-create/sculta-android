@@ -1,6 +1,6 @@
 // Calibrated foreground reconstruction. No external uploads without explicit consent.
 import {jobRequest} from './ai-contract.mjs';
-import {diagnoseMesh,repairMesh,selectedMeshData} from './ai-geometry.mjs';
+import {diagnoseMesh,repairMesh,selectedMeshData,fillSingleHole} from './ai-geometry.mjs';
 const CAMERAS=['front','back','right','left','top','bottom'];
 const ID=/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const SHA=/^[0-9a-f]{64}$/;
@@ -86,6 +86,33 @@ export const tools=[{
     }catch(e){mesh.geometry.dispose();mesh.material.dispose();throw e;}
   }
 },{
+  name:'ai_mesh_fill_hole_copy',description:'After explicit confirmation, cap one isolated convex planar boundary on a small untextured static mesh, producing a separate undoable copy. Rejects UV/rig data or uncertain topology.',
+  properties:{confirmHole:{type:'boolean'}},required:['confirmHole'],read:false,
+  async run(host,{confirmHole},granted){
+    check(confirmHole===true,'Confirm that this open rim is an unintended hole.');
+    const v=host.view(),source=v?.selectedObject,geometry=source?.geometry;
+    check(source?.isMesh&&geometry?.index&&v.modelRoot&&typeof v.placeRetopoCopy==='function','Select an indexed static mesh.');
+    check(!host.busy?.()&&v.componentMode==='object'&&!v.sculptMode&&!v.paint&&!v.weights&&!v.retopo&&!v.animationPlaying,'Finish active editor tools first.');
+    const data=selectedMeshData(source,{repair:true}),beforeProject=projectId(host);
+    const [{createAiMesh},THREE,{levelsFor},{layersFor},{regions},{organization},{sceneMetadataFor}]=await Promise.all([
+      import('./ai-mesh-result.mjs'),import('../vendor/three/build/three.module.js'),
+      import('./multires.mjs'),import('./sculpt-layers.mjs'),import('./regions.mjs'),import('./outliner.mjs'),import('./gap16-scene.mjs')]);
+    const exact=()=>{
+      check(beforeProject===projectId(host)&&v===host.view()&&source===v.selectedObject&&geometry===source.geometry,'Selection or project changed.');
+      check(!levelsFor.has(source)&&!layersFor.has(source)&&!regions.has(geometry)&&!v.modifierStacks?.get(source.uuid)?.length,'Protected geometry requires native tools.');
+      for(let o=source;o;o=o.parent){const id=o.userData?.scultaAnimationId;check(!organization.get(o)?.locked&&!sceneMetadataFor(o)?.locked,'Unlock this object first.');check(!id||!v.animationTracks?.get(id)?.keyframes?.length,'Animated objects require native repair.');}
+      check(data.positions.every((x,i)=>x===geometry.attributes.position.getComponent(Math.floor(i/3),i%3))&&
+        data.indices.every((x,i)=>x===geometry.index.getX(i))&&data.indices.length===geometry.index.count,'Geometry changed during repair.');
+    };
+    exact();const result=await fillSingleHole(data);exact();
+    const mesh=createAiMesh({...result.mesh,name:(source.name||'Mesh').slice(0,100)+' capped copy'},THREE);
+    try{
+      granted();exact();v.placeRetopoCopy(source,mesh);
+      const uuid=host.insertMesh(mesh,source.userData.scultaProvenance);
+      return {uuid,before:result.before,after:result.after,addedTriangles:result.addedTriangles,warnings:result.warnings};
+    }catch(e){mesh.geometry.dispose();mesh.material.dispose();throw e;}
+  }
+},{
   name:'ai_reconstruct_bake_uv',description:'Use the native UV atlas and base-color bake on a selected visible-color reconstruction. Preserves the original geometry through native undo; not a photometric seam solver.',
   properties:{size:{type:'integer',enum:[256,512,1024]}},required:[],read:false,
   async run(host,{size=512},granted){
@@ -157,14 +184,16 @@ export function mount(root,host){
   root.append(start,cancel,resume,progress,report,canvas,apply);
   const diagnosis=el('button','Diagnose selected mesh');diagnosis.type='button';
   const repair=el('button','Insert repaired copy');repair.type='button';
+  const hole=el('button','Cap one unintended planar hole (copy)');hole.type='button';
   const bake=el('button','Bake selected colors to UV atlas');bake.type='button';
   const quad=el('button','Create paired quad copy');quad.type='button';
   const quality=el('pre');quality.setAttribute('aria-live','polite');
-  root.append(el('p','Mesh diagnostics and conservative repair. Texture, rig and editor-specific data are not modified; use native tools for those objects.'),diagnosis,repair,bake,quad,quality);
+  root.append(el('p','Mesh diagnostics and conservative repair. Texture, rig and editor-specific data are not modified; use native tools for those objects.'),diagnosis,repair,hole,bake,quad,quality);
   const diagTool=tools.find(t=>t.name==='ai_mesh_diagnose'),repairTool=tools.find(t=>t.name==='ai_mesh_repair_copy');
   diagnosis.onclick=()=>{try{quality.textContent=JSON.stringify(diagTool.run(host),null,2);}catch(e){quality.textContent=e.message;}};
   bake.onclick=async()=>{bake.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_reconstruct_bake_uv').run(host,{size:512},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{bake.disabled=false;}};
   quad.onclick=async()=>{quad.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_reconstruct_quad_copy').run(host,{},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{quad.disabled=false;}};
+  hole.onclick=async()=>{if(!globalThis.confirm('Close one unintended planar opening in a separate mesh copy? This cannot identify artist-intended openings.'))return;hole.disabled=true;try{quality.textContent=JSON.stringify(await tools.find(t=>t.name==='ai_mesh_fill_hole_copy').run(host,{confirmHole:true},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{hole.disabled=false;}};
   repair.onclick=async()=>{repair.disabled=true;try{quality.textContent=JSON.stringify(await repairTool.run(host,{},()=>{}),null,2);}catch(e){quality.textContent=e.message;}finally{repair.disabled=false;}};
 
   let active=null,controller=null,result=null,meshHelpers=null,resultProject=null,confidence=null;

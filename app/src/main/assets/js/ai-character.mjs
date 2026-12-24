@@ -9,6 +9,7 @@ import {buildCharacterExport} from './character-workflow-export.mjs';
 import {humanTextures} from './human-skin.mjs';
 import {recipe} from './character-recipe.mjs';
 import {autoRigCreature,CREATURE_TEMPLATES} from './creature-autorig.mjs';
+import {fitCreatureLandmarks,verifyLandmarkFit} from './ai-character-fit.mjs';
 import {HUMANOID,startRigSession,validateSkeleton,bindSkeleton,rigPositions} from './autorig.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 
@@ -113,10 +114,17 @@ export function proposeRig(mesh,{type='human',pose='t',template='auto',landmarks
  }
  need(type==='creature'&&(template==='auto'||CREATURE_TEMPLATES.includes(template)),'Choose a supported creature template.');
  const indices=mesh.geometry.index?.array??Uint32Array.from({length:positions.length/3},(_,i)=>i);
- const result=autoRigCreature({positions,indices},{template,manualLandmarks:landmarks?objectArg(landmarks,'Landmarks'):undefined});
+ const data={positions,indices},base=autoRigCreature(data,{template});
+ need(base.ok,base.issues?.[0]?.message??'Creature rig proposal failed.');
+ // Automatic classification is not equivalent to fitting geometry. Report the
+ // actual contact measurements and preserve an explicit fallback.
+ const fit=fitCreatureLandmarks(data,base.value.template,base.value.extension.landmarks),manual=objectArg(landmarks,'Landmarks');
+ const hasManual=Object.keys(manual).length>0;
+ const joints=verifyLandmarkFit(data,fit.joints,manual);
+ const result=fit.accepted||hasManual?autoRigCreature(data,{template:base.value.template,manualLandmarks:joints}):base;
  need(result.ok,result.issues?.[0]?.message??'Creature rig proposal failed.');
- const {rig,binding,extension,confidence,verification,usedManualFallback}=result.value;
- return {type,rig,binding,public:{joints:extension.landmarks,template:result.value.template,confidence,verification,usedManualFallback,warnings:result.issues}};
+ const {rig,binding,extension,verification}=result.value;
+ return {type,rig,binding,public:{joints:extension.landmarks,template:result.value.template,confidence:fit.accepted?.8:Math.min(base.value.confidence,.4),verification,usedManualFallback:!fit.accepted||hasManual,fit:{accepted:fit.accepted,...fit.metrics,reason:fit.reason},warnings:[...base.issues,...(hasManual?[{message:'Manual landmarks applied. Review the skeleton before binding.'}]:[])]}};
 }
 function uniqueName(root,name){let stem=name,i=2;while(root.getObjectByName(name))name=stem+' '+i++;return name;}
 async function bindCopy(host,args,granted){

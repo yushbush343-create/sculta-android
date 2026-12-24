@@ -3,6 +3,8 @@ import {AI_MATERIAL_KINDS,generateTextureSet,blendTextureRegion,textureMetrics} 
 import {organization,visibleInScene} from './outliner.mjs';
 import {sceneMetadataFor} from './gap16-scene.mjs';
 import {paintings} from './uv.mjs';
+import {openAssetLibrary} from './asset-library-store.mjs';
+import {saveMaterialAsset,listMaterialAssets,loadMaterialAsset} from './ai-texture-library.mjs';
 const slots=['map','roughnessMap','metalnessMap','normalMap','aoMap'];
 const fail=message=>{throw Error(message);};
 export function textureTarget(host,expectedMesh){
@@ -102,8 +104,13 @@ export function mount(root,host){
  const seed=element('input');seed.type='number';seed.value=7;seed.min=0;seed.max=2147483647;seed.setAttribute('aria-label','Material seed');
  const reference=element('input');reference.type='file';reference.accept='image/png,image/jpeg,image/webp';reference.setAttribute('aria-label','Optional material reference image');
  const mask=element('input');mask.type='file';mask.accept='image/png,image/jpeg,image/webp';mask.setAttribute('aria-label','Optional UV regeneration mask');
+ const librarySelect=element('select'),libraryRefresh=element('button','Refresh saved materials'),libraryLoad=element('button','Preview saved material'),libraryPrev=element('button','Previous materials'),libraryNext=element('button','More materials');
+ librarySelect.setAttribute('aria-label','Saved standalone PBR materials');
+ for(const b of [libraryRefresh,libraryLoad,libraryPrev,libraryNext])b.type='button';
+ libraryLoad.disabled=libraryPrev.disabled=libraryNext.disabled=true;
+ let catalogue=[],catalogueOffset=0,catalogueNext=null;
  const preview=element('div'),status=element('p');status.setAttribute('role','status');
- const generate=element('button','Preview PBR'),remote=element('button','Worker neural diffuse preview'),cancel=element('button','Cancel texture job'),region=element('button','Regenerate UV region'),apply=element('button','Apply to selected mesh'),save=element('button','Save textured project asset'),height=element('button','Export height PNG');
+ const generate=element('button','Preview PBR'),remote=element('button','Worker neural diffuse preview'),cancel=element('button','Cancel texture job'),region=element('button','Regenerate UV region'),apply=element('button','Apply to selected mesh'),save=element('button','Save standalone PBR maps'),height=element('button','Export height PNG');
  for(const b of [generate,remote,cancel,region,apply,save,height])b.type='button';
  region.disabled=apply.disabled=save.disabled=height.disabled=cancel.disabled=true;
  let prepared=null,target=null,before=null,installed=null,working=false,remoteController=null,jobId=null;
@@ -115,7 +122,7 @@ export function mount(root,host){
   }
   preview.firstElementChild.open=true;const m=textureMetrics(set);
   status.textContent=set.method+' · '+m.size+' px · '+(m.bytes/1048576).toFixed(2)+' MiB · edge delta '+m.maxEdgeDelta+'. '+set.warnings.join(' ');
-  apply.disabled=height.disabled=region.disabled=false;save.disabled=true;
+  apply.disabled=height.disabled=region.disabled=save.disabled=false;
  };
  const failUI=e=>{status.textContent=e.message;host.notify?.(e.message,true);};
  const produce=async regional=>{
@@ -153,12 +160,34 @@ export function mount(root,host){
  cancel.onclick=async()=>{const id=jobId;remoteController?.abort();if(id)try{await host.jobs.cancel(id);}catch(e){failUI(e);}};
 
  apply.onclick=()=>{try{applyTextureSet(host,prepared,{expectedMesh:target,expectedMaterial:before});installed=target.material;status.textContent='PBR applied; Undo restores previous material.';apply.disabled=true;save.disabled=false;}catch(e){failUI(e);}};
- save.onclick=async()=>{try{
-  if(host.view()?.selectedObject!==target||target.material!==installed)fail('Apply the prepared material again before saving.');
-  const library=host.context?.aiAssetHost?.();if(!library?.save)fail('Project asset library unavailable.');
-  const asset=await library.save({name:'PBR '+prepared.request.prompt.slice(0,80),kind:'material',collection:'AI materials',description:'Textured scene snapshot with editable material.',provenance:{method:prepared.method,request:prepared.request}});
-  status.textContent='Textured project stored in asset library: '+asset.name;
- }catch(e){failUI(e);}};
+ async function useLibrary(fn){const store=await openAssetLibrary();try{return await fn(store);}finally{store.close();}}
+ const refresh=async(offset=0)=>{
+  const page=await useLibrary(store=>listMaterialAssets(store,{offset,limit:100}));
+  catalogue=page.items;catalogueOffset=offset;catalogueNext=page.next;
+  librarySelect.replaceChildren(...catalogue.map((row,i)=>new Option(row.name+' · '+row.assetId.slice(0,8),i)));
+  libraryLoad.disabled=!catalogue.length;libraryPrev.disabled=!offset;libraryNext.disabled=catalogueNext==null;
+  status.textContent=catalogue.length+' standalone materials on this page.';
+ };
+ libraryRefresh.onclick=async()=>{try{await refresh();}catch(e){failUI(e);}};
+ libraryPrev.onclick=async()=>{try{await refresh(Math.max(0,catalogueOffset-100));}catch(e){failUI(e);}};
+ libraryNext.onclick=async()=>{try{if(catalogueNext!=null)await refresh(catalogueNext);}catch(e){failUI(e);}};
+ libraryLoad.onclick=async()=>{
+  if(working)return;
+  try{
+   const selected=textureTarget(host),original=selected.mesh.material,row=catalogue[+librarySelect.value];if(!row)fail('Select a saved material.');
+   working=true;libraryLoad.disabled=apply.disabled=generate.disabled=remote.disabled=region.disabled=true;
+   const next=await useLibrary(store=>loadMaterialAsset(store,row));
+   textureTarget(host,selected.mesh);if(selected.mesh.material!==original)fail('Material changed during loading.');
+   prepared=next;target=selected.mesh;before=original;installed=null;show(next);
+  }catch(e){failUI(e);}finally{working=false;libraryLoad.disabled=!catalogue.length;apply.disabled=region.disabled=!prepared;generate.disabled=remote.disabled=false;}
+ };
+ save.onclick=async()=>{
+  if(!prepared||working)return;const value=prepared;
+  save.disabled=true;
+  try{const asset=await useLibrary(store=>saveMaterialAsset(store,value));await refresh();status.textContent='Standalone PBR material saved: '+asset.name+' · six map blobs.';}
+  catch(e){failUI(e);}finally{save.disabled=!prepared;}
+ };
+
  height.onclick=async()=>{try{await host.exportFile('ai-height.png','image/png',await pngBytes(mapCanvas(prepared.maps.height,prepared.size)));}catch(e){failUI(e);}};
- root.append(desc,prompt,size,seed,element('p','Reference (optional)'),reference,element('p','Region mask (optional)'),mask,generate,remote,cancel,region,apply,save,height,status,preview);
+ root.append(desc,prompt,size,seed,element('p','Reference (optional)'),reference,element('p','Region mask (optional)'),mask,generate,remote,cancel,region,apply,save,height,element('p','Saved standalone PBR materials'),libraryRefresh,librarySelect,libraryPrev,libraryNext,libraryLoad,status,preview);
 }

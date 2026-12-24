@@ -38,7 +38,7 @@ Each phase requires real editor integration, tests, documentation and reproducib
 - [ ] G14.22 Integrate existing material editor, texture compression, baking and asset library.
 
 #### Rigging and animation
-- [ ] G14.23 Automatic skeleton proposal for humanoids and supported creature classes.
+- [x] ~~G14.23 Automatic skeleton proposal for humanoids and supported creature classes.~~
 - [ ] G14.24 Skin weighting, joint constraints and deformation tests; manual override.
 - [ ] G14.25 Text-to-motion and reference-motion adapters with editable keyframes.
 - [ ] G14.26 Retargeting, root motion, foot locking and collision-aware cleanup.
@@ -57,7 +57,7 @@ Each phase requires real editor integration, tests, documentation and reproducib
 - [x] ~~G14.35 Add scene queries, selection, screenshots, tool discovery, capability negotiation and structured errors.~~
 - [x] ~~G14.36 Implement multi-object automation, atomic batches, undo/redo, dry runs and permission checks.~~
 - [x] ~~G14.37 Add asynchronous job start/status/cancel/resume, durable checkpoints and idempotent retries.~~
-- [ ] G14.38 Implement authenticated persistent endpoint configuration, reconnect, health checks and safe background behavior.
+- [x] ~~G14.38 Implement authenticated persistent endpoint configuration, reconnect, health checks and safe background behavior.~~
 
 #### Integration and release
 - [ ] G14.39 End-to-end benchmarks, cross-gap regression and Roblox-compatible mesh/rig/animation export.
@@ -78,7 +78,7 @@ Chromium touch, Blender imports, SDK APK packaging, and physical testing.
 
 ### Evidence and open requirements
 
-16/42 phases software-verified within documented supported scope. Every broader
+18/42 phases software-verified within documented supported scope. Every broader
 model-inference, production or physical-device gate remains open. The model
 adapters are not evidence of learned inference.
 - **01–04, 06–07:** real mobile Chromium workflow for prompt preview,
@@ -119,7 +119,7 @@ adapters are not evidence of learned inference.
   inspect–plan–preview–apply loop with rollback, explicit edit permission,
   measurable geometry metrics and no false aesthetics claim.
   Neural vision critique and generalized autonomous editing not certified.
-- **32–38:** partial editor-wide coverage matrix (161 unique MCP operations, 45 new at this checkpoint); real reviewed UUID transform
+- **32–38:** partial editor-wide coverage matrix (166 unique MCP operations, 50 new at wave 4); real reviewed UUID transform
   and metadata atomic batches, exact stale-plan checks, single Undo/Redo,
   GLB and project save/reopen, local asset/rig/material/media/procedural queries.
   Worker restart/retry, cancellation and authentication tested on loopback.
@@ -158,11 +158,60 @@ Provider setup: [worker README](../ai-worker/README.md); benchmarking details: [
 - Isolated QA89 SDK debug package (not a Gradle release): 636 asset files
   exact, v2/v3 signatures and zipalign verified. SHA-256
   `06278fd934245f5b2817887899f9fffd2350ac077c6deecca5dc18e9bf164a1b`.
-- Full cross-gap regression was launched against a frozen interim tree, pending
-  completion at this checkpoint; final focused suite rerun against the finalized
-  app sources. No claim of all-regression pass until the run completes.
+- Full cross-gap regression on the preceding frozen tree completed: 3,008 total,
+  2,988 passed, 0 failed, 20 environment-tool skips. Final focused suite reran
+  against the finalized app source. Skips were 18 Xvfb-backed GPU cases, one
+  FFmpeg codec check and one Luau SFX check; subsequent direct FFmpeg 6/6 and
+  Luau 4/4 checks passed. Browser GPU parity is recorded independently, not
+  physical GPU testing.
 - Next: actual licensed model inference requires a configured GPU worker with
   approved pinned weights (Colab connection currently requires reconnect);
   automatic camera calibration/dense reconstruction, more robust topology and
   character garment checks, complete MCP coverage, device and Studio gates stay
   open. Do not mark them completed from procedural substitutes.
+
+### Wave 4 integration and safety improvements
+- Offline Shap-E setup verifier validates all 11 pinned weight/config/tokenizer
+  files and rejects unpinned component files; operator-only install after
+  explicit license acceptance. No weights downloaded. Four procedural prompt
+  GLBs/projects/screenshots independently hashed in
+  [benchmark manifest](gap14-generation-benchmarks.json).
+- Private self-hosted TLS proxy serves existing editor and fixed loopback worker,
+  project-scoped request/response isolation, authenticated reconnect and no
+  dynamic upstream target. Two actual local TLS integration tests passed.
+  Native same-origin reconfiguration and disconnect invalidate queued requests;
+  in-flight network bytes already sent cannot be recalled. No public production
+  service deployed or physical Android background tested.
+- Added support for bounded planar hole fill on detached static copies, exact
+  manifold diagnostics and independent material assets. Actual Chromium source
+  cube 10→12 triangles, boundary 4→0, exact colors and vertices, no nonmanifold
+  or intersection errors, one-step undo/redo. No arbitrary concave
+  or rigged hole repair; broader topology and deformation criteria remain open.
+- Supported quadruped/spider skeleton fitting uses measured contact clusters,
+  manual overrides and rejects missing or overlapping clusters; synthetic fit error reduced
+  quadruped 59.7%, spider 86.5%. Live Chromium both classes bound a skinned
+  copy, preserved original, grouped undo/redo passed; 19/26 bones, normalized
+  max weight error 3.54e-8/3.73e-8. Arbitrary anatomy remains open.
+- Standalone six-map assets stored as content-addressed PNG dependencies, actual
+  browser package export/import (324,555 bytes), loaded exact preview pixels,
+  reapplied one undoable material edit. Existing package/Roblox tests 8/8 passed.
+  Android texture compression remains unverified (22 partial).
+- Additional MCP asset revision diagnostics and reviewed additive single-part
+  procedural bake. Atomic operation refuses multi-part outputs rather than
+  silently dropping parts.
+- Android native direct JUnit: 25/25. Targeted suite wave 4 preliminary:
+  79/79; final rerun after all changes below.
+- Independent skipped-case replacements: FFmpeg configured codec suite 6/6,
+  Luau 0.751 interpreter scheduler suite 4/4. Chromium SwiftShader compared
+  17 GPU particle scenarios and full shared-budget case (maximum differences
+  1.3e-5 and 2.86e-6 respectively), recovered context loss with exactly zero
+  simulation difference while falling back to CPU; no physical GPU claim.
+- Additional actual MCP bake plan/apply creates a 12-triangle editable mesh,
+  source scene unchanged and grouped undo/redo passed. See
+  [coverage matrix](gap14-mcp-coverage.md).
+- Wave 4 final frozen targeted suite: **79/79 passed**, zero skipped.
+- Source setup validation 5/5 and local TLS proxy tests 2/2. The previously
+  verified worker and provider paths remain covered by the earlier checkpoint.
+- 18/42 software-verified phases. 24 remain open, especially real learned
+  inference, automatic camera/depth calibration, full topology/deformation
+  and material pipelines, broad MCP coverage, physical/release acceptance.

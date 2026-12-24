@@ -63,6 +63,11 @@ with sync_playwright() as p:
  assert call('ai_scene_query')['root']!=old_root
  restored=call('procedural_get_graph')['graph'];assert restored['nodes'][0]['params']['width']==2,restored
  assert call('procedural_metrics',{'quality':'draft'})['triangles']==12
+ # Add real procedural mesh without replacing existing two objects, then normal undo/redo.
+ before_bake=get_meshes();draft=call('ai_procedural_bake_plan');assert draft['triangles']==12 and get_meshes()==before_bake
+ result=call('ai_procedural_bake_apply',{'token':draft['token']},'approve');baked=get_meshes();assert len(baked)==len(before_bake)+1 and result['triangles']==12,baked
+ page.tap('#undo-button');assert get_meshes()==before_bake
+ page.tap('#redo-button');assert get_meshes()==baked
  assert not errors,errors
  out=os.getenv('AI_MCP_QA_SCREENSHOT');
  if out:page.screenshot(path=out)

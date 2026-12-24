@@ -68,3 +68,16 @@ test('confidence diagnostic requires finite per-vertex observed fractions and pa
   assert.throws(()=>reconstruction.confidenceColors(d,{version:1,observedVertexFraction:[0,1]}),/confidence/i);
   assert.throws(()=>reconstruction.confidenceColors(d,{version:1,observedVertexFraction:[0,NaN,1]}),/confidence/i);
 });
+test('hole repair tool requires explicit confirmation and calls grant before insertion',async()=>{
+ const T=await import('three');
+ const g=new T.BufferGeometry();
+ g.setAttribute('position',new T.Float32BufferAttribute([0,0,0,1,0,0,1,1,0,0,1,0,0,0,1,1,0,1,1,1,1,0,1,1],3));
+ g.setIndex([0,2,1,0,3,2,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7]);
+ const m=new T.Mesh(g,new T.MeshStandardMaterial());const root=new T.Group();root.add(m);
+ const v={selectedObject:m,modelRoot:root,componentMode:'object',placeRetopoCopy(){}};
+ const h={view:()=>v,project:()=> 'project',insertMesh(){assert.fail('Must not insert when denied');}};
+ const tool=reconstruction.tools.find(t=>t.name==='ai_mesh_fill_hole_copy');
+ await assert.rejects(()=>tool.run(h,{confirmHole:false},()=>{}),/confirm/i);
+ await assert.rejects(()=>tool.run(h,{confirmHole:true},()=>{throw Error('Denied');}),/Denied/);
+ assert.equal(g.index.count,30);
+});

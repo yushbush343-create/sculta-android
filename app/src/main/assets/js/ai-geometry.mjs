@@ -150,7 +150,8 @@ export function selectedMeshData(mesh,{repair=false}={}){
     check(!mesh.isSkinnedMesh&&!mesh.isInstancedMesh&&!mesh.morphTargetInfluences?.length&&!Object.keys(g.morphAttributes??{}).length,'Rigged, instanced or morph geometry requires the native editor.');
     check(!Array.isArray(mesh.material)&&mesh.material?.color&&!Object.keys(mesh.material).some(k=>mesh.material[k]?.isTexture),'Textured or grouped material geometry requires the native editor.');
     check(Object.keys(g.attributes).every(k=>['position','normal','color','uv'].includes(k)),'Additional attributes require the native editor.');
-    check(!Object.keys(mesh.userData??{}).some(k=>k!=='scultaProvenance'),'Mesh carries editor-specific data; repair through the native editor.');
+    const unknown=Object.keys(mesh.userData??{}).filter(k=>!['scultaProvenance','name','scultaAnimationId'].includes(k));
+    check(!unknown.length,'Mesh carries editor-specific data ('+unknown.join(', ')+'); repair through the native editor.');
   }
   const copy=(attr,n)=>{check(attr.itemSize===n,'Unexpected attribute dimensions.');const out=[];for(let i=0;i<attr.count;i++)for(let k=0;k<n;k++)out.push(attr.getComponent(i,k));return out;};
   const data={version:1,name:(String(mesh.name||'Mesh').slice(0,108)+' repaired'),positions:copy(p,3),
@@ -159,4 +160,43 @@ export function selectedMeshData(mesh,{repair=false}={}){
   const material=mesh.material;
   if(!Array.isArray(material)&&material?.color)data.materials=[{name:material.name||'Surface',color:material.color.toArray(),roughness:material.roughness??.8,metalness:material.metalness??0}];
   return data;
+}
+
+// Use the editor's well-tested native triangulation, with extra strict AI
+// safety constraints. Never guess which of multiple boundaries is a hole.
+export async function fillSingleHole(data){
+  check(!data.uvs&&!data.skinIndices&&!data.skinWeights&&!data.morphAttributes&&!data.materialIndices,'UV, rig and special face attributes require the native manual repair workflow.');
+  const t=topology(data),before=t.metrics;
+  check(before.intersectionsChecked&&before.intersectionPairs===0&&before.triangles<=1936,'Hole copy requires a small intersection-checked mesh.');
+  check(!before.degenerateTriangles&&!before.duplicateTriangles&&!before.nonManifoldEdges&&!before.windingEdges&&!before.disconnectedVertexFans&&!before.isolatedVertices&&before.connectedComponents===1,'Repair other topology errors first.');
+  check(before.boundaryEdges>=3&&before.boundaryEdges<=64,'Select one small boundary loop (3–64 vertices).');
+  const rim=[...t.edges.values()].filter(v=>v.length===1).map(v=>v[0]);
+  const out=new Map(rim.map(({u,v})=>[u,v])),incoming=new Set(rim.map(({v})=>v));
+  check(out.size===rim.length&&incoming.size===rim.length,'Ambiguous rim; select one boundary manually.');
+  const ring=[],seen=new Set();let a=rim[0].u;
+  while(!seen.has(a)&&out.has(a)){seen.add(a);ring.push(a);a=out.get(a);}
+  check(a===ring[0]&&ring.length===rim.length,'Requires exactly one boundary loop.');
+  const p=ring.map(i=>Array.from(data.positions.slice(i*3,i*3+3))),o=p[0];
+  const offsets=p.map(v=>minus(v,o)),diameter=Math.max(...offsets.map(magnitude));
+  const n=offsets.reduce((s,v,i)=>i===0?s:s.map((x,k)=>x+cp(offsets[i-1],v)[k]),[0,0,0]);
+  const len=magnitude(n);
+  check(diameter>0&&len>diameter*diameter*1e-10,'Rim is degenerate.');
+  const normal=n.map(v=>v/len);
+  check(offsets.every(v=>Math.abs(dot(v,normal))<=diameter*1e-4),'Hole rim is not planar enough for safe repair.');
+  // Strict convex loops only: avoids guessing complex silhouettes or concavities.
+  check(offsets.every((v,i)=>dot(cp(minus(offsets[(i+1)%p.length],v),minus(offsets[(i+2)%p.length],offsets[(i+1)%p.length])),normal)>diameter*diameter*1e-10),'Hole boundary must be a simple convex disk.');
+  const [{editMesh},{buildMeshTopology}]=await Promise.all([import('./model-tools.mjs'),import('./mesh-edit-core.mjs')]);
+  const positions=Float32Array.from(data.positions),indices=Uint32Array.from(data.indices);
+  const native=buildMeshTopology(positions,indices);
+  const edge=native.edges.findIndex(e=>edgeKey(e.a,e.b)===edgeKey(rim[0].u,rim[0].v));
+  check(edge>=0,'Boundary edge is no longer valid.');
+  const cap=editMesh({positions,indices},{operation:'fill',ids:[edge],mode:'edge'});
+  check(cap.positions.length===positions.length&&cap.positions.every((v,i)=>v===positions[i]),'Native cap changed source points.');
+  const mesh={...data,positions:Array.from(data.positions),indices:Array.from(cap.indices)};
+  if(data.colors)mesh.colors=Array.from(data.colors);
+  delete mesh.normals; // regenerate from repaired geometry at insertion
+  const after=diagnoseMesh(mesh);
+  check(after.boundaryEdges===0&&after.intersectionsChecked&&after.intersectionPairs===0&&!after.windingEdges&&!after.nonManifoldEdges&&!after.disconnectedVertexFans&&!after.degenerateTriangles&&!after.duplicateTriangles&&after.connectedComponents===1,'Cap would leave invalid topology or intersections.');
+  return {mesh,before,after,addedTriangles:after.triangles-before.triangles,
+    warnings:['Single explicitly requested convex planar rim capped. Original vertices and colors preserved; normals regenerated. Not suitable for intended open surfaces, UV seams or rigged data.']};
 }

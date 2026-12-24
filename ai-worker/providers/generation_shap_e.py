@@ -19,9 +19,16 @@ WEIGHTS = {
     "text_encoder/model.fp16.safetensors": (
         247324608, "fc42badf529dd83f2f7c3d20fe6bda1e22036162f37c4c668b9e130884e20561"),
 }
-CONFIG = ("prior/config.json", "renderer/config.json", "text_encoder/config.json",
-          "scheduler/scheduler_config.json", "tokenizer/vocab.json", "tokenizer/merges.txt",
-          "tokenizer/tokenizer_config.json")
+CONFIG = {
+    "prior/config.json": (489, "adc182bfcce5b1f1b311c06c5f8bbc6d4bbbdf29f474460cc7a25815c40ab13f"),
+    "renderer/config.json": (496, "34a775996b2412e8703a4a9add265b2cd39b9e4c6b38db4442baaedb0319b220"),
+    "text_encoder/config.json": (626, "2aae30af8293e549e2b0f842c6f4bed27e370921d971882e90c0f1a32cef6e53"),
+    "scheduler/scheduler_config.json": (276, "dfbcacfd3b975b08c85c433a17a3d59101733a09ef21deb0d4718d27d6a6564c"),
+    "tokenizer/vocab.json": (1059962, "e089ad92ba36837a0d31433e555c8f45fe601ab5c221d4f607ded32d9f7a4349"),
+    "tokenizer/merges.txt": (524619, "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a"),
+    "tokenizer/tokenizer_config.json": (737, "19d7b034cb0cc3ce9766c2231373ab8aa8991fc72e2c8f76558bfaae3de0d563"),
+    "tokenizer/special_tokens_map.json": (472, "c4864a9376a8401918425bed71fc14fc0e81f9b59ec45c1cf96cccb2df508eac"),
+}
 DEPENDENCIES = {
     "diffusers": "0.34.0", "transformers": "4.53.3", "torch": "2.7.1",
     "safetensors": "0.5.3", "accelerate": "1.8.1"
@@ -31,11 +38,21 @@ def _model_path():
     raw = os.environ.get("SCULTA_SHAPE_E_SNAPSHOT", "")
     return Path(raw).expanduser() if raw else None
 
-def _verify_snapshot(path, cancelled, progress):
-    for file, (size, digest) in WEIGHTS.items():
+def _verify_snapshot(path, cancelled, progress, *, exact=False):
+    table={**WEIGHTS,**CONFIG}
+    if exact:
+        # Prevent unverified optional tokenizer/config files from influencing
+        # from_pretrained. Use the offline installer to create a clean snapshot.
+        for folder in {Path(f).parts[0] for f in table}:
+            directory=path/folder
+            if directory.is_dir():
+                for entry in directory.iterdir():
+                    if entry.relative_to(path).as_posix() not in table:
+                        raise ValueError(f"Unverified file in local component: {entry.name}. Use the offline installer.")
+    for file, (size, digest) in table.items():
         item = path / file
         if not item.is_file() or item.stat().st_size != size:
-            raise ValueError(f"Missing or wrong-size pinned safetensors: {file}")
+            raise ValueError(f"Missing or wrong-size pinned model file: {file}")
         h = hashlib.sha256()
         with item.open("rb") as stream:
             while True:
@@ -46,11 +63,9 @@ def _verify_snapshot(path, cancelled, progress):
                     break
                 h.update(data)
         if h.hexdigest() != digest:
-            raise ValueError(f"Pinned safetensors hash mismatch: {file}")
+            raise ValueError(f"Pinned model file hash mismatch: {file}")
         progress(.05, f"Verified {file}")
-    for file in CONFIG:
-        if not (path / file).is_file():
-            raise ValueError(f"Missing pinned configuration: {file}")
+
 
 def _input(spec):
     prompt = spec.get("prompt")
@@ -81,7 +96,7 @@ class ShapEProvider:
             return False, "Configure SCULTA_SHAPE_E_SNAPSHOT with locally installed pinned revision; weights are never fetched automatically."
         if any(not (path/f).is_file() or (path/f).stat().st_size!=v[0] for f,v in WEIGHTS.items()):
             return False, "Pinned safetensors absent or wrong size."
-        if any(not (path/f).is_file() for f in CONFIG):
+        if any(not (path/f).is_file() or (path/f).stat().st_size!=v[0] for f,v in CONFIG.items()):
             return False, "Pinned model configurations are incomplete."
         for dep, version in DEPENDENCIES.items():
             try:
@@ -106,7 +121,7 @@ class ShapEProvider:
         if not ok:
             raise RuntimeError(reason)
         path=_model_path()
-        _verify_snapshot(path,cancelled,progress)
+        _verify_snapshot(path,cancelled,progress,exact=True)
         if cancelled(): raise RuntimeError("Cancelled")
         import torch
         import numpy as np

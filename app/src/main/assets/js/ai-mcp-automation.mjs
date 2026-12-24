@@ -4,7 +4,10 @@ import {organization,visibleInScene} from './outliner.mjs';
 import {stamp} from './history.mjs';
 import {collectSceneItems} from './scene-tree.mjs';
 import {readCapabilities,geometryResources} from './gap18-performance.mjs';
-import {normalizeGraph} from './pg-runtime.mjs';
+import {normalizeGraph,evaluateGraphAsync} from './pg-runtime.mjs';
+import {geometryToGroup,disposePgGroup} from './pg-host.mjs';
+import {splitForStudio} from './pg-export.mjs';
+import {createPgWorkerClient} from './pg-worker-client.mjs';
 import {registry as pgRegistry} from './pg-registry.mjs';
 import {sequenceDuration,TIMEBASE} from './media-sequence.mjs';
 import {sceneMetadataFor,ensureSceneMetadata} from './gap16-scene.mjs';
@@ -161,6 +164,41 @@ function page(rows,{offset=0,limit=50}={}){require(Number.isInteger(offset)&&off
 function revSummary(m){return {assetId:m.assetId,revisionId:m.revisionId,parentRevisionId:m.parentRevisionId,name:m.name,kind:m.kind,createdAt:m.createdAt,license:m.license,dependencies:m.dependencies.length,blobs:m.blobs.length,bytes:m.blobs.reduce((n,b)=>n+b.size,0)};}
 async function assetHistory(host,args){const a=assetHost(host),rows=await a.history({assetId:assetId(args.assetId)});return page(rows.map(revSummary),args);}
 async function assetDependencies(host,args){const a=assetHost(host);require(isHash(args.revisionId),'AI_INVALID','Invalid pinned revision hash.');const d=await a.dependencies({assetId:assetId(args.assetId),revisionId:args.revisionId});return {...page(d.manifests.map(revSummary),args),missingTotal:d.missing.length,missing:d.missing.slice(0,100)};}
+async function assetRevision(host,args){
+ const api=assetHost(host),id=assetId(args.assetId);require(isHash(args.revisionId),'AI_INVALID','Invalid revision hash.');
+ const rows=await api.history({assetId:id}),m=rows.find(r=>r.assetId===id&&r.revisionId===args.revisionId);require(m,'AI_STALE','Pinned local revision not found.');
+ return {...revSummary(m),blobDescriptors:m.blobs.map(({hash,size,mime,role})=>({hash,size,mime,role})),dependencyRefs:m.dependencies.map(({assetId,revisionId,role})=>({assetId,revisionId,role}))};
+}
+async function reverseAssets(host,args){
+ const api=assetHost(host),id=assetId(args.assetId);require(isHash(args.revisionId),'AI_INVALID','Invalid revision hash.');
+ // Validate exact local revision ownership, then report only metadata, never blobs.
+ await assetRevision(host,args);return page(await api.reverseDependencies({assetId:id,revisionId:args.revisionId}),args);
+}
+function bakeStage(host){
+ const view=viewFor(host),editor=host.context?.aiProcedural?.();require(editor?.getGraph&&!editor.busy&&!host.busy?.(),'AI_BLOCKED','Procedural editor unavailable or busy.');ready(view);
+ const graph=proceduralGraph(editor.getGraph());return {view,graph,fingerprint:JSON.stringify([view.modelRoot.uuid,graph])};
+}
+function proceduralGraph(graph){try{return normalizeGraph(graph,pgRegistry,{allowIncomplete:false});}catch(e){fail('AI_INVALID',e.message);}}
+async function evaluateBake(graph){
+ // A dedicated worker avoids cancelling an unrelated editor preview. Terminate
+ // it on completion/error and refuse excessive or multipart geometry atomically.
+ const worker=typeof globalThis.Worker==='function'?createPgWorkerClient():null;
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000),options={quality:'final',budget:{maxTriangles:20000,maxVertices:60000,maxBytes:12<<20,maxParts:128},signal:controller.signal};
+ let result;try{result=worker?await worker.evaluate(graph,options):await evaluateGraphAsync(graph,pgRegistry,options);}finally{clearTimeout(timer);worker?.dispose();}
+ require(result?.parts?.length===1,'AI_BLOCKED','Only single-part geometry can be inserted in one existing history action; use the procedural UI for assemblies.');
+ const safe=splitForStudio(result);require(safe.parts.length===1,'AI_BLOCKED','Single mesh exceeds the 20,000 triangle insertion cap. Use the procedural UI.');return safe;
+}
+function geometrySummary(result){const p=result.parts[0];return {vertices:p.positions.length/3,triangles:p.indices.length/3};}
+async function bakePlan(host){const s=bakeStage(host),token=await tokenOf(s),result=await evaluateBake(s.graph);const next=bakeStage(host);require(s.view===next.view&&s.fingerprint===next.fingerprint,'AI_STALE','Graph changed during preview.');return {...geometrySummary(result),token};}
+async function bakeApply(host,{token},granted){
+ require(typeof token==='string'&&/^[a-f0-9]{64}$/.test(token),'AI_INVALID','Request a current procedural bake plan.');
+ const s=bakeStage(host);require(await tokenOf(s)===token,'AI_STALE','Procedural bake plan expired.');
+ const result=await evaluateBake(s.graph),THREE=await import('../vendor/three/build/three.module.js'),group=geometryToGroup(THREE,result,{name:'Procedural insert',graph:s.graph});
+ try{const next=bakeStage(host);require(s.view===next.view&&s.fingerprint===next.fingerprint,'AI_STALE','Graph or scene changed during evaluation.');granted();const mesh=group.children[0];mesh.name='Procedural insert';mesh.userData.scultaProcedural=structuredClone(group.userData.scultaProcedural);group.remove(mesh);let id;
+  try{id=host.insertMesh(mesh,{provider:'sculta',model:'procedural graph',revision:'1',license:'original recipe',seed:s.graph.seed,settings:{operation:'additive-bake'}});}catch(e){group.add(mesh);throw e;}
+  return {id,...geometrySummary(result),undo:'one inserted mesh'};
+ }finally{disposePgGroup(group);}
+}
 const tool=(name,description,read,properties,required,run)=>({name,description,read,properties,required,run});
 export const tools=[
  tool('ai_scene_query','Query existing scene objects by name, UUID, collection or tag; includes local transforms, hierarchy and mesh counts.',true,{query:{type:'string',maxLength:160},offset:int(0,1000000),limit:int(1,100)},[],queryScene),
@@ -174,6 +212,10 @@ export const tools=[
  tool('ai_animation_summary','Read actual editor animation state and a page of imported animation clip metadata.',true,{offset:int(0,1000000),limit:int(1,100)},[],animationSummary),
  tool('ai_asset_history','Page through local immutable asset revision metadata; no blob data or raw provenance.',true,{assetId:text(),offset:int(0,1000000),limit:int(1,100)},['assetId'],assetHistory),
  tool('ai_asset_dependencies','Inspect a pinned local asset revision dependency closure and missing dependency references without recovering or uploading.',true,{assetId:text(),revisionId:{type:'string',pattern:'^[a-f0-9]{64}$',maxLength:64},offset:int(0,1000000),limit:int(1,100)},['assetId','revisionId'],assetDependencies),
+ tool('ai_asset_revision','Inspect exact local revision immutable blob hashes, sizes, roles and dependency references, without blob bytes or raw provenance.',true,{assetId:text(),revisionId:{type:'string',pattern:'^[a-f0-9]{64}$',maxLength:64}},['assetId','revisionId'],assetRevision),
+ tool('ai_asset_reverse_dependencies','Page local assets that reference an exact pinned immutable revision, no downloads or writes.',true,{assetId:text(),revisionId:{type:'string',pattern:'^[a-f0-9]{64}$',maxLength:64},offset:int(0,1000000),limit:int(1,100)},['assetId','revisionId'],reverseAssets),
+ tool('ai_procedural_bake_plan','Evaluate the current real procedural graph for an additive single-mesh bake and return current digest. No scene mutation.',true,{},[],bakePlan),
+ tool('ai_procedural_bake_apply','Insert one validated mesh from the exact current procedural graph without replacing the scene. Requires reviewed bake digest and supports one normal undo.',false,{token:{type:'string',pattern:'^[a-f0-9]{64}$',maxLength:64}},['token'],bakeApply),
  tool('ai_asset_usage','Read local asset library storage and quota counters.',true,{},[],h=>assetHost(h).usage()),
  tool('ai_media_summary','Summarize the current production media sequence, without accessing file contents.',true,{},[],media),
  // Graph load resets draft-local graph history, so approval and existing project

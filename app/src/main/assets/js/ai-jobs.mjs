@@ -55,7 +55,7 @@ export function createAiJobClient({project=()=> 'default',bridge=globalThis.Nati
     try{storage?.setItem(KEY,url);}catch{}
     return {url,configured:true,consent:consentProject===project()};
   }
-  function disconnect(){invalidate();token='';consentProject=null;}
+  function disconnect(){invalidate();token='';consentProject=null;if(native)bridge.aiDisconnect?.();}
   function configuration(){return {url:url||(native?'':'/ai-worker'),configured:!!token,consent:consentProject===project()};}
   const scoped=(path,p=project())=>path+'?project='+encodeURIComponent(assertId(p,'project'));
   async function request(method,path,{json,bytes,headers={},signal}={}){

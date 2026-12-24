@@ -63,7 +63,7 @@ public final class MainActivity extends Activity {
 
     private final ExecutorService aiExecutor = Executors.newFixedThreadPool(2);
     private final java.util.concurrent.Semaphore aiSlots = new java.util.concurrent.Semaphore(4);
-    private volatile String aiOrigin;
+    private final AiWorkerConnection aiConnection = new AiWorkerConnection();
     private volatile boolean aiClosed;
     private final ExecutorService surfaceEncoder = Executors.newSingleThreadExecutor();
     private final ExecutorService productionEncoder = Executors.newSingleThreadExecutor();
@@ -357,15 +357,15 @@ public final class MainActivity extends Activity {
         } catch (org.json.JSONException ignored) { /* values are constant strings */ }
     }
 
-    private void aiExchange(String id, String origin, String method, String path, String encoded, String headersJson) {
+    private void aiExchange(String id, AiWorkerConnection.Lease lease, String method, String path, String encoded, String headersJson) {
         HttpURLConnection connection = null;
         try {
-            if (aiClosed || !origin.equals(aiOrigin)) throw new IOException("Worker configuration changed.");
+            if (aiClosed || !aiConnection.current(lease)) throw new IOException("Worker configuration changed.");
             JSONObject headers = new JSONObject(headersJson == null ? "{}" : headersJson);
             byte[] body = encoded == null || encoded.isEmpty() ? new byte[0] : Base64.decode(encoded, Base64.NO_WRAP);
             if (body.length > 1024*1024 || (("GET".equals(method)||"HEAD".equals(method)) && body.length != 0))
                 throw new IOException("Invalid worker transfer size.");
-            connection = (HttpURLConnection)new URL(origin+path).openConnection();
+            connection = (HttpURLConnection)new URL(lease.origin+path).openConnection();
             connection.setInstanceFollowRedirects(false);
             connection.setConnectTimeout(15000);
             connection.setReadTimeout(45000);
@@ -379,10 +379,11 @@ public final class MainActivity extends Activity {
                 if(v.length()>2048||v.contains("\r")||v.contains("\n"))throw new IOException("Invalid request header.");
                 connection.setRequestProperty(k,v);
             }
+            if (aiClosed || !aiConnection.current(lease)) throw new IOException("Worker configuration changed.");
             if ("POST".equals(method)||"PUT".equals(method)) {
                 connection.setDoOutput(true);
                 connection.setFixedLengthStreamingMode(body.length);
-                try(OutputStream stream=connection.getOutputStream()){stream.write(body);}
+                try(OutputStream stream=connection.getOutputStream()){if(aiClosed||!aiConnection.current(lease))throw new IOException("Worker configuration changed.");stream.write(body);}
             }
             int status=connection.getResponseCode();
             if(status>=300&&status<400)throw new IOException("Worker redirects are not allowed.");
@@ -400,7 +401,7 @@ public final class MainActivity extends Activity {
                     data.write(chunk,0,count);
                 }
             }
-            if(!origin.equals(aiOrigin))throw new IOException("Worker configuration changed.");
+            if(!aiConnection.current(lease))throw new IOException("Worker configuration changed.");
             aiResponse(id,status,data.toByteArray(),responseHeaders);
         } catch(Exception ignored) {
             // Do not disclose bearer tokens, URLs, or response internals to logs or UI.
@@ -415,17 +416,20 @@ public final class MainActivity extends Activity {
         @JavascriptInterface
         public boolean aiConfigure(String value) {
             if(aiClosed)return false;
-            try { aiOrigin=AiWorkerPolicy.endpoint(value); return true; }
+            try { aiConnection.configure(value); return true; }
             catch(IllegalArgumentException e){return false;}
         }
 
         @JavascriptInterface
+        public void aiDisconnect() { aiConnection.disconnect(); }
+
+        @JavascriptInterface
         public boolean aiRequest(String id, String method, String path, String encoded, String headersJson) {
-            String origin=aiOrigin;
-            if(aiClosed||origin==null||id==null||!id.matches("[A-Za-z0-9._-]{1,100}")
+            AiWorkerConnection.Lease lease=aiConnection.lease();
+            if(aiClosed||lease==null||id==null||!id.matches("[A-Za-z0-9._-]{1,100}")
                 ||!AiWorkerPolicy.allowed(method,path)|| (encoded!=null&&encoded.length()>1400000)
                 ||(headersJson!=null&&headersJson.length()>8192)||!aiSlots.tryAcquire())return false;
-            try { aiExecutor.execute(()->aiExchange(id,origin,method,path,encoded,headersJson));return true; }
+            try { aiExecutor.execute(()->aiExchange(id,lease,method,path,encoded,headersJson));return true; }
             catch(java.util.concurrent.RejectedExecutionException e){aiSlots.release();return false;}
         }
 
@@ -902,7 +906,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         aiClosed=true;
-        aiOrigin=null;
+        aiConnection.disconnect();
         aiExecutor.shutdownNow();
         importJob.close();
         importExecutor.shutdownNow();

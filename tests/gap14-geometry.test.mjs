@@ -59,3 +59,22 @@ test('selected geometry repair produces a separate copy and does not mutate sour
   mesh.material.map=new T.Texture();
   assert.throws(()=>geo.selectedMeshData(mesh,{repair:true}),/material|texture/i);
 });
+const openCube={positions:[0,0,0,1,0,0,1,1,0,0,1,0,0,0,1,1,0,1,1,1,1,0,1,1],indices:[0,2,1,0,3,2,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7]};
+test('conservative native cap closes one planar loop without changing source vertices or colors',async()=>{
+  const data={...openCube,colors:Array(24).fill(.5)};
+  const r=await geo.fillSingleHole(data);
+  assert.equal(r.before.boundaryEdges,4);
+  assert.equal(r.after.boundaryEdges,0);
+  assert.equal(r.after.windingEdges,0);
+  assert.equal(r.after.intersectionPairs,0);
+  assert.equal(r.addedTriangles,2);
+  assert.deepEqual(r.mesh.positions,data.positions);
+  assert.deepEqual(r.mesh.colors,data.colors);
+  assert.equal(data.indices.length,30);
+});
+test('cap refuses UV or rig buffers, warped rims, and multiple boundary loops',async()=>{
+  await assert.rejects(()=>geo.fillSingleHole({...openCube,uvs:Array(16).fill(0)}),/UV|attribute/i);
+  const warped={...openCube,positions:openCube.positions.slice()};warped.positions[6*3+2]=1.3;
+  await assert.rejects(()=>geo.fillSingleHole(warped),/planar/i);
+  await assert.rejects(()=>geo.fillSingleHole({...openCube,indices:openCube.indices.slice(6)}),/one boundary/i);
+});

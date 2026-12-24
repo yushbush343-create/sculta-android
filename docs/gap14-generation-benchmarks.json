@@ -1,0 +1,253 @@
+{
+  "version": 1,
+  "category": "procedural prompt benchmarks",
+  "learnedInferenceRun": false,
+  "physicalAndroidRun": false,
+  "robloxStudioRun": false,
+  "captureEnvironment": "390x844 simulated mobile Chromium; local CPU",
+  "independentViewer": "Blender 4.3.2",
+  "dimensionsUnit": "Sculta world units",
+  "notes": [
+    "Projects are cumulative scenes; each GLB contains one isolated asset.",
+    "Generation timing is a single desktop observation, not device or GPU benchmark.",
+    "PNG previews are depth-tested geometry rasterizations, not photorealistic renders."
+  ],
+  "assets": [
+    {
+      "family": "house",
+      "prompt": "stone house",
+      "provenance": {
+        "provider": "sculta-parametric",
+        "model": "Sculta procedural prompt adapter",
+        "revision": "1",
+        "license": "GPL-3.0",
+        "seed": 17,
+        "settings": {
+          "style": "realistic",
+          "width": 8,
+          "height": 5,
+          "depth": 6,
+          "family": "house"
+        },
+        "prompt": "stone house",
+        "createdAt": "2026-12-24T18:13:05.176Z",
+        "hardware": "local CPU",
+        "seconds": 0
+      },
+      "geometry": {
+        "vertices": 7098,
+        "triangles": 3548
+      },
+      "materials": 5,
+      "generationMs": 50.699999999953434,
+      "saveReopen": {
+        "editable": true,
+        "exactCounts": true,
+        "provenancePreserved": true
+      },
+      "blender": {
+        "meshes": 1,
+        "triangles": 3548,
+        "materials": 5
+      },
+      "previewSize": [
+        1080,
+        1080
+      ],
+      "files": [
+        {
+          "file": "house.glb",
+          "bytes": 358212,
+          "sha256": "b68dd8693be4a0e43861363167065fd6a789810cbc44c65c3f4e12005a477eef"
+        },
+        {
+          "file": "house.png",
+          "bytes": 78230,
+          "sha256": "2674b109f5a84c9e5b3f61c07b883fd6fd820c4aff8a6cedb71818e87c05c2a7"
+        },
+        {
+          "file": "house.scultaproject",
+          "bytes": 508283,
+          "sha256": "dca6e8f4bd3bde4af409a6b2c17f6e00548daaffa994964186ee7635d7e1ed6c"
+        }
+      ]
+    },
+    {
+      "family": "tree",
+      "prompt": "autumn oak tree",
+      "provenance": {
+        "provider": "sculta-parametric",
+        "model": "Sculta procedural prompt adapter",
+        "revision": "1",
+        "license": "GPL-3.0",
+        "seed": 17,
+        "settings": {
+          "style": "realistic",
+          "width": 4,
+          "height": 6,
+          "depth": 4,
+          "family": "tree"
+        },
+        "prompt": "autumn oak tree",
+        "createdAt": "2026-12-24T18:13:21.245Z",
+        "hardware": "local CPU",
+        "seconds": 0
+      },
+      "geometry": {
+        "vertices": 4820,
+        "triangles": 6972
+      },
+      "materials": 3,
+      "generationMs": 217.5,
+      "saveReopen": {
+        "editable": true,
+        "exactCounts": true,
+        "provenancePreserved": true
+      },
+      "blender": {
+        "meshes": 1,
+        "triangles": 6972,
+        "materials": 3
+      },
+      "previewSize": [
+        1080,
+        1080
+      ],
+      "files": [
+        {
+          "file": "tree.glb",
+          "bytes": 298344,
+          "sha256": "eb2c3f338b7332a89102f573a5e142e931a20036d1474bd21ef6422b65e7bddb"
+        },
+        {
+          "file": "tree.png",
+          "bytes": 96153,
+          "sha256": "3322bc7b925d699c96712419848d2a27c21eee85a121888b4d8a2854bf6692c2"
+        },
+        {
+          "file": "tree.scultaproject",
+          "bytes": 877707,
+          "sha256": "47cb4e92a381dcccd6f614ab9c6f3d6ea5387846e4a92a159b548cdf0d513fa9"
+        }
+      ]
+    },
+    {
+      "family": "vase",
+      "prompt": "blue ceramic vase",
+      "provenance": {
+        "provider": "sculta-parametric",
+        "model": "Sculta procedural prompt adapter",
+        "revision": "1",
+        "license": "GPL-3.0",
+        "seed": 17,
+        "settings": {
+          "style": "realistic",
+          "width": 0.35,
+          "height": 0.6,
+          "depth": 0.35,
+          "family": "vase"
+        },
+        "prompt": "blue ceramic vase",
+        "createdAt": "2026-12-24T18:13:39.031Z",
+        "hardware": "local CPU",
+        "seconds": 0
+      },
+      "geometry": {
+        "vertices": 3528,
+        "triangles": 6720
+      },
+      "materials": 1,
+      "generationMs": 461,
+      "saveReopen": {
+        "editable": true,
+        "exactCounts": true,
+        "provenancePreserved": true
+      },
+      "blender": {
+        "meshes": 1,
+        "triangles": 6720,
+        "materials": 1
+      },
+      "previewSize": [
+        1080,
+        1080
+      ],
+      "files": [
+        {
+          "file": "vase.glb",
+          "bytes": 237748,
+          "sha256": "71871a3c911203ddbda0b245afe34738548c01e8d9c2ec94d36bea3e98a8b2b2"
+        },
+        {
+          "file": "vase.png",
+          "bytes": 60742,
+          "sha256": "d53edc55d1561f49035c723296fe1105bf4c14e52a8279d1d09aeb53f8bab9aa"
+        },
+        {
+          "file": "vase.scultaproject",
+          "bytes": 1138783,
+          "sha256": "7a009a09e2139f4b03073c4bd90fdab5cf598f8aa2f2acaea16d06d128b1998b"
+        }
+      ]
+    },
+    {
+      "family": "lantern",
+      "prompt": "brass lantern",
+      "provenance": {
+        "provider": "sculta-parametric",
+        "model": "Sculta procedural prompt adapter",
+        "revision": "1",
+        "license": "GPL-3.0",
+        "seed": 17,
+        "settings": {
+          "style": "realistic",
+          "width": 0.27,
+          "height": 0.5,
+          "depth": 0.27,
+          "family": "lantern"
+        },
+        "prompt": "brass lantern",
+        "createdAt": "2026-12-24T18:13:57.468Z",
+        "hardware": "local CPU",
+        "seconds": 0
+      },
+      "geometry": {
+        "vertices": 756,
+        "triangles": 816
+      },
+      "materials": 2,
+      "generationMs": 96.39999999990687,
+      "saveReopen": {
+        "editable": true,
+        "exactCounts": true,
+        "provenancePreserved": true
+      },
+      "blender": {
+        "meshes": 1,
+        "triangles": 816,
+        "materials": 2
+      },
+      "previewSize": [
+        1080,
+        1080
+      ],
+      "files": [
+        {
+          "file": "lantern.glb",
+          "bytes": 45288,
+          "sha256": "e0b2ac6bcb0bc0748609b61f3b1dce1f689598177250bce9755c4646c6a34713"
+        },
+        {
+          "file": "lantern.png",
+          "bytes": 44278,
+          "sha256": "8841dd7a3061d26ee4e465dc26bae62938ba38e7b389e44c3a0c6aa05c1aca12"
+        },
+        {
+          "file": "lantern.scultaproject",
+          "bytes": 1199167,
+          "sha256": "c2fa1bcd0cdcc68152a808da19dfeac0adb5ed5a301bf5b1cf14775441ce377b"
+        }
+      ]
+    }
+  ]
+}

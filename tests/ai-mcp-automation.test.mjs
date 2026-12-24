@@ -92,3 +92,19 @@ test('metadata can explicitly show a hidden object, preserving lock and transfor
  const p=await run('ai_metadata_plan',{updates});await run('ai_metadata_apply',{updates,token:p.token},()=>{});assert.equal(a.visible,true);
  organization.set(v.modelRoot,{locked:true});assert.equal(queryScene(host,{query:'First'}).items[0].locked,true);await assert.rejects(run('ai_metadata_plan',{updates}));
 });
+test('exact local asset revision inspection reports hashes and structure without blob contents or unrelated revisions',async()=>{
+ const {createAssetHost}=await import('../app/src/main/assets/js/asset-library-host.mjs');const {createMemoryAssetLibrary}=await import('../app/src/main/assets/js/asset-library-store.mjs');const {createRevision,createAssetId,hashBytes}=await import('../app/src/main/assets/js/asset-library-contract.mjs');
+ const library=createMemoryAssetLibrary(),bytes=new Uint8Array([12,34,56]),hash=await hashBytes(bytes),assetId=createAssetId(),manifest=await createRevision({version:1,assetId,name:'Fixture',kind:'assembly',createdAt:'2025-01-01T00:00:00Z',blobs:[{hash,size:bytes.length,mime:'application/octet-stream',role:'assembly'}],dependencies:[],license:'CC0-1.0',provenance:{secret:'private'}});
+ await library.saveRevision(manifest,new Map([[hash,bytes]]),{expectedHead:null});const asset=createAssetHost({openStore:async()=>library}),host={context:{aiAssetHost:()=>asset}},run=(n,args)=>tools.find(t=>t.name===n).run(host,args);
+ const result=await run('ai_asset_revision',{assetId,revisionId:manifest.revisionId});assert.equal(result.revisionId,manifest.revisionId);assert.equal(result.blobDescriptors[0].hash,hash);assert.equal(result.blobDescriptors[0].size,3);assert(!JSON.stringify(result).includes('private'));assert(!JSON.stringify(result).includes('[12,34,56]'));
+ await assert.rejects(run('ai_asset_revision',{assetId:createAssetId(),revisionId:manifest.revisionId}));assert.equal((await run('ai_asset_reverse_dependencies',{assetId,revisionId:manifest.revisionId})).total,0);
+});
+
+test('procedural bake inserts actual single-part graph geometry only after grant, never changes original scene on rejected budget or stale input',async()=>{
+ const {host,v}=fixture();let checkpoints=0;host.insertMesh=(mesh)=>{v.modelRoot.add(mesh);checkpoints++;return mesh.uuid;};
+ const graph={version:1,seed:7,nodes:[{id:'b',type:'box',x:0,y:0,params:{width:2,height:4,depth:6}}],edges:[],output:['b','geometry']};host.context={aiProcedural:()=>({getGraph:()=>graph,busy:false})};
+ const run=(n,args,g)=>tools.find(t=>t.name===n).run(host,args,g),preview=await run('ai_procedural_bake_plan',{});assert.equal(preview.triangles,12);assert.equal(checkpoints,0);
+ await assert.rejects(run('ai_procedural_bake_apply',{token:preview.token},()=>{throw Error('Denied');}),/Denied/);assert.equal(checkpoints,0);
+ const result=await run('ai_procedural_bake_apply',{token:preview.token},()=>{});assert.equal(result.triangles,12);assert.equal(v.modelRoot.getObjectByProperty('uuid',result.id).geometry.index.count,36);assert.equal(checkpoints,1);
+ graph.nodes[0].params.width=3;await assert.rejects(run('ai_procedural_bake_apply',{token:preview.token},()=>{}),/expired/i);assert.equal(checkpoints,1);
+});

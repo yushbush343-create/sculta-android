@@ -196,6 +196,23 @@ export const AI_TOOL_DEFINITIONS=[
   }
  },
  {
+  "name": "sculta_ai_mesh_fill_hole_copy",
+  "description": "After explicit confirmation, cap one isolated convex planar boundary on a small untextured static mesh, producing a separate undoable copy. Rejects UV/rig data or uncertain topology.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "confirmHole": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "confirmHole"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
   "name": "sculta_ai_reconstruct_bake_uv",
   "description": "Use the native UV atlas and base-color bake on a selected visible-color reconstruction. Preserves the original geometry through native undo; not a photometric seam solver.",
   "read": false,
@@ -1023,6 +1040,96 @@ export const AI_TOOL_DEFINITIONS=[
    "required": [
     "assetId",
     "revisionId"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_asset_revision",
+  "description": "Inspect exact local revision immutable blob hashes, sizes, roles and dependency references, without blob bytes or raw provenance.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "assetId": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "revisionId": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    }
+   },
+   "required": [
+    "assetId",
+    "revisionId"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_asset_reverse_dependencies",
+  "description": "Page local assets that reference an exact pinned immutable revision, no downloads or writes.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "assetId": {
+     "type": "string",
+     "maxLength": 128,
+     "minLength": 1
+    },
+    "revisionId": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    },
+    "offset": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 1000000
+    },
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 100
+    }
+   },
+   "required": [
+    "assetId",
+    "revisionId"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_procedural_bake_plan",
+  "description": "Evaluate the current real procedural graph for an additive single-mesh bake and return current digest. No scene mutation.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_procedural_bake_apply",
+  "description": "Insert one validated mesh from the exact current procedural graph without replacing the scene. Requires reviewed bake digest and supports one normal undo.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "token": {
+     "type": "string",
+     "pattern": "^[a-f0-9]{64}$",
+     "maxLength": 64
+    }
+   },
+   "required": [
+    "token"
    ],
    "additionalProperties": false
   }

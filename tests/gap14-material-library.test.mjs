@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createMemoryAssetLibrary} from '../app/src/main/assets/js/asset-library-store.mjs';
+import {exportAssetPackage,importAssetPackage} from '../app/src/main/assets/js/asset-library-package.mjs';
+import {generateTextureSet} from '../app/src/main/assets/js/ai-texture-core.mjs';
+import {saveMaterialAsset,loadMaterialAsset,listMaterialAssets} from '../app/src/main/assets/js/ai-texture-library.mjs';
+const pngLike=(pixels,size)=>{const b=new Uint8Array(24+pixels.length);b.set([137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82]);const v=new DataView(b.buffer);v.setUint32(16,size);v.setUint32(20,size);b.set(pixels,24);return b;};
+const fakeDecode=(bytes,size)=>new Uint8ClampedArray(bytes.slice(24));
+test('standalone six-map material preserves byte-identical pixels through portable library export/import',async()=>{
+ const lib=createMemoryAssetLibrary(),other=createMemoryAssetLibrary(),set=generateTextureSet({prompt:'oak wood',seed:3,size:128});
+ const item=await saveMaterialAsset(lib,set,{encode:pngLike});
+ assert.equal(item.kind,'material');assert.equal(item.payloadRoles.length,6);assert.ok(!item.payloadRoles.includes('assembly'));
+ assert.equal((await listMaterialAssets(lib)).items.length,1);
+ const packageBytes=await exportAssetPackage(lib,item.assetId,item.headRevisionId);await importAssetPackage(other,packageBytes);
+ const imported=(await listMaterialAssets(other)).items[0],copy=await loadMaterialAsset(other,imported,{decode:fakeDecode});
+ assert.deepEqual(copy.maps,set.maps);
+ const bad={...set,maps:{...set.maps,map:new Uint8ClampedArray(3)}};
+ await assert.rejects(saveMaterialAsset(lib,bad,{encode:pngLike}),/invalid map/i);
+ const corrupt={...other,getBlob:async()=>new Uint8Array(32)};
+ await assert.rejects(loadMaterialAsset(corrupt,imported,{decode:fakeDecode}),/missing or corrupt/i);
+});
