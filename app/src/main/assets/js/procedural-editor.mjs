@@ -5,6 +5,7 @@ import {proceduralMotion,findLegs,gaitNames} from './procedural-motion.mjs';
 import {pawSoles} from './procedural-feet.mjs';
 import {secondaryMotion} from './procedural-secondary.mjs';
 import {heightField} from './procedural-terrain.mjs';
+import {sceneBlockers} from './procedural-blockers.mjs';
 import {proceduralData} from './procedural-project.mjs';
 import {keyStamp,STALE_UNDO} from './channel-ownership.mjs';
 
@@ -46,16 +47,6 @@ export function sceneGround(root,mesh,state){
   // Anything higher than half the character is overhead, not ground.
   return heightField(list,{ceiling:.5*(box.max.y-box.min.y)});
 }
-// What is too tall to step onto, as boxes [x0,z0,x1,z1] seen from above: more than a quarter of the character high.
-// shortcut: each mesh counts as its box along the axes, so a slanted wall blocks more than it fills; use its outline if that matters.
-export function sceneObstacles(root,mesh,state){
-  const {box,list}=scenery(root,mesh,state),tall=box.max.y-box.min.y;
-  return list.flatMap(({m,place})=>{
-    m.geometry.computeBoundingBox();const b=m.geometry.boundingBox.clone().applyMatrix4(place);
-    return b.max.y-box.min.y>.25*tall&&b.min.y-box.min.y<tall?[[b.min.x,b.min.z,b.max.x,b.max.z]]:[];
-  });
-}
-
 export function installProceduralPanel({view,save,panel=document.querySelector('#procedural-panel')}){
   if(!panel) return;
   const body=document.createElement('div');panel.append(body);
@@ -75,7 +66,7 @@ export function installProceduralPanel({view,save,panel=document.querySelector('
       ${number('seed','Seed',1,0,999999,1)}
       ${number('variation','Variation (0–1)',.3,0,1,.1)}
       ${number('balance','Balance (0–1)',0,0,1,.1)}
-      ${select('avoid','Obstacles',[['','Ignore'],['yes','Walk round scene meshes']])}
+      ${select('avoid','Obstacles',[['','Ignore'],['yes','Walk round scene meshes and characters']])}
       ${select('mode','Target pose',[['','None'],['look','Look at'],['reach','Reach with selected bone'],['aim','Aim selected bone']])}
       ${number('x','Target X',0,-100,100,.1)}${number('y','Target Y',1.5,-100,100,.1)}${number('z','Target Z',2,-100,100,.1)}
     </div>
@@ -191,11 +182,13 @@ export function installProceduralPanel({view,save,panel=document.querySelector('
     bake(settings){
       const {v,mesh,state}=rigged();settings??=spec(state);
       const height=settings.terrain?.kind==='scene'?sceneGround(v.modelRoot,mesh,state):undefined;
-      const obstacles=settings.avoid?sceneObstacles(v.modelRoot,mesh,state):[];
       const soles=pawSoles(v.modelRoot,mesh,state,settings.legs?.map(l=>l.bones)??findLegs(state.rig).map(l=>l.bones));
-      const made=proceduralMotion(state.rig,settings,{height,obstacles,soles}),r=made.report;
+      // The clip settles for up to three seconds after its last step.
+      const seconds=Math.min(63,(settings.length??settings.segments.reduce((n,s)=>n+(+s.duration||0),0))+3);
+      const blockers=settings.avoid?sceneBlockers(v,mesh,state,seconds):{};
+      const made=proceduralMotion(state.rig,settings,{height,soles,...blockers}),r=made.report;
       const note=apply(v,state,made.tracks);keep(v,{last:settings});
-      status.textContent=`Baked ${made.duration.toFixed(2)} s on ${r.legs.length} legs, ${r.steps} steps${r.short>.01*r.legHeight?', some targets out of reach':''}${r.stepUp>.6*r.legHeight?`; warning: a foot moves ${r.stepUp.toFixed(2)} m up or down in one step`:''}. Press Play in the timeline.`+(r.path.length?` Steps taken: ${r.path.slice(0,12).join(' → ')}${r.path.length>12?' …':''}.`:'')+note;
+      status.textContent=`Baked ${made.duration.toFixed(2)} s on ${r.legs.length} legs, ${r.steps} steps${r.short>.01*r.legHeight?', some targets out of reach':''}${r.stepUp>.6*r.legHeight?`; warning: a foot moves ${r.stepUp.toFixed(2)} m up or down in one step`:''}${r.closest<0?'; warning: another character or moving part could not be avoided':''}. Press Play in the timeline.`+(r.path.length?` Steps taken: ${r.path.slice(0,12).join(' → ')}${r.path.length>12?' …':''}.`:'')+note;
     },
     'bake-json'(){const settings=JSON.parse(text.value);actions.bake(settings);show(settings);}
   };
