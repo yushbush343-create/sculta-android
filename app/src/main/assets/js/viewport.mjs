@@ -50,6 +50,7 @@ import { collectSceneItems, toArrayBuffer } from './scene-tree.mjs';
 import { mergeVertices } from '../vendor/three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLTFExporter } from '../vendor/three/examples/jsm/exporters/GLTFExporter.js';
 import { restoreModifiers, createModifier, evaluateModifierStack, updateModifier, moveModifier, removeModifier } from './modifier-core.mjs';
+import {exportCloth,playCloth} from './cloth-bake.mjs';
 import { MATERIAL_PRESETS, createMaterialSettings, updateMaterialSettings } from './material-core.mjs';
 import { buildMeshTopology, selectedVerticesForComponents, transformMeshVertices, extrudeSelectedFaces, insetSelectedFaces, bevelSelectedEdges, shouldShowObjectBounds, screenSpaceMarkerRadius } from './mesh-edit-core.mjs';
 import { createAnimationTrack, upsertKeyframe, compileAnimationTrack, animationDuration, animationTimelineEnd } from './animation-core.mjs';
@@ -1875,9 +1876,13 @@ export class ScultaViewport {
     if(this.hasWardrobe&&!this.savingWardrobe){
       const seconds=Math.max(0,(now-(this.fabricFrame??now))/1000);
       this.fabricFrame=now;
+      // A playing clip shows cloth baked at a fixed rate, the same at any frame rate. Stopping leaves it at the playhead.
+      const playing=this.animationPlaying||this.cinematicPlaying;
+      const baked=playing||this.clothPlayed?playCloth(this,playing):null;
+      this.clothPlayed=playing;
       this.modelRoot?.traverse(object=>{
         const state=outfit(object);
-        if(state) simulateOutfit(object,state,seconds,state.playing||this.animationPlaying);
+        if(state&&!baked?.has(object)) simulateOutfit(object,state,seconds,state.playing||this.animationPlaying);
       });
     }
     this.retopo?.sync();
@@ -4271,6 +4276,7 @@ export class ScultaViewport {
     if (!Number.isFinite(nextTime)) throw new TypeError('Timeline time must be a finite number.');
     this.animationCurrentTime = nextTime;
     this.applyAnimationPose(nextTime);
+    if(this.hasWardrobe) playCloth(this,false);
     this.onAnimationChange(this.describeAnimation());
     return nextTime;
   }
@@ -4491,8 +4497,10 @@ export class ScultaViewport {
     const skinCopies=[];
     this.savingWardrobe=true;
     for (const { object, parent } of overlays) parent.remove(object);
-    const restoreOutfits=project?null:skinOutfits(this.modelRoot);
+    let restoreOutfits=null,cloth=null;
     try {
+      if(!project&&!studio){cloth=exportCloth(this,report.animations);report.animations=cloth.clips;}
+      restoreOutfits=project?null:skinOutfits(this.modelRoot,cloth?.skip);
       const result = await new Promise((resolve, reject) => {
         const exporter = project ? this.projectExporter : this.fileExporter;
         if(!project)this.modelRoot.traverseVisible(mesh=>{
@@ -4542,6 +4550,7 @@ export class ScultaViewport {
       return bytes;
     } finally {
       restoreOutfits?.();
+      cloth?.undo();
       for (const { object, parent } of overlays) parent.add(object);
       for(const {mesh,copy,original} of skinCopies){
         if(mesh.geometry===copy)mesh.geometry=original;
