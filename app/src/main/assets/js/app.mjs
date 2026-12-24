@@ -1172,7 +1172,10 @@ window.onNativeImport = async (name, mime, encoded) => {
       }
       const {importBVH}=await import('./import-bvh.mjs');
       const bytes=await importBVH(base64ToBytes(encoded));
-      if(bytes) return window.onNativeImport(safeName.slice(0,-4)+'-motion.glb','model/gltf-binary',bytesToBase64(bytes));
+      if(bytes){
+        setBusy(false);acquired=false; // the converted GLB re-enters this handler and takes the lock itself
+        return window.onNativeImport(safeName.slice(0,-4)+'-motion.glb','model/gltf-binary',bytesToBase64(bytes));
+      }
       return;
     }
     if(ext==='fbx'){

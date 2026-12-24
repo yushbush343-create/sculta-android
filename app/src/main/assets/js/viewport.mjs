@@ -1999,6 +1999,10 @@ export class ScultaViewport {
       this.previewGovernor?.record(elapsed,p.fps,p.adaptive);
     }
     this.lastDiagnosticFrame=now;
+    // Slow playback must not leave the still preview at reduced resolution.
+    const playing=!!(this.animationPlaying||this.cinematicPlaying);
+    if(this.wasPlaying&&!playing)this.previewGovernor?.reset();
+    this.wasPlaying=playing;
     const sample=this.sampleStart==null || now-this.sampleStart>=1000;
     if(sample) {
       this.cost=sceneCost(this.modelRoot);

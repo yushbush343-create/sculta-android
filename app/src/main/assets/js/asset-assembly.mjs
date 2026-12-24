@@ -112,6 +112,10 @@ function encodeGlb(doc,bin){
 export function namespaceAssembly(input,instanceId){
  check(typeof instanceId==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(instanceId),'invalid instance identity');const {project,scene}=inspectAssembly(input);const {document,bin}=readDoc(scene),map=new Map();
  for(const node of document.nodes??[]){const old=node.extras?.scultaAnimationId;if(old){const id=old==='original-character-body'?old:instanceId+':'+old;check(id.length<=128,'instance identity too long');map.set(old,id);node.extras.scultaAnimationId=id}}
+ // Gap 16 scene IDs must be unique too, or a second copy of the same asset is refused.
+ const sceneIds=new Map();
+ for(const node of document.nodes??[]){const meta=node.extras?.scultaSceneManagement;if(meta){const id=instanceId+':'+meta.id;check(id.length<=128,'instance identity too long');sceneIds.set(meta.id,id);meta.id=id}}
+ for(const node of document.nodes??[]){const meta=node.extras?.scultaSceneManagement;if(meta?.links)meta.links=meta.links.map(link=>sceneIds.get(link)??link)}
  for(const node of document.nodes??[]){const link=node.extras?.scultaRetopoRigSource;if(link&&map.has(link))node.extras.scultaRetopoRigSource=map.get(link)}
  project.id=instanceId;
  for(const t of project.animationTracks??[])t.objectId=map.get(t.objectId);

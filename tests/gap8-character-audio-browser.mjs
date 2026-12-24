@@ -55,6 +55,7 @@ try {
   const header=Buffer.alloc(20);header.write('glTF');header.writeUInt32LE(2,4);header.writeUInt32LE(20+j.length+8+binary.length,8);header.writeUInt32LE(j.length,12);header.write('JSON',16);
   const bh=Buffer.alloc(8);bh.writeUInt32LE(binary.length,0);bh.write('BIN',4);
   const encoded=Buffer.concat([header,j,bh,binary]).toString('base64');
+  await page.waitForSelector('.scene-item'); // imports are refused until the startup build finishes
   page.on('dialog',d=>d.accept());
   await page.evaluate(encoded=>window.onNativeImport('CharacterCue.glb','model/gltf-binary',encoded),encoded);
   await page.locator('#run-button').tap();await page.waitForFunction(()=>document.querySelector('#animation-time-readout')?.textContent.includes('2.00s'));

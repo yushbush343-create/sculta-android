@@ -603,7 +603,7 @@ export function mountWorkspacePreferences(view,{mode,panels,layout,notify,locate
  mode.addEventListener('change',()=>{cancelHold();applyCollapsed();renderFavorites();refreshToolHold();});
  for(const [panel] of panels){
   const record=()=>{const ids=panels.filter(([p])=>(p.matches('details')?!p.open:p.classList.contains('collapsed-tool'))&&p.dataset.gap17Panel).map(([p])=>p.dataset.gap17Panel);save({...prefs,collapsed:{...prefs.collapsed,[mode.value]:ids}},{rerender:false});};
-  if(panel.matches('details'))panel.querySelector(':scope > summary')?.addEventListener('click',()=>queueMicrotask(record));
+  if(panel.matches('details'))panel.querySelector(':scope > summary')?.addEventListener('click',()=>setTimeout(record)); // a microtask would run before <details> toggles
   else panel.querySelector(':scope > .fold-section')?.addEventListener('click',record);
  }
  applyLayout();applyCollapsed();applyNavigation();renderFavorites();refreshToolHold();
