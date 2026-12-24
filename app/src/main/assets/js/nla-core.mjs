@@ -329,7 +329,7 @@ export function compileNla(THREE,input,clips,label=id=>id){
 
   function bake(name){
     const samples=sampleTimes(),values=new Map([...channels.keys()].map(key=>[key,[]]));
-    for(const [,time] of samples) for(const [key,value] of evaluate(time)){
+    for(const [,time] of samples) for(let [key,value] of evaluate(time)){
       const out=values.get(key);
       if(channels.get(key).kind==='quaternion'&&out.length){
         const o=out.length-4;

@@ -46,7 +46,7 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_IMPORT = 4101;
     private static final int REQUEST_PRODUCTION_MEDIA = 4121;
     private static final int REQUEST_ASSET_RESOURCE = 4120;
-    private static final int REQUEST_EXTERNAL_PROJECT = 4121;
+    private static final int REQUEST_EXTERNAL_PROJECT = 4122;
     private static final int REQUEST_EXPORT = 4102;
     private static final int REQUEST_TEXTURE = 4103;
     private static final int REQUEST_REFERENCE = 4105;
@@ -801,14 +801,6 @@ public final class MainActivity extends Activity {
             // Do not pause global WebView timers: file chooser callbacks, the MCP
             // bridge, media and unrelated editor work have their own lifecycles.
             webView.evaluateJavascript("window.scultaNativePaused=false;window.dispatchEvent(new Event('sculta-native-resume'))", null);
-        }
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        if (webView != null) {
-            webView.evaluateJavascript("window.dispatchEvent(new Event('sculta-native-resume'))", null);
         }
     }
 
