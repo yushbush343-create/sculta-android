@@ -39,11 +39,12 @@ test('publishes the supported Sculta MCP tool catalogue', () => {
     'sculta_keyframe', 'sculta_project', 'sculta_landscape_plan', 'sculta_sequence', 'sculta_blocky_character', 'sculta_monster', 'sculta_clothing', 'sculta_unwrap', 'sculta_surface_detail', 'sculta_rollback',
     ...GAP5_MCP_TOOL_NAMES,
     'sculta_cinematic_inspect','sculta_cinematic_set','sculta_cinematic_bake','sculta_roblox_animation_preflight',
-    ...GAP7_MCP_TOOL_NAMES
+    ...GAP7_MCP_TOOL_NAMES,
+    'sculta_vfx_audio_presets', 'sculta_vfx_audio_get', 'sculta_vfx_audio_preset', 'sculta_vfx_audio_set', 'sculta_vfx_audio_measure', 'sculta_vfx_presets', 'sculta_vfx_get', 'sculta_vfx_add_preset', 'sculta_vfx_set', 'sculta_vfx_roblox'
   ]);
   assert.equal(GAP5_MCP_TOOL_NAMES.length, 37);
   assert.equal(GAP7_MCP_TOOL_NAMES.length, 23);
-  assert.equal(SCULTA_TOOLS.length, 101);
+  assert.equal(SCULTA_TOOLS.length, 111);
   assert.equal(new Set(names).size, names.length);
   assert.ok(SCULTA_TOOLS.every((tool) => tool.inputSchema.type === 'object'));
 });

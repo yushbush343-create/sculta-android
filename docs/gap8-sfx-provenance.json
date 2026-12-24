@@ -1,0 +1,124 @@
+{
+  "version": 1,
+  "policy": "Original implementation; no third-party audio, source translations, or new dependencies. References inform mathematical concepts only.",
+  "sources": [
+    {
+      "url": "https://www.w3.org/TR/2021/REC-webaudio-20210617/",
+      "revision": "2021-06-17 W3C Recommendation",
+      "license": "W3C specification; reference only",
+      "method": "Web Audio API behavior, Nyquist and mixer conventions",
+      "files": [
+        "vfx-sfx-audio.mjs",
+        "vfx-audio-graph.mjs"
+      ]
+    },
+    {
+      "url": "https://github.com/Tonejs/Tone.js",
+      "revision": "not imported",
+      "license": "candidate only, no copied source",
+      "method": "architecture reference for ADSR/FM/LFO; no dependency",
+      "files": [
+        "vfx-audio-graph.mjs"
+      ]
+    },
+    {
+      "url": "https://learn.microsoft.com/en-us/windows/win32/api/mmreg/ns-mmreg-waveformatex",
+      "revision": "API specification",
+      "license": "reference only",
+      "method": "RIFF/WAVE format semantics",
+      "files": [
+        "vfx-audio-clip.mjs",
+        "vfx-audio-document.mjs",
+        "vfx-sfx-synth.mjs"
+      ]
+    },
+    {
+      "url": "https://www.dspguide.com/ch16.htm",
+      "revision": "chapter 16",
+      "license": "reference only",
+      "method": "windowed-sinc resampling concept, independent code",
+      "files": [
+        "vfx-audio-clip.mjs"
+      ]
+    },
+    {
+      "url": "https://www.w3.org/TR/audio-eq-cookbook/",
+      "revision": "reference equations",
+      "license": "reference only",
+      "method": "standard biquad DSP math, independent implementation",
+      "files": [
+        "vfx-audio-effects.mjs"
+      ]
+    },
+    {
+      "url": "https://github.com/yushbush343-create/sculta-android",
+      "revision": "04abb3c30175c8e18d1c425d1006e1bec0e3000b",
+      "license": "existing repository source",
+      "method": "reuse audio-core and VFX event/timeline architecture",
+      "files": [
+        "vfx-audio-events.mjs",
+        "vfx-runtime.mjs"
+      ]
+    },
+    {
+      "url": null,
+      "revision": "this Gap 8 batch",
+      "license": "original Sculta-authored recipes",
+      "method": "additive/modal synthesis, noise filters, chirps, grain transients; no imported samples",
+      "files": [
+        "vfx-sfx-synth.mjs",
+        "vfx-audio-library.mjs",
+        "vfx-sfx-presets.mjs"
+      ]
+    },
+    {
+      "url": "https://doi.org/10.1109/ICASSP.1993.319366",
+      "revision": "Verhelst and Roelands, ICASSP 1993",
+      "license": "published algorithm reference only",
+      "method": "independent WSOLA implementation and sinc resampling; no code copied",
+      "files": [
+        "vfx-audio-stretch.mjs"
+      ]
+    },
+    {
+      "url": "https://www.mdpi.com/2076-3417/6/2/57",
+      "revision": "Driedger and M\u00fcller 2016 review",
+      "license": "paper reference only",
+      "method": "independent waveform-similarity overlap-add DSP",
+      "files": [
+        "vfx-audio-stretch.mjs"
+      ]
+    },
+    {
+      "url": "https://github.com/jrouwe/JoltPhysics",
+      "revision": "existing npm/vendor version in Sculta lockfile",
+      "license": "MIT; existing dependency not new",
+      "method": "existing ContactListenerJS callbacks only; actual contact velocity not solved impulse",
+      "files": [
+        "physics-core.mjs",
+        "physics-contact-audio.mjs",
+        "effects-worker.mjs",
+        "effects-film.mjs"
+      ]
+    },
+    {
+      "url": "https://www.w3.org/TR/mediastream-recording/",
+      "revision": "API specification",
+      "license": "reference only",
+      "method": "browser-provided Ogg recording capability and container validation",
+      "files": [
+        "vfx-audio-codecs.mjs"
+      ]
+    },
+    {
+      "url": "https://www.w3.org/TR/2021/REC-webaudio-20210617/",
+      "revision": "2021-06-17",
+      "license": "reference only",
+      "method": "native AudioParams, convolver, lowpass, bounded spatial voice update",
+      "files": [
+        "vfx-sfx-audio.mjs",
+        "vfx-runtime.mjs"
+      ]
+    }
+  ]
+}

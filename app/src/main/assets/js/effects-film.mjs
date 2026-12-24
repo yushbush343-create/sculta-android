@@ -5,19 +5,23 @@ import {TIERS,createSmoke} from './fluid-core.mjs';
 import {createSystem,preset} from './particles-core.mjs';
 import {mix,timeline,toWav} from './audio-core.mjs';
 import {decode} from './effects-core.mjs';
+import {mixContactSounds} from './physics-contact-audio.mjs';
 import {movie} from './avi.mjs';
 
-async function simulate(config,last,fps){
+async function simulate(config,last,fps,captureContacts=false,captureContactMotion=false,signal){
   const worker=new Worker(new URL('./effects-worker.mjs',import.meta.url),{type:'module'});
-  let timer;
+  let timer,onAbort;
   try{
+    signal?.throwIfAborted();
     return await new Promise((resolve,reject)=>{
+      onAbort=()=>reject(signal.reason??new DOMException('Preview cancelled.','AbortError'));
+      signal?.addEventListener('abort',onAbort,{once:true});
       timer=setTimeout(()=>reject(Error('Jolt timed out.')),20000);
       worker.onerror=e=>reject(Error(e.message||'Jolt worker unavailable.'));
       worker.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data);
-      worker.postMessage({config,last,fps});
+      worker.postMessage({config,last,fps,captureContacts,captureContactMotion});
     });
-  }finally{clearTimeout(timer);worker.terminate();}
+  }finally{clearTimeout(timer);signal?.removeEventListener('abort',onAbort);worker.terminate();}
 }
 
 function layers(o){
@@ -89,7 +93,7 @@ function layers(o){
   return {advance,draw};
 }
 
-function soundtrack(o,camera,fps,positions){
+function soundtrack(o,camera,fps,positions,contacts=[]){
   const assets=new Map();
   const tracks=o.tracks.map((t,i)=>{
     const id='Track '+(i+1);
@@ -102,8 +106,51 @@ function soundtrack(o,camera,fps,positions){
   const rate=24000;
   const {left,right}=mix(timeline({tracks,listener},assets),assets,{rate,duration:(o.last+1)/fps,
     positionAt:(_,t)=>positions[Math.min(o.last,Math.max(o.first,Math.floor(t*fps)))]});
+  mixContactSounds({left,right,rate},contacts,o,listener);
   const start=o.first*rate/fps,end=(o.last+1)*rate/fps;
   return toWav(left.subarray(start,end),right.subarray(start,end),rate);
+}
+
+function physicsSetup(view,mesh,o){
+  const {studio}=view;
+  mesh.updateWorldMatrix(true,true);
+  const box=new Box3().setFromObject(mesh),center=box.getCenter(new Vector3());
+  const half=box.getSize(new Vector3()).multiplyScalar(.5).max(new Vector3(.005,.005,.005));
+  const offset=mesh.getWorldPosition(new Vector3()).sub(center),initial=mesh.getWorldQuaternion(new Quaternion());
+  const position=center.clone();position.y+=o.lift*half.length();
+  if(o.collider==='sphere') half.setScalar(Math.max(...half.toArray()));
+  if(o.collider==='capsule') half.y=Math.max(.001,half.y-half.x);
+  const bodies=[{id:'Body',shape:o.collider,mass:o.mass,restitution:o.bounce,size:half.toArray(),position:position.toArray(),
+    linearVelocity:[o.contactSlideSpeed??0,0,0],angularVelocity:[0,0,o.contactSpinSpeed??0]},
+    {id:'Ground',motion:'static',size:[10000,.1,10000],position:[center.x,studio.floor.position.y-.1,center.z],surface:o.contactSurface}];
+  const constraints=o.joint==='none'?[]:[{id:'Pivot',type:o.joint,a:'Body',point:position.add(new Vector3(half.x,half.y,0)).toArray()}];
+  return {config:{bodies,constraints,fps:120},offset,initial};
+}
+function posePhysics(mesh,body,offset,initial){
+  if(!body)return;
+  const q=new Quaternion().fromArray(body.rotation),world=offset.clone().applyQuaternion(q).add(new Vector3(...body.position));
+  mesh.position.copy(mesh.parent.worldToLocal(world));
+  mesh.quaternion.copy(mesh.parent.getWorldQuaternion(new Quaternion()).invert().multiply(q).multiply(initial));
+  mesh.updateMatrixWorld(true);
+}
+function contactFlags(o){return [o.contactSound!=='off',o.contactFrictionGain>0||o.contactRollingGain>0];}
+async function simulatePhysics(setup,o,fps,solve,signal){
+  const flags=contactFlags(o),simulation=await solve(setup.config,o.last,fps,...flags,signal);
+  if(flags.some(Boolean)&&!simulation.contactEventsSupported)throw Error('Jolt contact sound is unavailable on this build.');
+  return simulation;
+}
+// This is real rigid-body state baked by the existing Jolt worker, then played
+// on the 3D mesh in-place. It is not a live physics solver or a scene edit.
+export async function preparePhysicsPreview(view,mesh,o,{simulate:solve=simulate,signal}={}){
+  if(o.collider==='off'||!mesh.parent)throw Error('Choose a rigid-body collider and scene mesh.');
+  const {fps}=view.studio.options;if(o.first>o.last||o.last-o.first>=120)throw Error('Choose 1–120 consecutive frames.');
+  const setup=physicsSetup(view,mesh,o),simulation=await simulatePhysics(setup,o,fps,solve,signal);
+  signal?.throwIfAborted();
+  const originalPosition=mesh.position.clone(),originalRotation=mesh.quaternion.clone(),positions=simulation.poses.map(p=>p.position);
+  const wav=soundtrack(o,view.camera,fps,positions,simulation.contacts);
+  return {wav,contacts:simulation.contacts,duration:(o.last-o.first+1)/fps,fps,
+    pose(seconds){const i=Math.min(o.last,Math.max(o.first,o.first+Math.floor(seconds*fps)));posePhysics(mesh,simulation.poses[i],setup.offset,setup.initial);},
+    restore(){mesh.position.copy(originalPosition);mesh.quaternion.copy(originalRotation);mesh.updateMatrixWorld(true);}};
 }
 
 export function film(view,mesh,o){
@@ -115,10 +162,7 @@ export function film(view,mesh,o){
   const governor=o.quality==='auto'&&cast?new ShadowGovernor({start:'medium',window:5,budgetMs:1000/fps}):null;
   const hemi=studio.hemi.intensity,env=scene.environmentIntensity;
   const bounce=new DirectionalLight(0xffe6ce);
-  const box=new Box3().setFromObject(mesh),center=box.getCenter(new Vector3());
-  const half=box.getSize(new Vector3()).multiplyScalar(.5).max(new Vector3(.005,.005,.005));
-  const offset=mesh.getWorldPosition(new Vector3()).sub(center);
-  const initial=mesh.getWorldQuaternion(new Quaternion());
+  const setup=o.collider==='off'?null:physicsSetup(view,mesh,o);
   let simulation,bytes=0,elapsed=0,start;
   function resize(width,r){
     if(shadow.mapSize.x!==width){
@@ -130,15 +174,7 @@ export function film(view,mesh,o){
   return {
     first:o.first,last:o.last,
     async prepare(){
-      if(o.collider!=='off'){
-        const position=center.clone();position.y+=o.lift*half.length();
-        if(o.collider==='sphere') half.setScalar(Math.max(...half.toArray()));
-        if(o.collider==='capsule') half.y=Math.max(.001,half.y-half.x);
-        const bodies=[{id:'Body',shape:o.collider,mass:o.mass,restitution:o.bounce,size:half.toArray(),position:position.toArray()},
-          {id:'Ground',motion:'static',size:[10000,.1,10000],position:[center.x,studio.floor.position.y-.1,center.z]}];
-        const constraints=o.joint==='none'?[]:[{id:'Pivot',type:o.joint,a:'Body',point:position.add(new Vector3(half.x,half.y,0)).toArray()}];
-        simulation=await simulate({bodies,constraints,fps:120},o.last,fps);
-      }
+      if(setup) simulation=await simulatePhysics(setup,o,fps,simulate);
       const light=indirect({indirect:o.indirect,bounce:o.groundBounce},{ground:studio.floor.visible});
       studio.hemi.intensity=light.hemisphere;
       scene.environmentIntensity=light.environment;
@@ -152,12 +188,7 @@ export function film(view,mesh,o){
       start=performance.now();
       const pos=mesh.position.clone(),rot=mesh.quaternion.clone();
       const body=simulation?.poses[i];
-      if(body){
-        const q=new Quaternion().fromArray(body.rotation);
-        const world=offset.clone().applyQuaternion(q).add(new Vector3(...body.position));
-        mesh.position.copy(mesh.parent.worldToLocal(world));
-        mesh.quaternion.copy(mesh.parent.getWorldQuaternion(new Quaternion()).invert().multiply(q).multiply(initial));
-      }
+      if(body) posePhysics(mesh,body,setup.offset,setup.initial);
       positions[i]=new Box3().setFromObject(mesh).getCenter(new Vector3()).toArray();
       return ()=>{mesh.position.copy(pos);mesh.quaternion.copy(rot);mesh.updateMatrixWorld(true);};
     },
@@ -174,7 +205,7 @@ export function film(view,mesh,o){
       if(next) resize(next.map,next.radius);
     },
     finish(w,h){
-      const wav=soundtrack(o,camera,fps,positions);
+      const wav=soundtrack(o,camera,fps,positions,simulation?.contacts);
       const avi=movie(frames,w,h,fps,wav);
       if(avi.size>25*1024*1024) throw Error('Film exceeds 25 MiB. Shorten the range.');
       const stats=frames.length+' frames at '+fps+' fps · '+Math.round(elapsed/frames.length)+' ms/frame'+(governor?' · auto shadows '+governor.current.name:'')+

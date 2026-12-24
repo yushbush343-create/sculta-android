@@ -1,5 +1,5 @@
 import {recipe,groups,trackFields,decode} from './effects-core.mjs';
-import {film} from './effects-film.mjs';
+import {film,preparePhysicsPreview} from './effects-film.mjs';
 import {renderOutput} from './render.mjs';
 
 const saved=new WeakMap();
@@ -19,11 +19,14 @@ function meshes(root){
 const el=id=>document.getElementById(id);
 export function bindEffects(view,checkpoint,busy,setBusy,save){
   const panel=el('effects'),form=el('fx-fields'),image=el('fx-image');
-  let root,o,pending,urls=[],audio,raf,context;
+  let root,o,pending,urls=[],audio,raf,context,previewAbort,livePreview,liveCleanup;
   const status=text=>el('fx-status').textContent=text;
   function stop(){
     cancelAnimationFrame(raf);
-    audio?.stop();audio=null;
+    if(previewAbort){previewAbort.abort();previewAbort=null;}
+    const oldAudio=audio;audio=null;try{oldAudio?.stop();}catch{}try{oldAudio?.disconnect();}catch{}
+    if(livePreview){livePreview.restore();livePreview=null;}
+    if(liveCleanup){liveCleanup();liveCleanup=null;}
     el('fx-replay').disabled=true;
     el('fx-replay').onclick=null;
     image.hidden=true;image.removeAttribute('src');
@@ -92,6 +95,53 @@ export function bindEffects(view,checkpoint,busy,setBusy,save){
     }catch(e){status(e.message);}
   };
   el('fx-stop').onclick=stop;
+  // Explicit user gesture for AudioContext. The worker bakes positions and
+  // observed contacts; the normal Three viewport draws the mesh as sound plays.
+  const live=document.createElement('button');live.type='button';live.id='fx-live-preview';live.textContent='Live 3D physics preview';
+  el('fx-preview').parentElement.insertBefore(live,el('fx-replay'));
+  const onHidden=()=>{if(document.visibilityState==='hidden')stop();};
+  document.addEventListener('visibilitychange',onHidden);
+  window.addEventListener('sculta-native-pause',stop);
+  live.onclick=async()=>{
+    if(busy())return;stop();
+    const owner=view(),model=owner?.modelRoot,mesh=meshes(root).get(o.target);
+    if(!owner||root!==model||!mesh){status('Choose a scene mesh.');return;}
+    if(owner.sculptStroke||owner.weights||owner.paint||owner.retopo){status('Finish active edits before previewing.');return;}
+    const controller=new AbortController();previewAbort=controller;
+    setBusy(true);
+    const playing=owner.animationPlaying,startedAt=owner.animationStartedAt,at=owner.animationCurrentTime,oldFilm=owner.renderingFilm;
+    // Keep project controls/animation untouched and prevent competing viewport
+    // edits; use own render calls from the Web Audio clock.
+    owner.animationPlaying=false;owner.renderingFilm=true;
+    liveCleanup=()=>{
+      owner.animationPlaying=playing;owner.animationStartedAt=playing?performance.now()-at*1000:startedAt;owner.animationCurrentTime=at;
+      owner.renderingFilm=oldFilm;
+      setBusy(false);
+    };
+    try{
+      context??=new AudioContext();await context.resume();
+      const result=await preparePhysicsPreview(owner,mesh,o,{signal:controller.signal});
+      if(controller.signal.aborted||view()!==owner||owner.modelRoot!==model){result.restore();return;}
+      const buffer=await context.decodeAudioData(result.wav.buffer);
+      if(controller.signal.aborted||view()!==owner||owner.modelRoot!==model){result.restore();return;}
+      livePreview=result;
+      audio=context.createBufferSource();audio.buffer=buffer;audio.connect(context.destination);
+      const start=context.currentTime;
+      audio.onended=()=>{if(livePreview===result){stop();status('Baked physics preview finished.');}};
+      audio.start(start);
+      status('Baked Jolt 3D playback · '+result.contacts.length+' observed contacts · '+result.duration.toFixed(2)+' s');
+      function tick(){
+        if(livePreview!==result)return;
+        if(view()!==owner||owner.modelRoot!==model||owner.disposed){stop();return;}
+        const time=Math.max(0,context.currentTime-start);
+        result.pose(time);
+        owner.controls.update();owner.studio.render();
+        if(time<result.duration)raf=requestAnimationFrame(tick);else{stop();status('Baked physics preview finished.');}
+      }
+      tick();
+    }catch(e){if(previewAbort===controller){stop();status(e.message||String(e));}}
+    finally{if(previewAbort===controller&&!livePreview)stop();}
+  };
   for(const preview of [true,false]) el(preview?'fx-preview':'fx-export').onclick=async()=>{
     if(busy()) return;
     stop();
