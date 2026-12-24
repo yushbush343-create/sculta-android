@@ -1,0 +1,26 @@
+{
+  "manifest": {
+    "schema": 1,
+    "sdk": 1,
+    "id": "sculta.example.normals",
+    "version": "1.0.0",
+    "name": "Repair face winding",
+    "permissions": {
+      "mesh.edit": "Repair consistent face winding on the selected mesh"
+    },
+    "dependencies": {},
+    "operators": [
+      {
+        "id": "run",
+        "label": "Repair face winding",
+        "steps": [
+          {
+            "op": "mesh-normals"
+          }
+        ]
+      }
+    ],
+    "nodes": []
+  },
+  "sha256": "9b83efbed2095ed1f4698c47236c16937cfa39e1613d3ceaba557707f86a5e2b"
+}

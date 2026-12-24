@@ -53,12 +53,12 @@ const linear=Float32Array.from({length:256},(_,i)=>{
 function encode(t){
   return Math.round(255*(t<=.0031308?12.92*t:1.055*t**(1/2.4)-.055));
 }
-export function mipRGB({width:n,height,data}){
+export function mipRGB({width:n,height,data},{flipY=true}={}){
   if(![128,256].includes(n)||n!==height||data.length!==4*n*n)throw Error('Invalid preview image.');
   const rgb=new Uint8Array(4*n*n-1);
   // WebGL cannot apply UNPACK_FLIP_Y_WEBGL to block-compressed data.
   for(let y=0;y<n;y++)for(let x=0;x<n;x++){
-    const i=(y*n+x)*4,j=((n-y-1)*n+x)*3;
+    const i=(y*n+x)*4,j=((flipY?n-y-1:y)*n+x)*3;
     if(data[i+3]!==255)throw Error('Only opaque color previews can use ETC.');
     rgb[j]=data[i];rgb[j+1]=data[i+1];rgb[j+2]=data[i+2];
   }
@@ -92,7 +92,7 @@ export function splitETC(bytes,n){
 
 let token=0;
 const waiting=new Map();
-export function requestETC(image,bridge,signal){
+export function requestETC(image,bridge,signal,options){
   if(!bridge?.compressSurface||signal?.aborted||![128,256].includes(image.width))return Promise.resolve(null);
   const id=++token;
   return new Promise(resolve=>{
@@ -112,7 +112,7 @@ export function requestETC(image,bridge,signal){
       }catch{cancel();}
     });
     try{
-      if(!bridge.compressSurface(id,image.width,bytesToBase64(mipRGB(image))))cancel();
+      if(!bridge.compressSurface(id,image.width,bytesToBase64(mipRGB(image,options))))cancel();
     }catch{cancel();}
   });
 }

@@ -1,0 +1,91 @@
+{
+  "manifest": {
+    "schema": 1,
+    "sdk": 1,
+    "id": "sculta.example.objectbounce",
+    "version": "1.0.0",
+    "name": "Object lift and settle",
+    "permissions": {
+      "animation.edit": "Add a new editable transform track to the selected unanimated object"
+    },
+    "dependencies": {},
+    "operators": [
+      {
+        "id": "run",
+        "label": "Object lift and settle",
+        "steps": [
+          {
+            "op": "animation-track",
+            "keys": [
+              {
+                "time": 0,
+                "offset": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ],
+                "ease": [
+                  0.25,
+                  0.1,
+                  0.25,
+                  1
+                ]
+              },
+              {
+                "time": 0.75,
+                "offset": [
+                  0,
+                  0.4,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0.13052619222005157,
+                  0.9914448613738104
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ]
+              },
+              {
+                "time": 1.5,
+                "offset": [
+                  0,
+                  0,
+                  0
+                ],
+                "rotation": [
+                  0,
+                  0,
+                  0,
+                  1
+                ],
+                "scale": [
+                  1,
+                  1,
+                  1
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "nodes": []
+  },
+  "sha256": "e81292563390f06d226a85da1b5eb3dc79b94c48bb4d7e1f62ab20194ee96630"
+}

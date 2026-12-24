@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="./surface-graph.css">
   <link rel="stylesheet" href="./pg-editor.css">
   <link rel="stylesheet" href="./asset-library.css">
+  <link rel="stylesheet" href="./gap19.css">
 </head>
 <body>
   <div class="app-shell">
@@ -36,6 +37,8 @@
       </div>
       <div class="action-group action-group-secondary">
         <button id="import-button" class="button button-quiet" disabled>Import file</button>
+        <button id="gap15-import-cancel" class="button button-quiet" hidden>Cancel validation</button>
+        <progress id="gap15-import-progress" aria-label="Import validation progress" max="100" value="0" hidden></progress>
         <label class="select-wrap">
           <span class="sr-only">Export format</span>
           <input id="project-name" class="project-name-input" type="text" maxlength="120" value="Untitled Project" aria-label="Project name" placeholder="Project name">

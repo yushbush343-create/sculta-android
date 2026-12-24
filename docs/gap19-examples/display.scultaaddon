@@ -1,0 +1,48 @@
+{
+  "manifest": {
+    "schema": 1,
+    "sdk": 1,
+    "id": "sculta.example.display",
+    "version": "1.0.0",
+    "name": "Display plinth pose",
+    "permissions": {
+      "scene.transform": "Change the selected mesh transform only",
+      "material.edit": "Change the selected material only"
+    },
+    "dependencies": {},
+    "operators": [
+      {
+        "id": "run",
+        "label": "Display plinth pose",
+        "steps": [
+          {
+            "op": "move",
+            "values": [
+              0,
+              0.1,
+              0
+            ]
+          },
+          {
+            "op": "rotate",
+            "values": [
+              0,
+              30,
+              0
+            ]
+          },
+          {
+            "op": "material",
+            "changes": {
+              "color": "#315b49",
+              "roughness": 0.4,
+              "metalness": 0.1
+            }
+          }
+        ]
+      }
+    ],
+    "nodes": []
+  },
+  "sha256": "eb5dd00b76099a950aa16d58d313c3d7ecd31690540e7960735dee4167cae403"
+}

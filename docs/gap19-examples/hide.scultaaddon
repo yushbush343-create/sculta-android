@@ -1,0 +1,27 @@
+{
+  "manifest": {
+    "schema": 1,
+    "sdk": 1,
+    "id": "sculta.example.hide",
+    "version": "1.0.0",
+    "name": "Hide selected detail",
+    "permissions": {
+      "scene.metadata": "Hide selected static mesh"
+    },
+    "dependencies": {},
+    "operators": [
+      {
+        "id": "run",
+        "label": "Hide selected detail",
+        "steps": [
+          {
+            "op": "visibility",
+            "visible": false
+          }
+        ]
+      }
+    ],
+    "nodes": []
+  },
+  "sha256": "90335fc8a4321196b187e4985f980092531156014336b5aaf4a73d400274b577"
+}

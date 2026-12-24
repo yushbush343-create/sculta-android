@@ -449,7 +449,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
         draw();
       } catch(error) { notify(error.message,true); }
     };
-    view.retopo={tap,close,sync,mesh,
+    view.retopo={tap,close,sync,mesh,gestureTool:()=>['cage-points','cage-add','cage-erase'][tool.selectedIndex]||'cage-points',
       valid:()=>mesh.geometry===geometry && view.modelRoot?.getObjectById(mesh.id)===mesh,
       history:{scope:'cage',undo,redo,apply:replay}};
     draw();

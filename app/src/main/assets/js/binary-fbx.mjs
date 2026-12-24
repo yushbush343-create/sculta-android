@@ -2,6 +2,8 @@ import {collectSkinInfluences} from './skin-influences.mjs';
 import {skinCorners} from './character-skin-uv.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {node as n,int,encode} from './fbx-wire.mjs';
+import {fbxSceneAttribute} from './fbx-scene-attributes.mjs';
+import {fbxUvSets,fbxMaterialScalars,validateFbxScalarTexture,bakeFbxScalarPixels,fbxTextureTransform} from './fbx-material-uv.mjs';
 import {base64ToBytes} from './core.mjs';
 import {isFabric,skinOutfits} from './wardrobe.mjs';
 
@@ -29,41 +31,47 @@ function model(obj){
     vector(name,transform(k,obj[k].toArray())))),field('Culling','CullingOff')];
 }
 
-function geometry(g,materialCount,corners){
-  const {position,normal,uv,color}=g.attributes;
+function geometry(g,materialCount,corners,uvSets){
+  const {position,normal,color}=g.attributes;
   const count=g.index?.count??position.count;
   if(count%3||count>1500000) throw Error('FBX needs a smaller triangulated mesh.');
   const index=i=>g.index?g.index.getX(i):i;
   const data=[field('GeometryVersion',int(124)),
     field('Vertices',Float64Array.from({length:position.count*3},(_,i)=>position.getComponent(Math.floor(i/3),i%3))),
     field('PolygonVertexIndex',Int32Array.from({length:count},(_,i)=>i%3===2?~index(i):index(i)))];
-  const layers=[field('Version',int(100))];
-  function layer(type,mapping,reference,...values){
+  const layerSets=new Map();
+  function layer(type,mapping,reference,index,label,...values){
     const name='LayerElement'+type;
-    data.push(n(name,[int(0)],[field('Version',int(101)),field('Name',type),
+    data.push(n(name,[int(index)],[field('Version',int(101)),field('Name',label),
       field('MappingInformationType',mapping),field('ReferenceInformationType',reference),...values]));
-    layers.push(n('LayerElement',[],[field('Type',name),field('TypedIndex',int(0))]));
+    if(!layerSets.has(index))layerSets.set(index,[field('Version',int(100))]);
+    layerSets.get(index).push(n('LayerElement',[],[field('Type',name),field('TypedIndex',int(index))]));
   }
-  for(const [attr,width,type,key] of [[normal,3,'Normal','Normals'],[uv,2,'UV','UV'],[color,4,'Color','Colors']]){
+  for(const [attr,width,type,key] of [[normal,3,'Normal','Normals'],[color,4,'Color','Colors']]){
     if(!attr) continue;
     const a=new Float64Array(attr.count*width);
     for(let i=0;i<a.length;i++) a[i]=i%width<attr.itemSize?attr.getComponent(Math.floor(i/width),i%width):1;
-    layer(type,'ByVertice','Direct',field(key,a));
+    layer(type,'ByVertice','Direct',0,type,field(key,a));
   }
   if(corners){
-    layer('UV','ByPolygonVertex','IndexToDirect',field('UV',Float64Array.from(corners)),
+    layer('UV','ByPolygonVertex','IndexToDirect',0,'UV',field('UV',Float64Array.from(corners)),
       field('UVIndex',Int32Array.from({length:count},(_,i)=>i)));
+  }
+  for(const {attribute,index,name} of uvSets){
+    const a=Float64Array.from({length:attribute.count*2},(_,i)=>attribute.getComponent(Math.floor(i/2),i%2));
+    layer('UV','ByVertice','Direct',index,name,field('UV',a));
   }
   const slots=new Int32Array(count/3);
   if(materialCount>1) for(const group of g.groups){
     if(group.materialIndex>=materialCount) throw Error('Missing FBX material slot.');
     slots.fill(group.materialIndex,group.start/3,(group.start+group.count)/3);
   }
-  layer('Material','ByPolygon','IndexToDirect',field('Materials',slots));
-  return [...data,n('Layer',[int(0)],layers)];
+  layer('Material','ByPolygon','IndexToDirect',0,'Material',field('Materials',slots));
+  return [...data,...Array.from(layerSets,([index,entries])=>n('Layer',[int(index)],entries))];
 }
 
-function png(texture){
+function png(texture,scalar){
+  if(scalar)validateFbxScalarTexture(texture);
   const img=texture.image,canvas=document.createElement('canvas');
   if(!img?.width||!img.height||img.width*img.height>4194304) throw Error('Use a texture up to 4 megapixels.');
   canvas.width=img.width;canvas.height=img.height;
@@ -73,9 +81,16 @@ function png(texture){
     if(img.data.BYTES_PER_ELEMENT!==1||img.data.length!==img.width*img.height*4) throw Error('FBX needs RGBA8 textures.');
     const source=document.createElement('canvas');
     source.width=img.width;source.height=img.height;
-    source.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(img.data),img.width,img.height),0,0);
+    const pixels=scalar?bakeFbxScalarPixels(img.data,scalar.channel,scalar.factor):new Uint8ClampedArray(img.data);
+    source.getContext('2d').putImageData(new ImageData(pixels,img.width,img.height),0,0);
     ctx.drawImage(source,0,0);
-  }else ctx.drawImage(img,0,0);
+  }else {
+    ctx.drawImage(img,0,0);
+    if(scalar){
+      const pixels=bakeFbxScalarPixels(ctx.getImageData(0,0,img.width,img.height).data,scalar.channel,scalar.factor);
+      ctx.putImageData(new ImageData(pixels,img.width,img.height),0,0);
+    }
+  }
   return base64ToBytes(canvas.toDataURL('image/png').split(',')[1]);
 }
 
@@ -114,33 +129,50 @@ function writeFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}){
   root.updateWorldMatrix(true,true);
   root.traverseVisible(obj=>{
     if(obj.userData.componentOverlay&&!isFabric(obj)||obj!==root&&!ids.has(obj.parent)) return;
+    const attribute=fbxSceneAttribute(obj,scale);
     const kind=obj.isSkinnedMesh&&obj.children.some(c=>c.isBone)?'Null':obj.isBone?'LimbNode':obj.isMesh?'Mesh':'Null';
-    const id=add('Model',obj.name||kind,kind,model(obj));
+    // Keep original TRS and animation on an unmodified parent. Its camera/light
+    // child encodes only FBX's different look axis; ordinary children remain
+    // in the original local coordinate system.
+    const label=obj.name||attribute?.kind||kind;
+    const id=add('Model',attribute?label.slice(0,45)+' Transform':label,kind,model(obj));
     ids.set(obj,id);
     link(id,obj===root?base:ids.get(obj.parent));
     if(obj.isBone) link(add('NodeAttribute',obj.name,kind,[field('TypeFlags','Skeleton')]),id);
+    if(attribute){
+      const orientation=new T.Object3D();orientation.quaternion.copy(attribute.rotation);
+      const device=add('Model',label,attribute.kind,model(orientation));
+      link(device,id);
+      link(add('NodeAttribute',label,attribute.kind,attribute.fields),device);
+    }
   });
 
   function material(mat){
     if(materials.has(mat)) return materials.get(mat);
     const id=add('Material',mat.name||'Surface','',[field('Version',int(102)),field('ShadingModel','phong'),
-      props(prop('DiffuseColor','Color',...(mat.color?.toArray()??[1,1,1])),prop('Opacity','Number',mat.opacity),
-        prop('Shininess','Number',100*(1-(mat.roughness??.5))**2),
+      props(prop('DiffuseColor','Color',...(mat.color?.toArray()??[1,1,1])),
+        ...Object.entries(fbxMaterialScalars(mat)).map(([key,value])=>prop(key,'Number',value)),
         ...(mat.emissive?.getHex()?[prop('EmissiveColor','Color',...mat.emissive.toArray()),prop('EmissiveFactor','Number',mat.emissiveIntensity)]:[]))]);
     materials.set(mat,id);
-    for(const [slot,target] of [['map','DiffuseColor'],['normalMap','NormalMap'],['emissiveMap','EmissiveColor']]){
+    for(const [slot,target,scalar] of [['map','DiffuseColor'],['normalMap','NormalMap'],['emissiveMap','EmissiveColor'],
+      ['metalnessMap','ReflectionFactor',{channel:2,factor:mat.metalness??0}],['roughnessMap','ShininessExponent',{channel:1,factor:mat.roughness??.5}]]){
       const tex=mat[slot];
       if(!tex) continue;
-      if(!textures.has(tex)){
+      const mapping=fbxTextureTransform(tex);
+      if(!textures.has(tex)) textures.set(tex,new Map());
+      const entries=textures.get(tex),key=scalar?`scalar:${scalar.channel}:${scalar.factor}`:'color';
+      if(!entries.has(key)){
         const file='Sculta-'+serial+'.png';
-        const image=png(tex);
+        const image=png(tex,scalar);
         budget(image.length);
         const video=add('Video',file,'Clip',[field('Type','Clip'),field('Filename',file),field('RelativeFilename',file),field('Content',image)]);
         const tid=add('Texture',file,'TextureVideoClip',[field('Type','TextureVideoClip'),field('Version',int(202)),
-          field('FileName',file),field('RelativeFilename',file),props()]);
-        link(video,tid);textures.set(tex,tid);
+          field('FileName',file),field('RelativeFilename',file),props(
+            prop('UVSet','KString','UV'),field('P','WrapModeU','enum','','',int(mapping.wrap)),field('P','WrapModeV','enum','','',int(mapping.wrap)),
+            prop('Translation','Vector3D',...mapping.translation),prop('Rotation','Vector3D',...mapping.rotation),prop('Scaling','Vector3D',...mapping.scale))]);
+        link(video,tid);entries.set(key,tid);
       }
-      link(textures.get(tex),id,target);
+      link(entries.get(key),id,target);
     }
     return id;
   }
@@ -149,21 +181,24 @@ function writeFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}){
     const {geometry:g,morphTargetInfluences:weights,morphTargetDictionary:dictionary}=obj;
     const targets=g.morphAttributes.position;
     if(!targets?.length) return;
-    const base=g.attributes.position;
+    const base=g.attributes.position,normals=g.morphAttributes.normal,baseNormal=g.attributes.normal;
+    if(normals?.length&&(!baseNormal||normals.length!==targets.length||normals.some(a=>!a||a.itemSize!==3||a.count!==base.count)))throw Error('Invalid FBX shape normal targets.');
     if(targets.length!==weights?.length||targets.some(a=>a.itemSize!==3||a.count!==base.count)||
       !weights.every(w=>Number.isFinite(Math.fround(w*100)))) throw Error('Invalid FBX shape targets.');
     const labels=Object.keys(dictionary??{}),names=new Set();
     let blend;
     const result=targets.map((target,i)=>{
-      const indexes=[],vertices=[];
+      const indexes=[],vertices=[],normalDeltas=[],normalTarget=normals?.[i];
       for(let j=0;j<target.count;j++){
         const x=target.getX(j)-(g.morphTargetsRelative?0:base.getX(j));
         const y=target.getY(j)-(g.morphTargetsRelative?0:base.getY(j));
         const z=target.getZ(j)-(g.morphTargetsRelative?0:base.getZ(j));
         if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(z)) throw Error('Invalid FBX shape deltas.');
-        if(x||y||z) {
-          budget(28);
-          indexes.push(j);vertices.push(x,y,z);
+        const dx=normalTarget?normalTarget.getX(j)-(g.morphTargetsRelative?0:baseNormal.getX(j)):0,dy=normalTarget?normalTarget.getY(j)-(g.morphTargetsRelative?0:baseNormal.getY(j)):0,dz=normalTarget?normalTarget.getZ(j)-(g.morphTargetsRelative?0:baseNormal.getZ(j)):0;
+        if(![dx,dy,dz].every(Number.isFinite))throw Error('Invalid FBX shape normal deltas.');
+        if(x||y||z||dx||dy||dz) {
+          budget(normalTarget?52:28);
+          indexes.push(j);vertices.push(x,y,z);if(normalTarget)normalDeltas.push(dx,dy,dz);
         }
       }
       // Fitted face layers share weight slots even when a shape doesn't move that part.
@@ -181,7 +216,7 @@ function writeFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}){
       const channel=add('Deformer',name,'BlendShapeChannel',[field('Version',int(100)),
         field('DeformPercent',weight),field('FullWeights',new Float64Array([100]))],'SubDeformer');
       const shape=add('Geometry',name,'Shape',[field('Version',int(100)),field('Indexes',new Int32Array(indexes)),
-        field('Vertices',new Float64Array(vertices))]);
+        field('Vertices',new Float64Array(vertices)),...(normalTarget?[field('Normals',new Float64Array(normalDeltas))]:[])]);
       link(channel,blend);link(shape,channel);
       return channel;
     });
@@ -195,11 +230,11 @@ function writeFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}){
     if(obj.isInstancedMesh) throw Error('Convert instances to meshes before FBX export.');
     const g=obj.geometry;
     const attrs=g.attributes;
-    const components=3+(attrs.normal?3:0)+(attrs.uv?2:0)+(attrs.color?4:0);
+    const corners=skinCorners(obj),uvSets=fbxUvSets(g,!!corners);
+    const components=3+(attrs.normal?3:0)+uvSets.length*2+(attrs.color?4:0);
     budget(attrs.position.count*components*8+(g.index?.count??attrs.position.count)*4);
-    const corners=skinCorners(obj);
     if(corners)budget(corners.length*10);
-    const geo=add('Geometry',obj.name||'Mesh','Mesh',geometry(g,[obj.material].flat().length,corners));
+    const geo=add('Geometry',obj.name||'Mesh','Mesh',geometry(g,[obj.material].flat().length,corners,uvSets));
     link(geo,id);
     shapes(obj,geo);
     for(const mat of [obj.material].flat()) link(material(mat),id);

@@ -1,0 +1,27 @@
+{
+  "manifest": {
+    "schema": 1,
+    "sdk": 1,
+    "id": "sculta.example.exportproject",
+    "version": "1.0.0",
+    "name": "Save editable copy",
+    "permissions": {
+      "file.export": "Open the existing local Android export chooser"
+    },
+    "dependencies": {},
+    "operators": [
+      {
+        "id": "run",
+        "label": "Save editable copy",
+        "steps": [
+          {
+            "op": "export",
+            "format": "scultaproject"
+          }
+        ]
+      }
+    ],
+    "nodes": []
+  },
+  "sha256": "0d58983351e47c7348e0d45689042534f3782bb43ba586f311478eeb602e3f29"
+}

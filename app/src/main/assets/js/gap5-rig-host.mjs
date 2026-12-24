@@ -2,6 +2,9 @@
 // Keeps shared-file edits to app.mjs, index.html, and mcp-editor.mjs minimal.
 
 import { createRig } from './rigging-core.mjs';
+import {buildRetargetMap,retargetClip} from './retarget.mjs';
+import {extractImportedRetargetSource} from './gap15-imported-rig.mjs';
+import {organization,visibleInScene} from './outliner.mjs';
 import { createRigExtension } from './rig-contract.mjs';
 import { registerSkeletonPanel, SKELETON_MCP_TOOLS } from './rig-skeleton-panel.mjs';
 import { registerBindingPanel, BINDING_MCP_TOOLS } from './rig-binding-panel.mjs';
@@ -124,9 +127,43 @@ export function bindGap5RigPanel(getViewport, onChanged) {
   };
 }
 
+/** Native editor/MCP path for authored rigs already present in the same scene.
+ * Review/snapshot is owned by MCP access; this operation is synchronous and
+ * commits only after source and target, map and all baked tracks validate. */
+export function retargetViewportRig(viewport,args={}){
+  const target=viewport?.selectedObject;
+  if(!viewport?.modelRoot||viewport.componentMode!=='object'||viewport.animationPlaying)throw Error('Select a target rig in Object mode and pause animation.');
+  const source=viewport.modelRoot.getObjectByProperty('uuid',args.sourceMeshId);
+  if(!source||source===target)throw Error('Choose a different source rig in the current scene.');
+  const sourceState=viewport.riggedMeshes.get(source),targetState=viewport.riggedMeshes.get(target);
+  if(!targetState)throw Error('Target mesh requires an editable Sculta rig.');
+  if(organization.get(target)?.locked||!visibleInScene(target)||!visibleInScene(source))throw Error('Use visible rigs and an unlocked target.');
+  let sourceRig=sourceState?.rig,sourceTracks=[...(sourceState?.tracks?.values()??[])],sourceClip;
+  if(args.clipIndex!==undefined||!sourceTracks.some(t=>t.keyframes.length>=2)){
+    const index=args.clipIndex??viewport.importedClip??0;
+    if(!Number.isSafeInteger(index)||index<0||!viewport.importedClips?.[index])throw Error('Source rig has no editable animation; choose a conventional imported clip.');
+    const imported=extractImportedRetargetSource(viewport.modelRoot,source,viewport.importedClips[index],args);
+    ({rig:sourceRig,tracks:sourceTracks,sourceClip}=imported);
+  }
+  if([...targetState.tracks.values()].some(t=>t.keyframes.length)&&!args.replace)throw Error('Target already has animation tracks. Explicitly enable replace to overwrite them.');
+  const map=buildRetargetMap(sourceRig,targetState.rig,{overrides:args.overrides,scaleRatio:args.scaleRatio});
+  if(!map.ok)throw Error(map.issues.map(i=>i.message).join(' '));
+  const result=retargetClip(sourceRig,targetState.rig,sourceTracks,map.value,args);
+  if(!result.ok)throw Error(result.issues.map(i=>i.message).join(' '));
+  viewport.finishWeightPaint();
+  const previous=targetState.tracks,wasEdited=viewport.hasEdits,time=viewport.animationCurrentTime;
+  try{
+    targetState.tracks=new Map(result.value.tracks.map(t=>[t.objectId,t]));
+    viewport.hasEdits=true;viewport.seekAnimation(0);
+  }catch(error){targetState.tracks=previous;viewport.hasEdits=wasEdited;try{viewport.seekAnimation(time);}catch{}throw error;}
+  return {targetMeshId:target.uuid,sourceMeshId:source.uuid,duration:result.value.duration,frameCount:result.value.frameCount,
+    ...(sourceClip?{sourceClip}:{}),mappedCount:map.value.mappings.length,unmappedSource:map.value.unmappedSource,unmappedTarget:map.value.unmappedTarget};
+}
+
 export function runGap5McpTool(name, args = {}) {
   const tool = ALL_GAP5_TOOLS.get(name);
   if (!tool) throw new Error(`Unknown Gap 5 tool: ${name}`);
   const ctx = activeCtx ?? buildHost(() => null, null, null);
+  if(name==='sculta_rig_retarget')return retargetViewportRig(ctx.viewport,args);
   return tool.handler(ctx, args);
 }

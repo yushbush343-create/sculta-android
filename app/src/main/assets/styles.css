@@ -889,3 +889,8 @@ body.focus-view { overflow:hidden; }
 #gap7-physics-panel [role="status"] { font-size: .85rem; color: #b7ded2; overflow-wrap: anywhere; }
 
 
+
+/* Cancellable worker preflight; the normal toolbar is unchanged when idle. */
+#gap15-import-cancel[hidden], #gap15-import-progress[hidden] { display:none; }
+#gap15-import-cancel { min-height:44px; }
+#gap15-import-progress { width:100px; max-width:100%; accent-color:var(--accent); }

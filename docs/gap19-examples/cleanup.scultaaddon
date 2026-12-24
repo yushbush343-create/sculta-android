@@ -1,0 +1,26 @@
+{
+  "manifest": {
+    "schema": 1,
+    "sdk": 1,
+    "id": "sculta.example.cleanup",
+    "version": "1.0.0",
+    "name": "Clean indexed mesh",
+    "permissions": {
+      "mesh.edit": "Remove duplicate and degenerate triangles while preserving matching UV seams"
+    },
+    "dependencies": {},
+    "operators": [
+      {
+        "id": "run",
+        "label": "Clean indexed mesh",
+        "steps": [
+          {
+            "op": "mesh-cleanup"
+          }
+        ]
+      }
+    ],
+    "nodes": []
+  },
+  "sha256": "4edb129338440b9f2dd685fbaf279bfe7e4af606274e32540a3114793cbf96c3"
+}

@@ -13,9 +13,9 @@ onmessage=async({data:{config,last,fps,captureContacts=false,captureContactMotio
           if(captureContacts||captureContactMotion){for(const c of world.drainContacts())if(contacts.length<4096)contacts.push(c);}
         }
         ms+=performance.now()-start;
-        poses.push(world.transforms().get('Body'));
+        poses.push(world.transform('Body'));
       }
-      postMessage({poses,contacts,contactEventsSupported:world.contactEventsSupported,step:ms/Math.max(world.steps,1),heap:J.HEAP8?.byteLength});
+      postMessage({poses,contacts,contactEventsSupported:world.contactEventsSupported,step:ms/Math.max(world.steps,1),heap:J.HEAP8?.byteLength,readMetrics:world.readMetrics()});
     }finally{world.dispose();}
   }catch(e){postMessage({error:e.message});}
 };

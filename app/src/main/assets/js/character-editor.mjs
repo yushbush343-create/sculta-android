@@ -1,3 +1,4 @@
+import {EditContactGesture} from './gap17-edit-contacts.mjs';
 import {refreshLimb,bindLimb,chainFor,switchMode,status} from './limb-editor.mjs';
 import {driveVolume,soften,jointZone,setVolume,compareVolumeCorrection,suggestVolumeCorrection} from './limb.mjs';
 import {organization} from './outliner.mjs';
@@ -173,27 +174,45 @@ function enablePaint(view,mesh,s,save) {
   }
   function finish(cancel) {
     if(!stroke) return;
-    if(cancel && stroke.modified) { restore(g,stroke.before); changed(view,mesh,false); }
-    else if(!cancel && stroke.modified) { remember(view,s,g,stroke.before); view.hasEdits=true; save(); }
-    stroke=null;
+    const done=stroke;stroke=null;
+    if(cancel && done.modified) { restore(g,done.before); changed(view,mesh,false); }
+    else if(!cancel && done.modified) { remember(view,s,g,done.before); view.hasEdits=true; save(); }
   }
-  canvas.addEventListener('pointerdown',e=>{
-    e.stopImmediatePropagation();
-    if(stroke) { finish(true); return; }
-    canvas.setPointerCapture(e.pointerId);
-    stroke={id:e.pointerId,before:snapshot(g)};
-    sample(e);
+  const contact=new EditContactGesture({
+    canNavigate:true,
+    profile:()=>view.resolveEditGestureProfile?.('weight-'+el('mode').value)||{one:'edit',two:'none',speed:1},
+    capture:e=>{try{canvas.setPointerCapture(e.pointerId);return true;}catch{return false;}},
+    release:id=>{try{if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);}catch{}},
+    start:e=>{stroke={id:e.pointerId,before:snapshot(g)};sample(e);},edit:sample,finish,
+    one:(dx,dy,p)=>{view.navigateSculptMidpoint(p.one,dx,dy,p.speed);view.controls.update();},
+    two:(a,b,p)=>view.navigateEditPair(a,b,p),
+  });
+  const guard=fn=>{try{fn();}catch(error){contact.cancelAll();info(error.message);}};
+  canvas.addEventListener('pointerdown',e=>{e.stopImmediatePropagation();guard(()=>contact.down(e));},options);
+  canvas.addEventListener('pointermove',e=>{
+    if(contact.contacts.has(e.pointerId)){e.stopImmediatePropagation();guard(()=>contact.move(e));}
   },options);
-  canvas.addEventListener('pointermove',e=>{ if(e.pointerId===stroke?.id) sample(e); },options);
   for(const type of ['pointerup','pointercancel','lostpointercapture'])
-    canvas.addEventListener(type,e=>{ if(e.pointerId===stroke?.id) finish(type!=='pointerup'); },options);
+    canvas.addEventListener(type,e=>{
+      if(contact.contacts.has(e.pointerId)){e.stopImmediatePropagation();guard(()=>contact.up(e,type!=='pointerup'||!canvas.hasPointerCapture(e.pointerId)));}
+    },options);
+  const checkCapture=e=>{if(contact.contacts.has(e.pointerId)&&!canvas.hasPointerCapture(e.pointerId))contact.up(e,true);};
+  window.addEventListener('pointermove',checkCapture,options);
+  window.addEventListener('pointerup',checkCapture,options);
+  window.addEventListener('blur',e=>{if(e.target===window)contact.cancelAll();},options);
+  window.addEventListener('sculta-native-pause',()=>contact.cancelAll(),options);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)contact.cancelAll();},options);
+  el('mode').addEventListener('change',()=>contact.cancelAll(),options);
+  document.getElementById('rig-bone').addEventListener('change',()=>contact.cancelAll(),options);
   const button=panel().querySelector('[data-joint=paint]');
   button.textContent='Finish painting';
-  view.weights={update,get drawing(){return !!stroke;},preview(render){
+  view.weights={update,gestureTool:()=>'weight-'+el('mode').value,
+    get activeContact(){return contact.active;},get drawing(){return !!stroke||contact.active;},preview(render){
     const old=mesh.material,attr=g.attributes.color;
     try { mesh.material=mat; g.setAttribute('color',colors); render(); }
     finally { mesh.material=old; if(attr) g.setAttribute('color',attr); else g.deleteAttribute('color'); }
   },close(){
+    contact.cancelAll();
     finish(true);
     abort.abort();
     mat.dispose();
@@ -207,7 +226,7 @@ function enablePaint(view,mesh,s,save) {
     button.textContent='Paint weights';
   }};
   update();
-  info('Drag over mesh · blue = zero · red = full. Finish painting to orbit.');
+  info('Brush input edits weights · blue = zero · red = full. Configure finger camera gestures in Layout or finish painting to orbit.');
 }
 
 function inspectPose(view,mesh,s) {

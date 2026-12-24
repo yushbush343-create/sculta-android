@@ -126,7 +126,7 @@ function rng(seed) {
   };
 }
 
-export function createSystem(e) {
+export function createSystem(e,{integrate=null}={}) {
   const cfg = emitter(e), rand = rng(cfg.seed);
   const n = cfg.max;
   const pos = new Float32Array(n * 3), vel = new Float32Array(n * 3), age = new Float32Array(n), life = new Float32Array(n);
@@ -194,10 +194,34 @@ export function createSystem(e) {
           hist.set(pos.subarray(i * 3, i * 3 + 3), i * stride);
           histCount[i] = Math.min(cfg.trail, histCount[i] + 1);
         }
-        for (let k = 0; k < 3; k++) {
-          vel[i * 3 + k] = (vel[i * 3 + k] + cfg.gravity[k] * dt) * damp;
-          pos[i * 3 + k] += vel[i * 3 + k] * dt;
+      }
+      let result=null;
+      if(integrate)try{
+        // Integrators receive private arrays; fallback must see unmodified
+        // authoritative state after a failed/partial asynchronous device read.
+        const r=integrate({positions:pos.slice(),velocities:vel.slice(),alive:alive.slice(),gravity:cfg.gravity.slice(),dt,damp});
+        if(r?.positions instanceof Float32Array&&r?.velocities instanceof Float32Array&&
+           r.positions.length===pos.length&&r.velocities.length===vel.length&&r.positions.every(Number.isFinite)&&r.velocities.every(Number.isFinite)){
+          // Validate all dormant slots and physically possible coordinate
+          // displacement before committing. This catches corrupted GPU reads
+          // and leaves the existing deterministic fallback untouched.
+          let valid=true;
+          for(let k=0;k<pos.length&&valid;k++){
+            if(!alive[Math.floor(k/3)]){
+              valid=Object.is(pos[k],r.positions[k])&&Object.is(vel[k],r.velocities[k]);continue;
+            }
+            const expectedV=(vel[k]+cfg.gravity[k%3]*dt)*damp;
+            const maxMotion=(Math.abs(vel[k])+Math.abs(cfg.gravity[k%3])*dt)*damp*dt;
+            const epsilon=1e-6*Math.max(1,Math.abs(pos[k]),Math.abs(expectedV));
+            if(Math.abs(r.velocities[k]-expectedV)>epsilon||Math.abs(r.positions[k]-pos[k])>maxMotion+epsilon)valid=false;
+          }
+          if(valid)result=r;
         }
+      }catch{}
+      if(result){pos.set(result.positions);vel.set(result.velocities);}
+      else for(let i=0;i<n;i++)if(alive[i])for(let k=0;k<3;k++){
+        vel[i*3+k]=(vel[i*3+k]+cfg.gravity[k]*dt)*damp;
+        pos[i*3+k]+=vel[i*3+k]*dt;
       }
       time += dt;
     },

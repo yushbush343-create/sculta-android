@@ -1,13 +1,70 @@
 import {recipe,groups,trackFields,decode} from './effects-core.mjs';
 import {film,preparePhysicsPreview} from './effects-film.mjs';
+import {controlsFor,validateEffectsContext,applyEffectControls} from './gap19-effects.mjs';
 import {renderOutput} from './render.mjs';
 
-const saved=new WeakMap();
+const saved=new WeakMap(),revisions=new WeakMap(),trackIdentities=new WeakMap();
+const revisionFor=root=>revisions.get(root)??0;
+function setSaved(root,value){
+ const prior=saved.get(root),previousIds=trackIdentities.get(root)??[];
+ if(value){
+  const next=recipe(value);
+  // No audio bytes enter addon plans/history. Track identity survives changing
+  // controls only, but deletion/reordering/replacement invalidates it.
+  trackIdentities.set(root,next.tracks.map((t,i)=>prior?.tracks[i]?.data===t.data?previousIds[i]??{}:{}));
+  saved.set(root,next);
+ }else{saved.delete(root);trackIdentities.delete(root);}
+ revisions.set(root,revisionFor(root)+1);
+}
 export const effectsFor=root=>saved.get(root);
 let refresh;
 export function loadEffects(root,input){
-  if(input) saved.set(root,recipe(input));
+  if(input)setSaved(root,input);
   refresh?.();
+}
+// The native editor host owns the full recipe. The public snapshot exposes
+// numeric controls only, never embedded audio data. Every edit binds root,
+// selected effect target, exact scene-local recipe revision and track index.
+export function snapshotAddonEffects(v,track=0){
+ const root=v?.modelRoot,mesh=v?.selectedObject;
+ if(!root||!mesh?.isMesh||mesh.userData.componentOverlay||root.getObjectById(mesh.id)!==mesh||v.renderingFilm||v.animationPlaying||v.sculptStroke||v.paint||v.weights||v.retopo)throw Error('Select a scene mesh and pause active editing or playback.');
+ const r=recipe(saved.get(root));
+ return validateEffectsContext({root:root.uuid,target:mesh.uuid,revision:revisionFor(root),track,controls:controlsFor(r,track)});
+}
+function selectedTarget(v){for(const [key,mesh] of meshes(v.modelRoot))if(mesh===v.selectedObject)return key;throw Error('Effect mesh target is unavailable.');}
+function refreshAddonEffects(v){refresh?.();v.onEditChange?.(v.describeEditState());}
+export function applyAddonEffects(v,kind,changes,before){
+ const state=snapshotAddonEffects(v,before.track);
+ if(JSON.stringify(state)!==JSON.stringify(before))throw Error('Effect context changed.');
+ const root=v.modelRoot,pre=saved.get(root),next=applyEffectControls(pre,kind,before.track,changes);
+ if(kind==='vfx')next.target=selectedTarget(v);
+ // Store only numeric/target fields in history; never copy user audio bytes
+ // into an addon history entry. Native current recipe remains the data owner.
+ const fields=Object.keys(changes),read=(raw)=>{const r=recipe(raw);return kind==='vfx'?Object.fromEntries([...fields,'target'].map(k=>[k,r[k]])):Object.fromEntries(fields.map(k=>[k,r.tracks[before.track][k]]));};
+ const old=read(pre),after=read(next);
+ if(JSON.stringify(old)===JSON.stringify(after))return {changed:false};
+ const past={kind:'addon-effects',root,domain:kind,track:before.track,trackIdentity:kind==='sfx'?trackIdentities.get(root)?.[before.track]:null,values:old,expected:after,wasEmpty:!pre,hadEdits:v.hasEdits};
+ setSaved(root,next);past.revision=revisionFor(root);
+ v.editHistory.push(past);v.trimEditHistory();v.hasEdits=true;refreshAddonEffects(v);
+ return {changed:true};
+}
+export function swapAddonEffectsHistory(v,entry){
+ const root=v.modelRoot;
+ if(root!==entry.root||v.renderingFilm||v.animationPlaying||v.sculptStroke||v.paint||v.weights||v.retopo)throw Error('Restore the original effects scene and pause editing.');
+ const r=recipe(saved.get(root)),kind=entry.domain,track=entry.track;
+ if(kind==='sfx'&&!r.tracks[track])throw Error('The imported WAV track has changed.');
+ const live=Object.fromEntries(Object.keys(entry.expected).map(k=>[k,kind==='vfx'?r[k]:r.tracks[track][k]]));
+ if(JSON.stringify(live)!==JSON.stringify(entry.expected))throw Error('Effect parameters were edited independently; cannot overwrite newer changes.');
+ // Track substitution is not inferred from a name or gain. Bind the native
+ // imported immutable string by identity/content without copying into addons.
+ if(kind==='sfx'&&entry.trackIdentity!==trackIdentities.get(root)?.[track])throw Error('Effects changed after this audio edit. Cannot overwrite a newer track.');
+ const values={...entry.values};let target;
+ if(kind==='vfx'){target=values.target;delete values.target;}
+ const next=applyEffectControls(r,kind,track,values);if(kind==='vfx')next.target=target;
+ const inverse={...entry,expected:entry.values,values:live,wasEmpty:!saved.get(root),hadEdits:v.hasEdits};
+ // A first effect edit can restore no recipe when it is the only edit.
+ setSaved(root,entry.wasEmpty&&JSON.stringify(next)===JSON.stringify(recipe())?undefined:next);
+ inverse.revision=revisionFor(root);refreshAddonEffects(v);return inverse;
 }
 function meshes(root){
   const targets=new Map();
@@ -34,7 +91,7 @@ export function bindEffects(view,checkpoint,busy,setBusy,save){
   }
   function change(){
     stop();
-    if(root&&root===view()?.modelRoot){saved.set(root,recipe(o));checkpoint();}
+    if(root&&root===view()?.modelRoot){setSaved(root,o);checkpoint();}
     else refresh();
   }
   function section(title,fields,values,prefix=''){

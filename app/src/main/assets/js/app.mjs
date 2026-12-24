@@ -17,6 +17,12 @@ import {mountMotionEvents} from './asset-library-motion-events.mjs';
 import {createAssetHost} from './asset-library-host.mjs';
 import {mountAssetLibrary} from './asset-library-editor.mjs';
 import {captureAssembly} from './asset-assembly.mjs';
+import {MATERIAL_PRESETS} from './material-core.mjs';
+import {mountGap19Panel} from './gap19-panel.mjs';
+import {bindGap16Panel} from './gap16-panel.mjs';
+import {validateImportAsync} from './gap15-import-async.mjs';
+import {mountGap15CachePanel} from './gap15-cache-panel.mjs';
+import {uniqueAssetName} from './gap1519-import-name.mjs';
 import {SCULPT_BRUSH_LIBRARY} from './sculpt-brush-library.mjs';
 import {CUSTOM_BRUSH_STORAGE,createCustomBrush,customBrushNameKey,decodeCustomBrushes,encodeCustomBrushes,addPortableBrush,encodePortableBrush} from './custom-sculpt-brush.mjs';
 import {bindSurface} from './surface.mjs';
@@ -35,9 +41,10 @@ import {installCinematic} from './cinematic-panel.mjs';
 import {installNla} from './nla-editor.mjs';
 import {bindMotion,refreshMotion} from "./motion-editor.mjs";
 import {layersFor,sculptLayerName,MAX_SCULPT_LAYERS} from './sculpt-layers.mjs';
-import {drawOutliner,organization} from './outliner.mjs';
+import {drawOutliner,organization,revealOutlinerSelection} from './outliner.mjs';
 import {bindWorkspaces} from './workspaces.mjs';
 import {bindPerformance} from './performance-panel.mjs';
+import {mountFileScenePanel} from './gap18-archive-panel.mjs';
 import {nextAction,hasUndoFloor} from './history.mjs';
 import {preflight,verifyBytes} from './preflight.mjs';
 import {bindRegions,renderRegions} from './region-panel.mjs';
@@ -117,6 +124,7 @@ let currentRevision = 0;
 let appBusy = false;
 let pendingReset;
 let assetDbPromise = null;
+let activeProjectIdentity;
 let carriedBrush=null,showCarriedBrush=()=>{},applyCarriedBrush=()=>{};
 
 function openAssetStore() {
@@ -141,27 +149,39 @@ function idbRequest(request) {
   });
 }
 
-async function persistMesh(name, bytes) {
+async function persistMesh(name, bytes, newOnly=false) {
   const db = await openAssetStore();
-  await new Promise((resolve, reject) => {
-    const transaction = db.transaction('meshes', 'readwrite');
-    transaction.objectStore('meshes').put(bytes.slice().buffer, name);
-    transaction.oncomplete = resolve;
-    transaction.onerror = () => reject(transaction.error || new Error('Could not save imported mesh.'));
-    transaction.onabort = () => reject(transaction.error || new Error('Mesh save was interrupted.'));
+  const transaction = db.transaction('meshes', 'readwrite');
+  const store=transaction.objectStore('meshes');
+  const done=new Promise((resolve,reject)=>{
+    transaction.oncomplete=resolve;
+    transaction.onabort=()=>reject(transaction.error||Error('Mesh save was interrupted.'));
   });
+  done.catch(()=>{});
+  try {
+    if(newOnly){
+      // Recheck within the same write transaction, not just the earlier read.
+      // IndexedDB keys are case-sensitive; file names are intentionally not.
+      const keys=await idbRequest(store.getAllKeys());
+      if(keys.some(key=>String(key).toLowerCase()===name.toLowerCase()))throw Error('Local resource conflict: '+name+'. Retry importing to choose a unique name.');
+      store.add(bytes.slice().buffer,name);
+    }else store.put(bytes.slice().buffer,name);
+    await done;
+  } catch(error){try{transaction.abort();}catch{}await done.catch(()=>{});throw error;}
 }
 
 async function restoreMeshes() {
   try {
     const db = await openAssetStore();
-    const transaction = db.transaction('meshes', 'readonly');
-    const store = transaction.objectStore('meshes');
-    const [names, values] = await Promise.all([idbRequest(store.getAllKeys()), idbRequest(store.getAll())]);
+    // Keep at most one source payload in JS at a time. The WASM session still
+    // owns its restored assets; this removes the second all-assets JS copy.
+    const names=await idbRequest(db.transaction('meshes','readonly').objectStore('meshes').getAllKeys());
     let restored = 0;
-    for (let index = 0; index < names.length; index += 1) {
+    for (const name of names) {
       try {
-        session.insertAsset(String(names[index]), new Uint8Array(values[index]));
+        const value=await idbRequest(db.transaction('meshes','readonly').objectStore('meshes').get(name));
+        if(!value)continue; // another tab may remove this source during startup
+        session.insertAsset(String(name), new Uint8Array(value));
         restored += 1;
       } catch (error) {
         console.warn('Skipping a stored mesh that could not be restored:', error);
@@ -237,6 +257,7 @@ function updateSceneList(items) {
 }
 
 function updateSelectedObject(selection) {
+  revealOutlinerSelection(sceneList,selection?.id);
   el('collection').value=organization.get(viewport?.selectedObject)?.group??'';
   el('assign-group').disabled=!viewport?.selectedObject?.isMesh;
   for (const button of sceneList.querySelectorAll('.scene-item')) {
@@ -535,6 +556,7 @@ async function ensureViewport() {
       onAnimationChange: updateAnimationPanel
     });
     bindPerformance(viewport);
+    mountFileScenePanel(viewport,{container:document.querySelector('.preview-panel'),notify,busy:()=>appBusy,setBusy,protect:protectScene});
     bindWorkspaces(viewport,notify);
     viewport.onLevelChange = scheduleCheckpoint;
     viewport.onLayerWarning=message=>notify(message,true);
@@ -672,7 +694,7 @@ async function resetModel() {
   try {
     await protectScene();
     session.tx('reset');
-    carriedBrush=null;showCarriedBrush();
+    carriedBrush=null;showCarriedBrush();activeProjectIdentity=undefined;
     editor.value = '';
     try { localStorage.removeItem(DRAFT_KEY); } catch { /* Reset still succeeds without storage. */ }
     updateLineCount();
@@ -706,6 +728,7 @@ function showInspector() {
 async function protectScene(interactive=true) {
   const root=viewport?.modelRoot;
   if (!root) return;
+  if(viewport.fileScenePage){if(viewport.hasEdits||viewport.organizationChanged)throw Error('Commit the open archive page before replacing the scene.');return;}
   if (viewport.sculptStroke || viewport.paint?.drawing || viewport.weights?.drawing)
     throw Error('Finish the stroke first.');
   if (!viewport.hasEdits && !viewport.organizationChanged && !viewport.riggedMeshes.size && !viewport.allAnimationTracks().some(t=>t.keyframes.length)) return;
@@ -728,6 +751,7 @@ async function projectFile() {
 }
 
 async function snapshotProject(checkpoint = false, measureOnly = false) {
+  if(viewport?.fileScenePage)throw Error('Archive page only. Commit and restore the full archive before saving a project.');
   if(viewport?.sculptStroke) throw Error('Finish the stroke before saving.');
   const root = viewport?.modelRoot, sculptBrush=carriedBrush;
   const draft = root ? viewport.captureStripDraft() : null;
@@ -760,7 +784,8 @@ async function snapshotProject(checkpoint = false, measureOnly = false) {
     production:productionHost?.getProject(),
     animationTime: scene ? animation.currentTime : 0,
     rigs: scene ? animation.rigs : []
-  });
+  }, {id:activeProjectIdentity});
+  if(!measureOnly) activeProjectIdentity=project.id;
   if (measureOnly) return packageSize(project,scene?.length??0);
   return {project, packageBytes: packed ? packProject(project, scene) : null};
 }
@@ -793,6 +818,7 @@ async function openProject(project, bytes) {
   }
   productionHost?.restoreProject(project.production);productionRender?.setSettings?.(project.production?.render??{});productionSequence?.refresh();
   pgDraft=project.proceduralGraph??null;pgEditor?.loadGraph(pgDraft??pgPresets[0].graph);
+  activeProjectIdentity=project.id;
   carriedBrush=project.sculptBrush??null;showCarriedBrush();applyCarriedBrush();
   if (project.physicsScene) {
     if (typeof gap7Physics?.host?.loadScene === 'function') gap7Physics.host.loadScene(project.physicsScene);
@@ -864,6 +890,7 @@ el('face-bones').onchange=()=>checkExport();
 async function exportModel() {
   if (!session) return;
   clearPgPreview();
+  if(viewport?.fileScenePage){notify('Archive page only. Commit and restore the full archive before exporting.',true);return;}
   const studio=el('export-format').value==='roblox';
   const binary=el('export-format').value==='binaryfbx';
   const quadObj=el('export-format').value==='quadobj';
@@ -1035,6 +1062,7 @@ const mcpContext = {
     return png;
   },
   async export(format,clip) {
+    if(viewport?.fileScenePage)throw Error('Archive page only. Commit and restore the full archive before exporting.');
     if(format==='scultaproject') return projectFile();
     if(format==='glb'&&viewport?.modelRoot) return viewport.exportEditedGlb();
     if(format==='fbx'&&viewport?.modelRoot){
@@ -1124,9 +1152,16 @@ function applyExample(name) {
 }
 
 let importPortableBrush;
+let activeImportController=null;
+el('gap15-import-cancel').onclick=()=>activeImportController?.abort();
+window.addEventListener('sculta-native-pause',()=>activeImportController?.abort());
 window.onNativeImport = async (name, mime, encoded) => {
+  let acquired=false;
   try {
     if (pendingReset) await pendingReset;
+    if (!session || appBusy) throw Error('Wait for the current operation before importing.');
+    setBusy(true); acquired=true;
+    if(typeof encoded!=='string'||encoded.length>Math.ceil(FILE_LIMIT/3)*4) throw Error('Import exceeds the 25 MiB file limit.');
     const safeName = safeFilename(name, 'imported-mesh.stl');
     const ext = safeName.split('.').pop().toLowerCase();
     if(ext==='bvh'){
@@ -1158,6 +1193,22 @@ window.onNativeImport = async (name, mime, encoded) => {
       await assetHost.importBytes(base64ToBytes(encoded));el('complete-library').open=true;
       await completeLibrary?.refresh();notify('Asset package imported. Open the assembly from the library.');return;
     }
+    if(ext==='scultacache'){
+      const data=base64ToBytes(encoded);await gap15CachePanel.openCache(new Blob([data],{type:'application/octet-stream'}));return;
+    }
+    if(ext==='scultabundle'){
+      const data=base64ToBytes(encoded);
+      if(data.byteLength>FILE_LIMIT)throw Error('Project bundle exceeds 25 MiB.');
+      await gap16Panel.onBundleImport(data);
+      return;
+    }
+    if(ext==='scultaaddon'){
+      if(encoded.length>349528) throw Error('Addon exceeds the 256 KiB limit.');
+      const data=base64ToBytes(encoded);
+      if(data.byteLength>262144)throw Error('Addon exceeds the 256 KiB limit.');
+      await gap19Panel.prepareImport(new TextDecoder('utf-8',{fatal:true}).decode(data));
+      return;
+    }
     if(ext==='scultabrush'){
       if(!importPortableBrush||typeof encoded!=='string'||encoded.length>12000)throw Error('Invalid Sculta brush file.');
       importPortableBrush(new TextDecoder('utf-8',{fatal:true}).decode(base64ToBytes(encoded)));
@@ -1175,31 +1226,70 @@ window.onNativeImport = async (name, mime, encoded) => {
       notify(`Opened script ${safeName}. Tap Build to run it.`);
       return;
     }
-    if (!['glb', 'obj', 'stl'].includes(ext)) throw new Error('Supported files: .scultaproject, .scultapg, .scultaasset, .sculta, .scultabrush, .txt, .bvh, .glb, .obj, and .stl.');
+    if (!['glb', 'obj', 'stl'].includes(ext)) throw new Error('Supported files: .scultaproject, .scultapg, .scultaasset, .sculta, .scultabrush, .scultaaddon, .scultabundle, .scultacache, .txt, .bvh, .glb, .obj, and .stl.');
     const assetBytes = base64ToBytes(encoded);
     if (ext === 'glb' && assetBytes.length > 12 * 1024 * 1024 &&
         !window.confirm('Large GLB. Project files including edits must fit within 25 MiB. Save your current work before continuing. Import now?')) return;
-    session.insertAsset(safeName, assetBytes);
-    await persistMesh(safeName, assetBytes);
-    const variable = safeName.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9_]/g, '_') || 'imported_mesh';
+    if (!assetBytes.length || assetBytes.byteLength>FILE_LIMIT) throw Error('Empty or oversized mesh.');
+    const controller=activeImportController=new AbortController();
+    const cancel=el('gap15-import-cancel'),progress=el('gap15-import-progress');
+    cancel.hidden=false;progress.hidden=false;progress.value=0;
+    let importReport;
+    try { importReport=await validateImportAsync(assetBytes,safeName,{signal:controller.signal,onProgress:({percent})=>{if(activeImportController===controller)progress.value=percent;}}); }
+    finally {if(activeImportController===controller){activeImportController=null;cancel.hidden=true;progress.hidden=true;}}
+    if(controller.signal.aborted)throw new DOMException('Import cancelled.','AbortError');
+    if(importReport.mode==='desktop-bridge') throw Error(importReport.warnings.join(' '));
+    const db=await openAssetStore();
+    const names=await idbRequest(db.transaction('meshes').objectStore('meshes').getAllKeys());
+    const assetName=uniqueAssetName(safeName,names);
+    // Persist before publishing a script reference; old same-name assets stay unchanged.
+    await persistMesh(assetName, assetBytes, true);
+    try { session.insertAsset(assetName, assetBytes); }
+    catch(error) {
+      const tx=db.transaction('meshes','readwrite');
+      const done=new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error??Error('Mesh rollback interrupted.'));});
+      const store=tx.objectStore('meshes');
+      const current=await idbRequest(store.get(assetName));
+      const bytes=current?new Uint8Array(current):null;
+      if(bytes?.length===assetBytes.length&&bytes.every((value,index)=>value===assetBytes[index]))store.delete(assetName);
+      await done;
+      throw error;
+    }
+    const variable = assetName.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9_]/g, '_') || 'imported_mesh';
     const safeVariable = /^[A-Za-z_]/.test(variable) ? variable : `mesh_${variable}`;
     const existing = editor.value.trim();
     const standalone = ext === 'glb' && (!existing || window.confirm(
       'Open GLB as a scene with materials and animation? This replaces the current script. Cancel to append as CAD geometry instead.'
     ));
-    editor.value = `${standalone || !existing ? '' : existing + "\n\n"}${safeVariable} = load(${JSON.stringify(safeName)})\n`;
+    editor.value = `${standalone || !existing ? '' : existing + "\n\n"}${safeVariable} = load(${JSON.stringify(assetName)})\n`;
     updateLineCount();
     persistDraft();
     if (standalone) return notify('Tap Build to open the GLB scene.');
-    notify(ext==='glb'?'Script import uses mesh geometry. Open a Sculta project to restore editable animation.':`Imported ${safeName}. Build the script to add it to the scene.`);
+    notify(ext==='glb'?'Script import uses mesh geometry. Open a Sculta project to restore editable animation.':`Imported ${assetName}. Build the script to add it to the scene.`);
   } catch (error) {
     notify(error.message || String(error), true);
-  }
+  } finally { if(acquired) setBusy(false); }
 };
 
 window.onNativeImportError = (_success, message) => notify(message || 'Mesh import failed.', true);
 window.onNativeAssetResource = async encoded=>{const pending=pendingAssetRelink;pendingAssetRelink=null;if(!pending)return;try{if(typeof encoded!=='string'||encoded.length>35000000)throw Error('Invalid resource.');await assetHost.relink(pending.item,base64ToBytes(encoded),pending.hash);await completeLibrary?.refresh();notify('Verified missing resource restored.');}catch(e){notify(e.message,true);}};
 window.onNativeAssetResourceError = (_success,message)=>{pendingAssetRelink=null;notify(message||'Resource selection failed.',true);};
+// Dedicated external source picker stages data only; normal project import
+// still follows its original restore path.
+window.onNativeExternalProjectImport = async(name,encoded) => {
+  let acquired=false;
+  try {
+    if(pendingReset)await pendingReset;
+    if(!session||appBusy)throw Error('Wait for the current operation before importing.');
+    setBusy(true);acquired=true;
+    if(typeof encoded!=='string'||encoded.length>Math.ceil(FILE_LIMIT/3)*4)throw Error('External source exceeds the 25 MiB limit.');
+    const bytes=base64ToBytes(encoded);if(bytes.length>FILE_LIMIT)throw Error('External source exceeds the 25 MiB limit.');
+    await gap16Panel.onExternalProjectImport(name,bytes);
+    notify('External project source staged. Review and link explicitly.');
+  } catch(error){notify(error.message||String(error),true);}
+  finally{if(acquired)setBusy(false);}
+};
+window.onNativeExternalProjectImportError=(_success,message)=>notify(message||'External source import failed.',true);
 window.onNativeSaveComplete = (success, message) => notify(message, !success);
 
 el('sculpt-mode-toggle').addEventListener('click', () => {
@@ -1701,6 +1791,7 @@ el('apply-transform').addEventListener('click', () => {
     const operation = el('transform-operation').value;
     const values = ['x', 'y', 'z'].map((axis) => Number(el(`transform-${axis}`).value));
     viewport.applyTransform({ operation, values });
+    if(viewport.componentMode==='object')gap19Panel.recordApplied?.({op:operation,values});
     currentRevision += 1;
     notify(`${operation[0].toUpperCase() + operation.slice(1)} applied to the selected ${viewport.componentMode}.`);
   } catch (error) { notify(error.message || String(error), true); }
@@ -1803,7 +1894,7 @@ el('modifier-stack-list').addEventListener('change', (event) => {
 
 el('material-preset').addEventListener('change', (event) => {
   if (!event.target.value || !viewport) return;
-  try { viewport.applyMaterialPreset(event.target.value); renderMaterialPanel(); notify(`${event.target.value} material applied.`); }
+  try { const preset=event.target.value; viewport.applyMaterialPreset(preset); gap19Panel.recordApplied?.({op:'material',changes:MATERIAL_PRESETS[preset]}); renderMaterialPanel(); notify(`${preset} material applied.`); }
   catch (error) { notify(error.message || String(error), true); }
 });
 for (const [id, property] of [
@@ -1821,7 +1912,7 @@ for (const [id, property] of [
   el(id).addEventListener('change', (event) => {
     if (!viewport) return;
     const value = event.target.type === 'number' || event.target.type === 'range' ? Number(event.target.value) : event.target.value;
-    try { viewport.updateMaterial({ [property]: value }); renderMaterialPanel(); }
+    try { viewport.updateMaterial({ [property]: value }); gap19Panel.recordApplied?.({op:'material',changes:{[property]:value}}); renderMaterialPanel(); }
     catch (error) { notify(error.message || String(error), true); renderMaterialPanel(); }
   });
 }
@@ -1972,6 +2063,7 @@ function displayCheckpoint(saved) {
 }
 
 function scheduleCheckpoint(immediate = false) {
+  if(viewport?.fileScenePage){el('level-save').textContent='Archive page · use Commit edited page';return;}
   if (!viewport?.modelRoot) return notify('Build or open a scene before saving.', true);
   const generation=++checkpointGeneration;
   const root=viewport.modelRoot;
@@ -2073,7 +2165,10 @@ el('level-confirm').onclick = async () => {
 };
 listCheckpoints().then(items=>displayCheckpoint(items[0])).catch(()=>{ el('level-save').textContent='Local storage unavailable'; });
 
+const gap15CachePanel=mountGap15CachePanel({container:document.querySelector('.preview-panel'),requestImport:typeof NativeBridge!=='undefined'&&NativeBridge.chooseImport?()=>NativeBridge.chooseImport():null,saveFrame:(name,bytes)=>NativeBridge.saveExport(name,'model/gltf-binary',bytesToBase64(bytes))});
+const gap19Panel=mountGap19Panel({container:document.querySelector('.preview-panel'),view:()=>viewport,notify,canEdit:()=>!appBusy,requestExport:format=>{el('export-format').value=format;return exportModel();},requestImport:()=>importMesh(),requestProjectVersion:(note,guard,signal)=>gap16Panel.saveAddonVersion(note,guard,signal),fileContext:()=>({root:viewport?.modelRoot?.uuid??null,project:el('project-name').value||'Untitled Project',revision:currentRevision}),changed:()=>{currentRevision++;scheduleCheckpoint();updateHistoryButtons();}});
 bindRegions(() => viewport,notify,renderSculptPanel);
+const gap16Panel=bindGap16Panel({view:()=>viewport,snapshot:projectFile,restore:async data=>{const {project,bytes}=unpackProject(data);await openProject(project,bytes);},notify,checkpoint:()=>scheduleCheckpoint(),projectId:()=>activeProjectIdentity,busy:()=>appBusy,save:(name,bytes)=>NativeBridge.saveExport(name,'application/octet-stream',bytesToBase64(bytes)),chooseImport:()=>NativeBridge.chooseImport(),chooseExternalProject:()=>{if(!NativeBridge?.chooseExternalProject)throw Error('External source picker unavailable.');NativeBridge.chooseExternalProject();},validateSources:async rows=>{const temp=engine.createSession();try{for(const {name,bytes} of rows)temp.insertAsset(name,bytes);}finally{temp.free();}},activateSources:async rows=>{for(const {name,bytes} of rows)session.insertAsset(name,bytes);}});
 startEngine();
 bindRemeshPanel(() => viewport, notify,protectScene);
 
@@ -2148,6 +2243,7 @@ async function createBase(base,animation,clips,reviewed=false){
       [base.name,...Object.values(base.userData.scultaBase??base.userData.scultaBlocky??base.userData.scultaMonster??{scale:base.userData.r15Percent})].join('-').replaceAll('#','')+'.glb';
     await persistMesh(filename,data);
     await renderCurrent(data,animation);
+    activeProjectIdentity=undefined;
     session.tx('reset');
     editor.value=base.name+' = load("'+filename+'")\n';
     if(person) el('project-name').value='Original Character';

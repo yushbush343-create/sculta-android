@@ -1,0 +1,31 @@
+{
+  "manifest": {
+    "schema": 1,
+    "sdk": 1,
+    "id": "sculta.example.lift",
+    "version": "1.0.0",
+    "name": "Lift 25 cm",
+    "permissions": {
+      "scene.transform": "Change the selected mesh transform only"
+    },
+    "dependencies": {},
+    "operators": [
+      {
+        "id": "run",
+        "label": "Lift 25 cm",
+        "steps": [
+          {
+            "op": "move",
+            "values": [
+              0,
+              0.25,
+              0
+            ]
+          }
+        ]
+      }
+    ],
+    "nodes": []
+  },
+  "sha256": "8a84564ee2ba91c95459455982b651a7c9a6d1eeaae4f9ed58187a4d6739b3be"
+}

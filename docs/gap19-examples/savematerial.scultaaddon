@@ -1,0 +1,27 @@
+{
+  "manifest": {
+    "schema": 1,
+    "sdk": 1,
+    "id": "sculta.example.savematerial",
+    "version": "1.0.0",
+    "name": "Save selected material to Library",
+    "permissions": {
+      "asset.save": "Save a new local material with user-entered attribution; no overwrite"
+    },
+    "dependencies": {},
+    "operators": [
+      {
+        "id": "run",
+        "label": "Save selected material to Library",
+        "steps": [
+          {
+            "op": "asset-save",
+            "kind": "material"
+          }
+        ]
+      }
+    ],
+    "nodes": []
+  },
+  "sha256": "886a21177ae135b134680e52d0ab64401503fc449bd728edd41428341e117aca"
+}

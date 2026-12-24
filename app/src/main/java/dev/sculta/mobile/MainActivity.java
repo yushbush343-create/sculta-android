@@ -1,6 +1,7 @@
 package dev.sculta.mobile;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -45,6 +46,7 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_IMPORT = 4101;
     private static final int REQUEST_PRODUCTION_MEDIA = 4121;
     private static final int REQUEST_ASSET_RESOURCE = 4120;
+    private static final int REQUEST_EXTERNAL_PROJECT = 4121;
     private static final int REQUEST_EXPORT = 4102;
     private static final int REQUEST_TEXTURE = 4103;
     private static final int REQUEST_REFERENCE = 4105;
@@ -61,6 +63,8 @@ public final class MainActivity extends Activity {
     private ProductionMediaCodec.Session productionSession;
     private volatile boolean productionClosing;
     private final AtomicBoolean productionPending = new AtomicBoolean();
+    private final ExecutorService importExecutor = Executors.newSingleThreadExecutor();
+    private final NativeFileJob importJob = new NativeFileJob(importExecutor, this::runOnUiThread);
     private final AtomicBoolean surfacePending = new AtomicBoolean();
     private WebView webView;
     private ValueCallback<Uri[]> webFileCallback;
@@ -413,6 +417,31 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> MainActivity.this.copyMcpUrl(url));
         }
 
+        /** Deliberate standalone external-browser handoff. The WebView's local
+         * CSP and URL interception never change. No network response goes to JS. */
+        @JavascriptInterface
+        public void openAddonDocumentation(String input) {
+            final String url;
+            try { url = AddonExternalLinkPolicy.validate(input); }
+            catch (IllegalArgumentException invalid) { return; }
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || webView == null) return;
+                new AlertDialog.Builder(MainActivity.this)
+                    .setTitle("Open external documentation?")
+                    .setMessage(url + "\n\nThis opens outside Sculta. The browser may follow redirects. No scene data is attached.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Open browser", (dialog, which) -> {
+                        try {
+                            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                            intent.addCategory(Intent.CATEGORY_BROWSABLE);
+                            startActivity(intent);
+                        } catch (android.content.ActivityNotFoundException unavailable) {
+                            Log.w(TAG, "No browser available for documentation link");
+                        }
+                    }).show();
+            });
+        }
+
         @JavascriptInterface
         public void chooseImport() {
             runOnUiThread(() -> {
@@ -488,6 +517,19 @@ public final class MainActivity extends Activity {
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
                 intent.setType("*/*");
                 startActivityForResult(intent, REQUEST_ASSET_RESOURCE);
+            });
+        }
+
+        @JavascriptInterface
+        public void chooseExternalProject() {
+            runOnUiThread(() -> {
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("*/*");
+                intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                        "application/octet-stream", "application/json", "application/vnd.sculta.project+json"
+                });
+                startActivityForResult(intent, REQUEST_EXTERNAL_PROJECT);
             });
         }
 
@@ -595,6 +637,7 @@ public final class MainActivity extends Activity {
                 runOnUiThread(() -> { if (webView != null) webView.evaluateJavascript(script, null); });
             } catch (IOException | SecurityException error) { notifyPage("onNativeAssetResourceError", false, error.getMessage()); }
         }, "ScultaAssetResource").start();
+        else if (requestCode == REQUEST_EXTERNAL_PROJECT) importExternalProjectFromUri(uri);
         else if (requestCode == REQUEST_TEXTURE || requestCode == REQUEST_REFERENCE)
             importTextureFromUri(uri, requestCode == REQUEST_REFERENCE);
         else if (requestCode == REQUEST_VOICE || requestCode == REQUEST_AUDIO) new Thread(() -> {
@@ -637,21 +680,38 @@ public final class MainActivity extends Activity {
     }
 
     private void importFromUri(Uri uri) {
-        try (InputStream input = getContentResolver().openInputStream(uri)) {
-            if (input == null) throw new IOException("The selected file could not be opened.");
+        submitImport(uri, false);
+    }
+
+    private void importExternalProjectFromUri(Uri uri) {
+        submitImport(uri, true);
+    }
+
+    private void submitImport(Uri uri, boolean external) {
+        String callback = external ? "onNativeExternalProjectImport" : "onNativeImport";
+        String failure = callback + "Error";
+        boolean accepted = importJob.submit(() -> {
             String name = queryDisplayName(uri);
-            if (!ImportFilePolicy.supports(name)) {
-                throw new IOException("Supported files: .scultaproject, .scultapg, .scultaasset, .sculta, .scultabrush, .txt, .bvh, .fbx, .glb, .obj, and .stl.");
+            if (external) {
+                String lower = name.toLowerCase(java.util.Locale.ROOT);
+                if (!(lower.endsWith(".scultaproject") || lower.endsWith(".scultabundle")))
+                    throw new IOException("Choose a saved .scultaproject or .scultabundle source.");
+            } else if (!ImportFilePolicy.supports(name)) {
+                throw new IOException("Supported files: .scultaproject, .scultapg, .scultaasset, .sculta, .scultabrush, .scultaaddon, .scultabundle, .scultacache, .txt, .bvh, .fbx, .glb, .obj, and .stl.");
             }
-            byte[] bytes = readLimited(input, ImportFilePolicy.byteLimit(name, MAX_IMPORT_BYTES));
-            String mime = getContentResolver().getType(uri);
-            String script = "window.onNativeImport && window.onNativeImport(" +
-                    JSONObject.quote(name) + "," + JSONObject.quote(mime == null ? "application/octet-stream" : mime) + "," +
-                    JSONObject.quote(Base64.encodeToString(bytes, Base64.NO_WRAP)) + ");";
-            webView.post(() -> webView.evaluateJavascript(script, null));
-        } catch (IOException exception) {
-            notifyPage("onNativeImportError", false, exception.getMessage());
-        }
+            try (InputStream input = getContentResolver().openInputStream(uri)) {
+                if (input == null) throw new IOException("The selected file could not be opened.");
+                byte[] bytes = readLimited(input, external ? MAX_IMPORT_BYTES : ImportFilePolicy.byteLimit(name, MAX_IMPORT_BYTES));
+                String mime = external ? null : getContentResolver().getType(uri);
+                String args = JSONObject.quote(name) + "," +
+                        (external ? "" : JSONObject.quote(mime == null ? "application/octet-stream" : mime) + ",") +
+                        JSONObject.quote(Base64.encodeToString(bytes, Base64.NO_WRAP));
+                return "window." + callback + " && window." + callback + "(" + args + ");";
+            }
+        }, script -> {
+            if (webView != null) webView.evaluateJavascript(script, null);
+        }, error -> notifyPage(failure, false, error.getMessage()));
+        if (!accepted) notifyPage(failure, false, "Wait for the current file import to finish.");
     }
 
     private void importTextureFromUri(Uri uri, boolean reference) {
@@ -745,7 +805,17 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        if (webView != null) {
+            webView.evaluateJavascript("window.dispatchEvent(new Event('sculta-native-resume'))", null);
+        }
+    }
+
+    @Override
     protected void onDestroy() {
+        importJob.close();
+        importExecutor.shutdownNow();
         surfaceEncoder.shutdownNow();
         productionClosing=true;
         productionEncoder.submit(()->{if(productionSession!=null){productionSession.cancel();productionSession=null;}});

@@ -1,0 +1,70 @@
+{
+  "manifest": {
+    "schema": 1,
+    "sdk": 1,
+    "id": "sculta.example.vfxtrail",
+    "version": "1.0.0",
+    "name": "Long particle trails",
+    "permissions": {
+      "nodes.vfx": "Adjust only reviewed numeric particle and grade settings"
+    },
+    "dependencies": {},
+    "operators": [
+      {
+        "id": "apply",
+        "label": "Apply VFX node",
+        "steps": [
+          {
+            "op": "vfx-group-apply",
+            "node": "trail"
+          }
+        ]
+      }
+    ],
+    "nodes": [
+      {
+        "id": "trail",
+        "label": "Long particle trails",
+        "graph": {
+          "type": "vfx-group",
+          "title": "Long particle trails",
+          "members": [
+            {
+              "id": "life",
+              "op": "input",
+              "field": "life"
+            },
+            {
+              "id": "factor",
+              "op": "constant",
+              "value": 1.5
+            },
+            {
+              "id": "scaled",
+              "op": "multiply",
+              "a": "life",
+              "b": "factor"
+            },
+            {
+              "id": "bounded",
+              "op": "clamp",
+              "input": "scaled",
+              "min": 0.05,
+              "max": 30
+            },
+            {
+              "id": "trail",
+              "op": "constant",
+              "value": 10
+            }
+          ],
+          "outputs": {
+            "life": "bounded",
+            "trail": "trail"
+          }
+        }
+      }
+    ]
+  },
+  "sha256": "22dcc74def3b58637e3d0eb0d160f6c1377d1fe2f19d6e8985a4146fc01dd0c4"
+}

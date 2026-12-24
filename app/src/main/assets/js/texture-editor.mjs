@@ -1,3 +1,4 @@
+import {EditContactGesture} from './gap17-edit-contacts.mjs';
 import {physical,readPhysical,portableGLB} from './surface-physical.mjs';
 import {fieldBinding} from './surface-fields.mjs';
 import {cageSnapshot,projectBake} from './bake-projection.mjs';
@@ -141,6 +142,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
     el('tint').hidden=false;
     el('hint').textContent='';
     let layers=[],seams=[],undo=[],redo=[],stroke=null;
+    const contacts=[];
     const abort=new AbortController();
     const listen=(target,name,handler)=>target.addEventListener(name,handler,{signal:abort.signal,capture:true});
     let pending=false,cancelled=false,recipe=saved?.recipe,graph=saved?.graph,photo=saved?.graphPhoto;
@@ -152,6 +154,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
     const current=()=>layers[active];
     const shown=l=>l?.visible&&(!l.style.group||l.style.groupVisible);
     function close() {
+      for(const contact of contacts)contact.cancelAll();
       if(stroke) finish(true);
       abort.abort();
       if(undo.length||redo.length) view.closedPaint=view.paint;
@@ -307,7 +310,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
       }
     }
     async function materialCommand(name,args,granted){
-      if(pending||stroke||document.getElementById('sg-dialog'))throw Error('Finish painting or close the graph editor.');
+      if(pending||stroke||contacts.some(contact=>contact.active)||document.getElementById('sg-dialog'))throw Error('Finish painting or close the graph editor.');
       if(name==='inspect')return summary();
       if(!uv)throw Error('Choose UVs with sculta_surface_uv.');
       const owner=view.paint;
@@ -352,7 +355,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         pending=true;
         try{await start(args.mode==='existing',null,verify);}finally{pending=false;}
       },
-      canDab:()=>!!uv&&!pending&&!stroke&&channel==='map'&&shown(current())&&view.paint?.valid(),
+      canDab:()=>!!uv&&!pending&&!stroke&&!contacts.some(contact=>contact.active)&&channel==='map'&&shown(current())&&view.paint?.valid(),
       dab:({u,v,radius,color})=>{
         stroke={before:snapshot()};
         try{
@@ -362,7 +365,9 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
         }catch(error){finish(true);throw error;}
       },
       valid:()=>mesh.geometry===geometry && mesh.material.map===baseTexture && view.modelRoot?.getObjectById(mesh.id)===mesh,
-      get drawing(){return !!stroke||pending;},history:{scope:'paint',undo,redo,apply:replay}};
+      gestureTool:()=>el('tool').value==='orbit'?null:'texture-'+el('tool').value,
+      get activeContact(){return contacts.some(contact=>contact.active);},
+      get drawing(){return !!stroke||pending||contacts.some(contact=>contact.active);},history:{scope:'paint',undo,redo,apply:replay}};
     el('open').textContent='Done';
     el('panel').hidden=false;
     el('tool').value='paint';
@@ -897,7 +902,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
     }
     listen(el('panel'),'click',async event=>{
       const action=event.target.dataset.uv;
-      if(!action||stroke||pending) return;
+      if(!action||stroke||pending||contacts.some(contact=>contact.active)) return;
       try {
         if(geometry!==mesh.geometry) throw Error('Geometry changed. Reopen texture editing.');
         if(['assign-page','unwrap','correct'].includes(action) || (!uv && action==='existing')) {
@@ -915,7 +920,7 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
           const owner=view.paint,stamp=paintings.get(baseTexture);
           return openSurfaceEditor({mesh:workMesh(),graph,channel,size,signal:abort.signal,photo,base:stacks.get('map').composite.canvas,
             apply(next,maps,png,optics){
-              if(owner!==view.paint||!owner.valid()||pending||stroke||paintings.get(baseTexture)!==stamp)
+              if(owner!==view.paint||!owner.valid()||pending||stroke||contacts.some(contact=>contact.active)||paintings.get(baseTexture)!==stamp)
                 throw Error('Texture changed. Reopen the graph.');
               applyBatch(next,maps,png,optics);
             }});
@@ -1008,6 +1013,8 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
     listen(el('panel'),'change',event=>{
       if(!uv) return;
       const id=event.target.id;
+      // The new tool cannot retroactively apply to a contact already drawing.
+      if(contacts.some(contact=>contact.active))for(const contact of contacts)contact.cancelAll();
       if(stroke||pending){
         el('channel').value=channel;
         return sync();
@@ -1188,39 +1195,68 @@ export function bindTexture(getView,notify,checkpoint,protectScene) {
     }
     // Releasing a pending capture before the first move can suppress the
     // lostpointercapture event. Check ownership before committing, too.
-    const checkCapture=e=>{
-      if(stroke?.id===e.pointerId&&!stroke.target.hasPointerCapture(e.pointerId))finish(true);
-    };
-    listen(window,'pointermove',checkCapture);
-    listen(window,'pointerup',checkCapture);
-    listen(window,'blur',e=>{if(e.target===window&&stroke?.id!==undefined)finish(true);});
+    function cancelContacts(){for(const contact of contacts)contact.cancelAll();}
+    listen(window,'blur',e=>{if(e.target===window)cancelContacts();});
+    listen(window,'sculta-native-pause',cancelContacts);
+    listen(document,'visibilitychange',()=>{if(document.hidden)cancelContacts();});
     for(const target of [map,view.canvas]) {
-      listen(target,'pointerdown',event=>{
-        if(!uv||pending||el('tool').value==='orbit') return;
-        event.stopImmediatePropagation();
-        if(stroke) return;
-        if(geometry!==mesh.geometry || mesh.material.map!==baseTexture) {
-          close();
-          return notify('Mesh or texture changed. Reopen texture editing.',true);
-        }
-        if(['paint','erase','mask-hide','mask-show'].includes(el('tool').value)) {
-          if(!shown(current())) return notify('Show the active layer and group first.',true);
-          target.setPointerCapture(event.pointerId);
-          const tool=el('tool').value,mask=tool.startsWith('mask-');
-          try{
+      let tapped=null;
+      const contact=new EditContactGesture({
+        canNavigate:target===view.canvas,
+        profile:()=>view.resolveEditGestureProfile?.('texture-'+el('tool').value)||{one:'edit',two:'none',speed:1},
+        capture:e=>{try{target.setPointerCapture(e.pointerId);return true;}catch{return false;}},
+        release:id=>{try{if(target.hasPointerCapture(id))target.releasePointerCapture(id);}catch{}},
+        start:event=>{
+          const tool=el('tool').value;
+          if(['paint','erase','mask-hide','mask-show'].includes(tool)) {
+            if(!shown(current()))return notify('Show the active layer and group first.',true);
+            const mask=tool.startsWith('mask-');
             stroke={id:event.pointerId,target,mask,...beginStroke(mask),
               erase:mask?tool==='mask-hide':tool==='erase'||(event.pointerType==='pen'&&!!(event.buttons&32))};
-          }catch(e){notify(e.message,true);return;}
+            sample(event,target);
+          }else tapped={x:event.clientX,y:event.clientY};
+        },
+        edit:e=>{
+          if(stroke)sample(e,target);
+          else if(tapped&&Math.hypot(e.clientX-tapped.x,e.clientY-tapped.y)>7)tapped=null;
+        },
+        finish:(cancel,end)=>{
+          if(stroke)finish(cancel||!stroke.touched);
+          if(!cancel&&tapped&&end&&Math.hypot(end.clientX-tapped.x,end.clientY-tapped.y)<=7)sample(end,target);
+          tapped=null;
+        },
+        one:(dx,dy,p)=>{view.navigateSculptMidpoint(p.one,dx,dy,p.speed);view.controls.update();},
+        two:(a,b,p)=>view.navigateEditPair(a,b,p),
+      });
+      contacts.push(contact);
+      listen(target,'pointerdown',event=>{
+        if(!uv||pending||el('tool').value==='orbit')return;
+        event.stopImmediatePropagation();
+        if(contacts.some(other=>other!==contact&&other.active))return;
+        if(geometry!==mesh.geometry||mesh.material.map!==baseTexture){
+          close();notify('Mesh or texture changed. Reopen texture editing.',true);return;
         }
-        try{sample(event,target);}catch(e){finish(true);notify(e.message,true);}
+        try{contact.down(event);}catch(e){contact.cancelAll();notify(e.message,true);}
       });
+      function own(e){
+        if(!contact.contacts.has(e.pointerId))return false;
+        e.stopImmediatePropagation();
+        return true;
+      }
       listen(target,'pointermove',e=>{
-        if(stroke?.id!==e.pointerId||stroke.target!==target)return;
-        try{sample(e,target);}catch(error){finish(true);notify(error.message,true);}
+        if(!own(e))return;
+        try{contact.move(e);}catch(error){contact.cancelAll();notify(error.message,true);}
       });
-      listen(target,'pointerup',e=>{ if(stroke?.id===e.pointerId) finish(!stroke.touched); });
-      listen(target,'lostpointercapture',e=>{if(stroke?.id===e.pointerId)finish(true);});
-      listen(target,'pointercancel',e=>{ if(stroke?.id===e.pointerId) finish(true); });
+      listen(target,'pointerup',e=>{
+        if(!own(e))return;
+        try{contact.up(e,!target.hasPointerCapture(e.pointerId));}catch(error){contact.cancelAll();notify(error.message,true);}
+      });
+      listen(target,'lostpointercapture',e=>{if(own(e))contact.up(e,true);});
+      listen(target,'pointercancel',e=>{if(own(e))contact.up(e,true);});
+      // Pending captures may disappear before the browser dispatches lostcapture.
+      const checkCapture=e=>{if(contact.contacts.has(e.pointerId)&&!target.hasPointerCapture(e.pointerId))contact.up(e,true);};
+      listen(window,'pointermove',checkCapture);
+      listen(window,'pointerup',checkCapture);
     }
   }
 }

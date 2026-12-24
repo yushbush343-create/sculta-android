@@ -49,7 +49,7 @@ export function planRemesh(parts, resolution, budget, {estimateScanlines=true}={
 
 // OBJ keeps the local axes intact. Normalize around the bounds to avoid
 // fixed precision loss in the engine's text exporter on very small models.
-function encode(part, plan) {
+function encodeObj(part, plan) {
   const lines = [];
   const {positions:p,indices:t} = part;
   for (let i=0;i<p.length;i+=3) {
@@ -60,6 +60,37 @@ function encode(part, plan) {
   return new TextEncoder().encode(lines.join('\n')+'\n');
 }
 
+// Position/index-only GLB crosses the JS/WASM boundary without decimal
+// conversion or triangle soup duplication; source material/mask/UV state is
+// still reprojected from the original mesh by the existing region transfer.
+export function encodeRemeshAsset(part,plan,transport){
+  if(transport==='obj')return encodeObj(part,plan);
+  if(transport!=='glb')throw Error('Unsupported remesh transport.');
+  const {positions:p,indices:t}=part,positions=new Float32Array(p.length),maxIndex=t.reduce((m,v)=>Math.max(m,v),0);
+  const Index=maxIndex<65536?Uint16Array:Uint32Array,indices=Index.from(t);
+  const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+  for(let k=0;k<p.length;k+=3){
+    const x=(p[k]-plan.center[0])*2/plan.span,y=(p[k+1]-plan.center[1])*2/plan.span,z=(p[k+2]-plan.center[2])*2/plan.span;
+    // Engine GLB importer converts Y-up to the native OBJ Z-up convention.
+    // Pre-rotate inverse so existing authored local XYZ coordinates survive.
+    positions.set([x,z,-y],k);
+    for(let j=0;j<3;j++){min[j]=Math.min(positions[k+j],min[j]);max[j]=Math.max(positions[k+j],max[j]);}
+  }
+  const json={asset:{version:'2.0'},buffers:[{byteLength:positions.byteLength+indices.byteLength}],
+    bufferViews:[{buffer:0,byteOffset:0,byteLength:positions.byteLength,target:34962},{buffer:0,byteOffset:positions.byteLength,byteLength:indices.byteLength,target:34963}],
+    accessors:[{bufferView:0,componentType:5126,count:positions.length/3,type:'VEC3',min,max},{bufferView:1,componentType:Index===Uint16Array?5123:5125,count:indices.length,type:'SCALAR'}],
+    meshes:[{primitives:[{attributes:{POSITION:0},indices:1}]}],nodes:[{mesh:0}],scenes:[{nodes:[0]}],scene:0};
+  const enc=new TextEncoder().encode(JSON.stringify(json)),jsonLength=(enc.length+3)&~3;
+  const binLength=(positions.byteLength+indices.byteLength+3)&~3,bytes=new Uint8Array(28+jsonLength+binLength),view=new DataView(bytes.buffer);
+  view.setUint32(0,0x46546c67,true);view.setUint32(4,2,true);view.setUint32(8,bytes.length,true);
+  view.setUint32(12,jsonLength,true);view.setUint32(16,0x4e4f534a,true);
+  bytes.fill(32,20,20+jsonLength);bytes.set(enc,20);
+  view.setUint32(20+jsonLength,binLength,true);view.setUint32(24+jsonLength,0x004e4942,true);
+  let offset=28+jsonLength;
+  for(const value of positions){view.setFloat32(offset,value,true);offset+=4;}
+  for(const value of indices){if(Index===Uint16Array)view.setUint16(offset,value,true);else view.setUint32(offset,value,true);offset+=Index.BYTES_PER_ELEMENT;}
+  return bytes;
+}
 function decode(bytes, plan, scale, count) {
   const positions = [], indices = [];
   for (const line of new TextDecoder().decode(bytes).split('\n')) {
@@ -91,30 +122,52 @@ function decode(bytes, plan, scale, count) {
   return {positions:p,indices:new Uint32Array(indices)};
 }
 
-export function runRemesh(engine, parts, resolution, budget, preserve=false) {
+export function runRemesh(engine, parts, resolution, budget, preserve=false, {transport='auto'}={}) {
   const plan = planRemesh(parts,resolution,budget);
-  const session = engine.createSession();
+  if(!['auto','glb','obj'].includes(transport))throw Error('Unsupported remesh transport.');
+  // Auto preserves the older text semantics on geometry where normalization
+  // needs Float64 precision (thin, off-centre or arbitrarily scaled meshes).
+  const exact=parts.every(({positions})=>positions.every((v,k)=>{
+    const x=(v-plan.center[k%3])*2/plan.span;
+    return Math.fround(x)===x;
+  }));
+  const selected=transport==='auto'?(exact?'glb':'obj'):transport,session = engine.createSession();
+  let sourceLoaded=false;
   try {
     let expression = '';
+    const boundary={transport:selected,inputBytes:0,encodeMs:0,insertMs:0,sourceEvalMs:0,remeshEvalMs:0,outputBytes:0,decodeMs:0};
+
     parts.forEach((part,i) => {
-      const path = 'part'+i+'.obj';
-      session.insertAsset(path,encode(part,plan));
+      const path='part'+i+'.'+selected;
+      let start=performance.now();const asset=encodeRemeshAsset(part,plan,selected);
+      boundary.encodeMs+=performance.now()-start;boundary.inputBytes+=asset.byteLength;
+      start=performance.now();session.insertAsset(path,asset);boundary.insertMs+=performance.now()-start;
       const load = 'load("'+path+'")';
       expression += i ? ' | union('+load+')' : load;
     });
+    let start=performance.now();
     const source = session.eval('body = '+expression,{strict:true}).parts.body;
+    boundary.sourceEvalMs=performance.now()-start;sourceLoaded=true;
     if (!source.watertight || source.components !== 1 || !(source.volume>0))
       throw Error('Use closed, overlapping solids that form one connected part.');
+    start=performance.now();
     const stats = session.eval('body = body | remesh(voxel_size='+(2/resolution)+')',{strict:true}).parts.body;
+    boundary.remeshEvalMs=performance.now()-start;
     if (!stats.watertight || stats.components !== 1 || !stats.consistent_winding ||
         stats.non_manifold_edges || stats.non_manifold_verts || stats.degenerate_faces ||
         !stats.tris || !(stats.volume>0)) throw Error('Invalid surface. Try another density.');
     if (stats.tris > budget) throw Error(stats.tris+' triangles exceed the budget. Choose a coarser grid.');
     const scale = plan.span/2 * (preserve ? Math.cbrt(source.volume/stats.volume) : 1);
-    const output=decode(session.exportSceneBytes('obj'),plan,scale,stats.tris);
+    start=performance.now();const outBytes=session.exportSceneBytes('obj');boundary.outputBytes=outBytes.byteLength;
+    const output=decode(outBytes,plan,scale,stats.tris);boundary.decodeMs=performance.now()-start;
     transferRegions(parts,output);
     return {...output,
-      volume:stats.volume*scale**3, originalVolume:source.volume*(plan.span/2)**3};
+      volume:stats.volume*scale**3, originalVolume:source.volume*(plan.span/2)**3,boundary};
+  } catch(error) {
+    // Auto transport safely retries legacy OBJ in a new isolated session.
+    // Existing topology and budget errors remain governed by identical checks.
+    if(transport==='auto'&&selected==='glb'&&!sourceLoaded)return runRemesh(engine,parts,resolution,budget,preserve,{transport:'obj'});
+    throw error;
   } finally {
     session.free();
   }

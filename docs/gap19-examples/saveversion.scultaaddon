@@ -1,0 +1,26 @@
+{
+  "manifest": {
+    "schema": 1,
+    "sdk": 1,
+    "id": "sculta.example.saveversion",
+    "version": "1.0.0",
+    "name": "Save local project version",
+    "permissions": {
+      "project.version": "Save the current project to verified local version history using the user-entered note"
+    },
+    "dependencies": {},
+    "operators": [
+      {
+        "id": "run",
+        "label": "Save local project version",
+        "steps": [
+          {
+            "op": "project-version-save"
+          }
+        ]
+      }
+    ],
+    "nodes": []
+  },
+  "sha256": "8b2eb45087e2ad6f879ed11fec47db9ab687bc1bbe26b1b7e4ad9f57bb9ccc1b"
+}

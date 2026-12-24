@@ -10,11 +10,12 @@ import {
   quatNormalize,
   quatConjugate,
   quatMultiply,
+  quatRotateVec,
   quatDot,
   worldRestMatrices,
   worldPoseMatrices
 } from './rig-contract.mjs';
-import { sampleRigPose, validateRigAnimationTracks } from './rigging-core.mjs';
+import { createRig, validateRigAnimationTracks } from './rigging-core.mjs';
 import { sampleAnimationTrack, animationDuration } from './animation-core.mjs';
 
 const CANONICAL_ALIASES = [
@@ -91,6 +92,48 @@ function getWorldRotations(rig, poseTransformsById = null) {
   return out;
 }
 
+const failure=(code,message)=>failResult([makeIssue(code,'error',message)]);
+const MAX_RETIME_KEYS=120000;
+const MAX_RETIME_FRAMES=10000;
+const validVector=(v,n)=>Array.isArray(v)&&v.length===n&&v.every(Number.isFinite);
+function validateRetargetRig(rig){
+  // Imported callers may bypass createRig; validate the complete hierarchy and
+  // exact transforms, not just the existence of a bones array.
+  const canonical=createRig(rig?.bones);
+  for(const b of rig.bones){
+    const tr=b.restTransform;
+    if(!tr||!validVector(tr.position,3)||!validVector(tr.quaternion,4)||!validVector(tr.scale,3)||
+      !tr.scale.every(x=>x>0)||Math.hypot(...tr.quaternion)<1e-8||['__proto__','prototype','constructor'].includes(b.id))
+      throw Error('Invalid retarget bone transform or ID: '+b.id+'.');
+  }
+  return canonical;
+}
+function validateRetargetInputs(sourceRig,targetRig,map,options){
+  const src=validateRetargetRig(sourceRig),dst=validateRetargetRig(targetRig);
+  if(!Array.isArray(map?.mappings)||map.mappings.length>Math.min(src.bones.length,dst.bones.length))throw Error('Invalid retarget map.');
+  if(map.sourceRootId!==src.rootId||map.targetRootId!==dst.rootId)throw Error('Retarget root does not match the current rig.');
+  if(!Number.isFinite(map.scaleRatio)||map.scaleRatio<=0)throw Error('Invalid retarget scale ratio.');
+  const sources=new Set(),targets=new Set();
+  for(const m of map.mappings){
+    if(!src.boneIndexById.has(m?.sourceId)||!dst.boneIndexById.has(m?.targetId)||sources.has(m.sourceId)||targets.has(m.targetId))throw Error('Retarget map contains an unknown or duplicate bone.');
+    if((m.sourceId===src.rootId)!==(m.targetId===dst.rootId))throw Error('Retarget root must map to the target root.');
+    sources.add(m.sourceId);targets.add(m.targetId);
+  }
+  if(options.basisCorrection!=null&&(!validVector(options.basisCorrection,4)||Math.hypot(...options.basisCorrection)<1e-8))throw Error('Invalid retarget basis quaternion.');
+  if(options.scaleRatio!==undefined&&(!Number.isFinite(options.scaleRatio)||options.scaleRatio<=0))throw Error('Invalid retarget scale ratio.');
+  if(options.rootPolicy!==undefined&&!['scaled','proportional','inPlace','preserveSource','none'].includes(options.rootPolicy))throw Error('Invalid retarget root policy.');
+  return {src,dst};
+}
+function preparedTrackSampler(rig,tracks){
+  const byId=new Map(tracks.map(t=>[t.objectId,t]));
+  return time=>rig.bones.map(b=>({boneId:b.id,transform:byId.get(b.id)?.keyframes.length?sampleAnimationTrack(byId.get(b.id),time):b.restTransform}));
+}
+function sampleCountFor(options,fallback){
+  const count=options.sampleCount??fallback;
+  if(!Number.isInteger(count)||count<2||count>10000)throw Error('Retarget sample count must be an integer from 2 to 10000.');
+  return count;
+}
+
 function estimateRigHeight(rig) {
   const world = worldRestMatrices(rig);
   let minY = Infinity, maxY = -Infinity;
@@ -109,7 +152,9 @@ export function buildRetargetMap(sourceRig, targetRig, options = {}) {
   if (!sourceRig?.bones?.length || !targetRig?.bones?.length) {
     return failResult([makeIssue('RETARGET_INVALID_RIG', 'error', 'Both source and target rigs must contain bones.')]);
   }
+  try{validateRetargetRig(sourceRig);validateRetargetRig(targetRig);}catch(error){return failure('RETARGET_INVALID_RIG',error.message);}
   const overrides = options.overrides ?? {};
+  if(typeof overrides!=='object'||Array.isArray(overrides)||Object.keys(overrides).length>sourceRig.bones.length)return failure('RETARGET_INVALID_MAP','Invalid explicit bone mapping.');
   const mappings = [];
   const usedSource = new Set();
   const usedTarget = new Set();
@@ -124,9 +169,14 @@ export function buildRetargetMap(sourceRig, targetRig, options = {}) {
     mappings.push({ sourceId, targetId, method, confidence });
   };
 
-  // 1. Explicit user overrides
+  // Root is a structural mapping, never an inferred limb. Validate explicit
+  // overrides before auto-matching so an invalid override is not silently ignored.
+  const srcRoot=sourceRig.bones.find(b=>!b.parentId).id,dstRoot=targetRig.bones.find(b=>!b.parentId).id;
+  addMap(srcRoot,dstRoot,'root',1.0);
   for (const [srcId, dstId] of Object.entries(overrides)) {
-    addMap(srcId, dstId, 'override', 1.0);
+    if(!srcById.has(srcId)||!dstById.has(dstId)||(srcId===srcRoot)!==(dstId===dstRoot)||
+      (srcId!==srcRoot&&usedTarget.has(dstId)))return failure('RETARGET_INVALID_MAP','Invalid or duplicate explicit bone mapping.');
+    if(srcId!==srcRoot)addMap(srcId, dstId, 'override', 1.0);
   }
 
   // 2. Exact stable bone ID match
@@ -195,8 +245,6 @@ export function buildRetargetMap(sourceRig, targetRig, options = {}) {
   const unmappedSource = sourceRig.bones.filter((b) => !usedSource.has(b.id)).map((b) => b.id);
   const unmappedTarget = targetRig.bones.filter((b) => !usedTarget.has(b.id)).map((b) => b.id);
 
-  const srcRoot = sourceRig.bones.find((b) => !b.parentId)?.id ?? sourceRig.bones[0].id;
-  const dstRoot = targetRig.bones.find((b) => !b.parentId)?.id ?? targetRig.bones[0].id;
   const rootMapping = mappings.find((m) => m.sourceId === srcRoot) ?? { sourceId: srcRoot, targetId: dstRoot };
 
   const srcH = estimateRigHeight(sourceRig);
@@ -249,6 +297,20 @@ export function retargetPose(sourceRig, targetRig, sourcePose, map, options = {}
   if (!sourceRig?.bones?.length || !targetRig?.bones?.length || !map?.mappings) {
     return failResult([makeIssue('RETARGET_INVALID_INPUT', 'error', 'Valid sourceRig, targetRig, and map are required.')]);
   }
+  try{
+    validateRetargetInputs(sourceRig,targetRig,map,options);
+    const known=new Set(sourceRig.bones.map(b=>b.id));
+    for(const [id,transform] of getSourcePoseMap(sourceRig,sourcePose)){
+      if(!known.has(id)||!transform||typeof transform!=='object'||
+        (transform.position!==undefined&&!validVector(transform.position,3))||
+        (transform.quaternion!==undefined&&(!validVector(transform.quaternion,4)||Math.hypot(...transform.quaternion)<1e-8))||
+        (transform.scale!==undefined&&(!validVector(transform.scale,3)||transform.scale.some(x=>x<=0))))throw Error('Invalid source pose transform: '+id+'.');
+    }
+  }catch(error){return failure('RETARGET_INVALID_INPUT',error.message);}
+  return retargetPoseUnchecked(sourceRig,targetRig,sourcePose,map,options);
+}
+
+function retargetPoseUnchecked(sourceRig,targetRig,sourcePose,map,options){
   const rootPolicy = options.rootPolicy ?? 'scaled';
   const basisQ = options.basisCorrection ? quatNormalize(options.basisCorrection) : quatIdentity();
   const basisInv = quatConjugate(basisQ);
@@ -296,9 +358,7 @@ export function retargetPose(sourceRig, targetRig, sourcePose, map, options = {}
         if (sBone) {
           const sp = srcPoseMap.get(srcId)?.position ?? sBone.restTransform.position;
           const sr = sBone.restTransform.position;
-          const dx = sp[0] - sr[0];
-          const dy = sp[1] - sr[1];
-          const dz = sp[2] - sr[2];
+          const [dx,dy,dz]=quatRotateVec(basisQ,[sp[0]-sr[0],sp[1]-sr[1],sp[2]-sr[2]]);
           if (rootPolicy === 'none') {
             targetPos = [...restLocal.position];
           } else if (rootPolicy === 'inPlace') {
@@ -362,27 +422,52 @@ export function retargetClip(sourceRig, targetRig, sourceTracks, map, options = 
   if (!sourceRig?.bones?.length || !targetRig?.bones?.length || !Array.isArray(sourceTracks) || !map?.mappings) {
     return failResult([makeIssue('RETARGET_INVALID_INPUT', 'error', 'Valid sourceRig, targetRig, sourceTracks, and map are required.')]);
   }
-  const sampleRate = Math.max(1, Math.min(120, options.sampleRate ?? 30));
-  const duration = Math.max(0, animationDuration(sourceTracks));
+  let validTracks;
+  try{validateRetargetInputs(sourceRig,targetRig,map,options);validTracks=validateRigAnimationTracks(sourceRig,sourceTracks);}catch(error){return failure('RETARGET_INVALID_INPUT',error.message);}
+  if(options.sampleRate!==undefined&&(!Number.isFinite(options.sampleRate)||options.sampleRate<1||options.sampleRate>120))return failure('RETARGET_INVALID_INPUT','Retarget sample rate must be 1 to 120 fps.');
+  const sampleRate = options.sampleRate ?? 30;
+  const duration = Math.max(0, animationDuration(validTracks));
   const frameCount = Math.max(1, Math.ceil(duration * sampleRate) + 1);
-  const times = [];
-  for (let f = 0; f < frameCount; f++) {
-    const t = duration === 0 ? 0 : Math.min(duration, f / sampleRate);
-    if (!times.length || t > times[times.length - 1] + 1e-9) times.push(t);
+  const targetCount=options.includeUnmapped?targetRig.bones.length:map.mappings.length;
+  if(frameCount>MAX_RETIME_FRAMES||frameCount*targetCount>MAX_RETIME_KEYS)return failure('RETARGET_BUDGET','Retarget bake exceeds the 10000-frame or 120000-key budget; shorten the clip or lower the sample rate.');
+  const samplePose=preparedTrackSampler(sourceRig,validTracks);
+  const active=validTracks.filter(t=>t.keyframes.length>1);
+  const allStepped=active.length>0&&active.every(t=>t.step);
+  // Preserve authored keys, including off-grid hold transitions. Mixed hold and
+  // curved/linear tracks are baked together because FK can mix interpolation
+  // through the hierarchy; encode the representable instant immediately before
+  // every hold jump to avoid a one-frame pre-transition smear.
+  const timeSet=new Set([0,duration]);
+  for(let f=0;f<frameCount;f++)timeSet.add(Math.min(duration,f/sampleRate));
+  for(const track of active)for(const [i,key] of track.keyframes.entries()){
+    timeSet.add(key.time);
+    if(!track.step&&key.ease&&track.keyframes[i+1]){
+      const span=track.keyframes[i+1].time-key.time;
+      const subdivisions=Math.ceil(span*sampleRate*4);
+      if(subdivisions>MAX_RETIME_FRAMES)return failure('RETARGET_BUDGET','Retarget cubic interval exceeds the bake budget.');
+      for(let j=1;j<subdivisions;j++)timeSet.add(key.time+span*j/subdivisions);
+    }
+    if(!allStepped&&track.step&&i>0){
+      const at=Math.fround(key.time),bits=new DataView(new ArrayBuffer(4));
+      bits.setFloat32(0,at,true);bits.setUint32(0,bits.getUint32(0,true)-1,true);
+      const before=bits.getFloat32(0,true);
+      if(before>track.keyframes[i-1].time&&before<key.time)timeSet.add(before);
+    }
+    if(timeSet.size>MAX_RETIME_FRAMES||timeSet.size*targetCount>MAX_RETIME_KEYS)return failure('RETARGET_BUDGET','Retarget authored keys exceed the bake budget.');
   }
-  if (duration > 0 && times[times.length - 1] < duration - 1e-6) times.push(duration);
+  const times=[...timeSet].sort((a,b)=>a-b);
 
   const mappedTargets = new Set(map.mappings.map((m) => m.targetId));
   const trackMap = new Map();
   for (const id of targetRig.bones.map((b) => b.id)) {
     if (mappedTargets.has(id) || options.includeUnmapped) {
-      trackMap.set(id, { objectId: id, keyframes: [] });
+      trackMap.set(id, { objectId: id, keyframes: [], ...(allStepped?{step:true}:{}) });
     }
   }
 
   for (const time of times) {
-    const srcPose = sampleRigPose(sourceRig, sourceTracks, time);
-    const ret = retargetPose(sourceRig, targetRig, srcPose, map, options);
+    const srcPose = samplePose(time);
+    const ret = retargetPoseUnchecked(sourceRig, targetRig, srcPose, map, options);
     if (!ret.ok) return ret;
     for (const [id, trObj] of trackMap) {
       trObj.keyframes.push({
@@ -392,7 +477,7 @@ export function retargetClip(sourceRig, targetRig, sourceTracks, map, options = 
     }
   }
 
-  const tracks = validateRigAnimationTracks(targetRig, [...trackMap.values()]);
+  let tracks;try{tracks=validateRigAnimationTracks(targetRig,[...trackMap.values()]);}catch(error){return failure('RETARGET_INVALID_OUTPUT',error.message);}
   return okResult({
     duration,
     sampleRate,
@@ -415,8 +500,11 @@ export function previewRetarget(sourceRig, targetRig, sourceTracks, map, options
   if (!sourceRig?.bones?.length || !targetRig?.bones?.length || !Array.isArray(sourceTracks) || !map?.mappings) {
     return failResult([makeIssue('RETARGET_INVALID_INPUT', 'error', 'Valid sourceRig, targetRig, sourceTracks, and map are required.')]);
   }
-  const duration = Math.max(0, animationDuration(sourceTracks));
-  const sampleCount = Math.max(2, options.sampleCount ?? 16);
+  let validTracks,sampleCount;
+  try{validateRetargetInputs(sourceRig,targetRig,map,options);validTracks=validateRigAnimationTracks(sourceRig,sourceTracks);sampleCount=sampleCountFor(options,16);}catch(error){return failure('RETARGET_INVALID_INPUT',error.message);}
+  if(sampleCount*targetRig.bones.length>MAX_RETIME_KEYS)return failure('RETARGET_BUDGET','Retarget preview exceeds the sample budget.');
+  const samplePose=preparedTrackSampler(sourceRig,validTracks),basisQ=options.basisCorrection?quatNormalize(options.basisCorrection):quatIdentity();
+  const duration = Math.max(0, animationDuration(validTracks));
   const srcH = estimateRigHeight(sourceRig);
   const dstH = estimateRigHeight(targetRig);
   const scaleRatio = Number.isFinite(options.scaleRatio) ? options.scaleRatio : (map.scaleRatio ?? (dstH / srcH));
@@ -433,8 +521,8 @@ export function previewRetarget(sourceRig, targetRig, sourceTracks, map, options
 
   for (let i = 0; i < sampleCount; i++) {
     const t = duration === 0 ? 0 : (duration * i) / (sampleCount - 1);
-    const srcPose = sampleRigPose(sourceRig, sourceTracks, t);
-    const ret = retargetPose(sourceRig, targetRig, srcPose, map, options);
+    const srcPose = samplePose(t);
+    const ret = retargetPoseUnchecked(sourceRig, targetRig, srcPose, map, options);
     if (!ret.ok) return ret;
 
     const srcPosW = getWorldPositions(sourceRig, new Map(srcPose.map((p) => [p.boneId, p.transform])));
@@ -447,9 +535,7 @@ export function previewRetarget(sourceRig, targetRig, sourceTracks, map, options
       const dr = dstRestW.get(m.targetId);
       if (!sp || !sr || !dp || !dr) continue;
       // Compare normalized displacement vector from rest pose
-      const sdx = (sp[0] - sr[0]) * scaleRatio;
-      const sdy = (sp[1] - sr[1]) * scaleRatio;
-      const sdz = (sp[2] - sr[2]) * scaleRatio;
+      const [sdx,sdy,sdz]=quatRotateVec(basisQ,[(sp[0]-sr[0])*scaleRatio,(sp[1]-sr[1])*scaleRatio,(sp[2]-sr[2])*scaleRatio]);
       const ddx = dp[0] - dr[0];
       const ddy = dp[1] - dr[1];
       const ddz = dp[2] - dr[2];
@@ -492,9 +578,12 @@ export function compareLiveVsBaked(sourceRig, targetRig, sourceTracks, bakedTrac
   if (!sourceRig?.bones?.length || !targetRig?.bones?.length || !Array.isArray(sourceTracks) || !Array.isArray(bakedTracks) || !map?.mappings) {
     return failResult([makeIssue('RETARGET_INVALID_INPUT', 'error', 'Valid rigs, tracks, and map are required.')]);
   }
-  const duration = Math.max(0, animationDuration(sourceTracks));
-  const sampleCount = Math.max(2, options.sampleCount ?? 15);
-  const bakedByBone = new Map(bakedTracks.map((t) => [t.objectId, t]));
+  let validTracks,validBaked,sampleCount;
+  try{validateRetargetInputs(sourceRig,targetRig,map,options);validTracks=validateRigAnimationTracks(sourceRig,sourceTracks);validBaked=validateRigAnimationTracks(targetRig,bakedTracks);sampleCount=sampleCountFor(options,15);}catch(error){return failure('RETARGET_INVALID_INPUT',error.message);}
+  if(sampleCount*targetRig.bones.length>MAX_RETIME_KEYS)return failure('RETARGET_BUDGET','Retarget comparison exceeds the sample budget.');
+  const samplePose=preparedTrackSampler(sourceRig,validTracks);
+  const duration = Math.max(0, animationDuration(validTracks));
+  const bakedByBone = new Map(validBaked.map((t) => [t.objectId, t]));
 
   let maxPosError = 0;
   let maxAngleDeg = 0;
@@ -502,8 +591,8 @@ export function compareLiveVsBaked(sourceRig, targetRig, sourceTracks, bakedTrac
 
   for (let i = 0; i < sampleCount; i++) {
     const t = duration === 0 ? 0 : (duration * i) / (sampleCount - 1);
-    const srcPose = sampleRigPose(sourceRig, sourceTracks, t);
-    const live = retargetPose(sourceRig, targetRig, srcPose, map, options);
+    const srcPose = samplePose(t);
+    const live = retargetPoseUnchecked(sourceRig, targetRig, srcPose, map, options);
     if (!live.ok) return live;
 
     for (const m of map.mappings) {

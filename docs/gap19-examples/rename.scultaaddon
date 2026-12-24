@@ -1,0 +1,27 @@
+{
+  "manifest": {
+    "schema": 1,
+    "sdk": 1,
+    "id": "sculta.example.rename",
+    "version": "1.0.0",
+    "name": "Name environment detail",
+    "permissions": {
+      "scene.metadata": "Rename selected static mesh"
+    },
+    "dependencies": {},
+    "operators": [
+      {
+        "id": "run",
+        "label": "Name environment detail",
+        "steps": [
+          {
+            "op": "rename",
+            "name": "Environment detail"
+          }
+        ]
+      }
+    ],
+    "nodes": []
+  },
+  "sha256": "54002dfc8de567079835d51202f80357cb4574b273c576ff2105f663d9c74872"
+}

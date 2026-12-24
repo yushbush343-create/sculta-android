@@ -14,13 +14,19 @@ function open(){
   });
 }
 // Keep thumbnails separate so browsing never reads the entire geometry library.
-async function transaction(mode,action){
+async function transaction(mode,action,{guard=()=>{},signal}={}){
   const db=await open();
+  guard();
   return new Promise((resolve,reject)=>{
     const tx=db.transaction(['catalogue','models'],mode);
-    tx.onabort=()=>reject(tx.error?.name==='ConstraintError'?Error('Name already used. Choose a new name.'):tx.error);
-    const request=action(tx.objectStore('catalogue'),tx.objectStore('models'));
-    tx.oncomplete=()=>resolve(request.result);
+    const abort=()=>{try{tx.abort();}catch{}};
+    tx.onabort=()=>{signal?.removeEventListener('abort',abort);reject(tx.error?.name==='ConstraintError'?Error('Name already used. Choose a new name.'):tx.error??Error('Asset transaction cancelled.'));};
+    signal?.addEventListener('abort',abort,{once:true});
+    if(signal?.aborted){abort();return;}
+    let request;
+    try{request=action(tx.objectStore('catalogue'),tx.objectStore('models'));}
+    catch(error){abort();reject(error);return;}
+    tx.oncomplete=()=>{signal?.removeEventListener('abort',abort);resolve(request.result);};
   });
 }
 
@@ -53,14 +59,21 @@ function ready(view){
   if(!view?.modelRoot||view.componentMode!=='object'||view.paint||view.sculptMode||view.weights||
      view.retopo||view.animationPlaying||view.renderingFilm) throw Error('Pause playback and use Object mode in an open scene.');
 }
-async function save(view,kind){
-  ready(view);
-  const source=view.selectedObject,name=el('name').value.trim();
+// The normal UI and permission-reviewed SDK use the same add-only local store.
+// Addons cannot supply attribution or overwrite/delete existing assets.
+export function assetLibraryDetails(){
+  return {name:el('name').value.trim(),category:el('category').value.trim(),credit:el('credit').value.trim()};
+}
+export async function saveSelectedAsset(view,kind,details,{guard=()=>{},signal}={}){
+  ready(view);guard();
+  if(!['mesh','material'].includes(kind))throw Error('Choose mesh or material.');
+  const source=view.selectedObject,{name,category,credit}=details;
+  if(typeof name!=='string'||typeof category!=='string'||typeof credit!=='string'||name!==name.trim()||category!==category.trim()||credit!==credit.trim()||category.length>48||credit.length>160||[name,category,credit].some(s=>/[\x00-\x1f\x7f]/.test(s)))throw Error('Invalid asset details.');
   if(!name||name.length>64) throw Error('Enter an asset name.');
   if(!source?.isMesh||Array.isArray(source.material)) throw Error('Select a single-material mesh.');
   if(kind==='mesh'&&(source.isSkinnedMesh||source.isInstancedMesh||source.morphTargetInfluences?.length))
     throw Error('Choose a static mesh without skin, instances or morphs.');
-  const meta={name,kind,credit:el('credit').value.trim(),category:el('category').value.trim()};
+  const meta={name,kind,credit,category};
   const geometry=kind==='mesh'?source.geometry.clone():new T.SphereGeometry(1,32,24);
   const mesh=new T.Mesh(geometry,source.material.clone());
   try{
@@ -72,14 +85,30 @@ async function save(view,kind){
     const bytes=await view.gltfExporter.parseAsync(mesh,{binary:true});
     meta.size=bytes.byteLength;
     if(meta.size>25*1024*1024) throw Error('Asset exceeds 25 MiB.');
+    guard();
     await transaction('readwrite',(catalogue,models)=>{
       catalogue.add(meta,name);
       return models.add(bytes,name);
-    });
+    },{guard,signal});
     return name;
   }finally{geometry.dispose();mesh.material.dispose();}
 }
 
+// Read-only bridge used by scene dependency management. The existing asset
+// library still owns names, attribution and thumbnail metadata.
+export async function listLibraryMeshSources(){
+ const rows=await transaction('readonly',catalogue=>catalogue.getAll());
+ return rows.filter(row=>row.kind==='mesh').map(row=>({name:row.name,category:row.category,credit:row.credit,size:row.size}));
+}
+export async function readLibraryMeshSource(name){
+ const db=await open(),{entry,data}=await new Promise((resolve,reject)=>{
+  const tx=db.transaction(['catalogue','models'],'readonly'),metadata=tx.objectStore('catalogue').get(name),bytes=tx.objectStore('models').get(name);
+  tx.oncomplete=()=>resolve({entry:metadata.result,data:bytes.result});tx.onabort=()=>reject(tx.error??Error('Library source read aborted.'));
+ });
+ if(!entry||entry.kind!=='mesh')throw Error('Local library mesh source is missing.');
+ if(!data)throw Error('Local library mesh bytes are missing.');
+ return {metadata:entry,bytes:new Uint8Array(data)};
+}
 export function bindLibrary(view,busy,checkpoint,refresh){
   let entries=[],pending=false;
   const list=el('list'),status=text=>el('status').textContent=text;
@@ -111,6 +140,7 @@ export function bindLibrary(view,busy,checkpoint,refresh){
     finally{pending=false;}
   };
   const panel=document.getElementById('library');
+  panel.addEventListener('sculta-library-updated',()=>{load().catch(e=>status(e.message));});
   panel.ontoggle=async()=>{
     if(!panel.open||pending) return;
     try{await load();}catch(e){status(e.message);}
@@ -118,7 +148,7 @@ export function bindLibrary(view,busy,checkpoint,refresh){
   el('search').oninput=filter;
   list.onchange=preview;
   for(const kind of ['mesh','material']) el('save-'+kind).onclick=guard(async()=>{
-    const name=await save(view(),kind);
+    const name=await saveSelectedAsset(view(),kind,assetLibraryDetails());
     el('search').value='';
     await load(name);
     status(name+' saved.');
