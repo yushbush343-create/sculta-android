@@ -70,6 +70,10 @@ with sync_playwright() as p:
     assert max(again['worst'])<=1e-4, again
     # A second export uses the same bake; the live cape is still there afterwards.
     assert page.evaluate("()=>capeNow().length")==again['live']*3
+    # What the first Play after an edit costs here: a replaced track makes the bake stale.
+    stall=page.evaluate("""async()=>{const {playCloth}=await import('./js/cloth-bake.mjs'),v=window.testView,s=[...v.riggedMeshes.values()][0],[id,t]=s.tracks.entries().next().value;
+      s.tracks.set(id,{...t});const from=performance.now();playCloth(v,true);return Math.round(performance.now()-from);}""")
+    print('bake of the 6 s walk took',stall,'ms')
     assert not errs, errs
     b.close()
     print('PASS skirt turns',[round(t) for t in turns],'skirt bones in GLB',len(skirted))

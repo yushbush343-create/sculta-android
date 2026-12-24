@@ -86,29 +86,31 @@ with sync_playwright() as p:
     doc=document(glb)
     print([m.get('name') for m in doc['nodes']],flush=True)
     assert len(doc['meshes'])==3
-    # Half-way through the clip the head has turned 15 degrees: the hair's own vertices turn with it, the cape's stay put.
+    # The clip makes the cloth leave baked, as morph targets. Half-way through it the head has turned 15 degrees: the hair's
+    # pinned vertices turn with it, the cape's stay put.
     turned=page.evaluate("""async data=>{
       const T=await import('./vendor/three/build/three.module.js');
       const {GLTFLoader}=await import('./vendor/three/examples/jsm/loaders/GLTFLoader.js');
       const gltf=await new GLTFLoader().parseAsync(Uint8Array.from(atob(data),c=>c.charCodeAt(0)).buffer,'');
-      gltf.scene.updateMatrixWorld(true);
-      const result={};
-      gltf.scene.traverse(m=>{
-        if(!m.isSkinnedMesh||!/Cape|Swept/.test(m.name)) return;
-        m.skeleton.update();
-        const {position:p,skinIndex:j,skinWeight:w}=m.geometry.attributes,head=m.skeleton.bones.findIndex(b=>b.name==='head');
-        const pivot=new T.Vector3().setFromMatrixPosition(m.skeleton.boneInverses[head].clone().invert());
-        const top=/Swept/.test(m.name)?head:m.skeleton.bones.findIndex(b=>b.name==='chest');
+      const parts=[];let head;
+      gltf.scene.traverse(m=>{if(m.isMesh&&/Cape|Swept/.test(m.name)) parts.push(m);if(m.isBone&&m.name==='head') head=m;});
+      const mixer=new T.AnimationMixer(gltf.scene);for(const clip of gltf.animations) mixer.clipAction(clip).play();
+      const at=t=>{mixer.setTime(t);gltf.scene.updateMatrixWorld(true);return parts.map(m=>{
+        const p=m.geometry.attributes.position,d=m.geometry.morphAttributes.position;
+        return Array.from({length:p.count},(_,i)=>{const v=new T.Vector3().fromBufferAttribute(p,i);
+          m.morphTargetInfluences.forEach((w,n)=>{if(w) v.addScaledVector(new T.Vector3().fromBufferAttribute(d[n],i),w);});
+          return v.applyMatrix4(m.matrixWorld);});});};
+      const rest=at(0),pivot=new T.Vector3().setFromMatrixPosition(head.matrixWorld),now=at(.5),result={};
+      parts.forEach((m,k)=>{
+        // Pinned: the first four rings of each hair tube (15 rings of 6), the first row of the cape (17 across).
+        const pinned=i=>/Swept/.test(m.name)?i%90<24:i<17;
         let far=0,angle=NaN;
-        for(let i=0;i<p.count;i++){
-          if(j.getX(i)!==top||w.getX(i)<.999999) continue;
-          const bind=new T.Vector3().fromBufferAttribute(p,i).applyMatrix4(m.bindMatrix).sub(pivot),out=Math.hypot(bind.x,bind.z);
-          if(out<=far) continue;
-          far=out;
-          const now=m.getVertexPosition(i,new T.Vector3()).applyMatrix4(m.matrixWorld).sub(pivot);
-          angle=Math.atan2(now.x,now.z)-Math.atan2(bind.x,bind.z);
-          angle=Math.atan2(Math.sin(angle),Math.cos(angle))*180/Math.PI;
-        }
+        rest[k].forEach((v,i)=>{
+          const a=v.clone().sub(pivot),b=now[k][i].clone().sub(pivot),out=Math.hypot(a.x,a.z);
+          if(!pinned(i)||out<=far) return;
+          far=out;const turn=Math.atan2(b.x,b.z)-Math.atan2(a.x,a.z);
+          angle=Math.atan2(Math.sin(turn),Math.cos(turn))*180/Math.PI;
+        });
         result[m.name]=angle;
       });
       return result;
