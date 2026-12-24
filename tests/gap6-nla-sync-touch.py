@@ -6,6 +6,9 @@ from pathlib import Path
 from shutil import which
 from threading import Thread
 
+import base64
+import json
+import math
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -78,6 +81,26 @@ try:
         # The follower takes the leader's cycle length.
         ends = [float(strips.nth(i).get_attribute('aria-label').split(' to ')[1].split()[0]) for i in range(2)]
         assert abs(ends[0] - ends[1]) < .011, ends
+
+        # Playing the synced layers locks the planted feet: the exported leg channels are re-keyed at 60 per second.
+        tap('Play on timeline')
+        expect(status).to_contain_text('Playback holds')
+        page.evaluate("window.NativeBridge={saveExport:(n,m,b)=>window.bytes=b}")
+        page.select_option('#export-format', 'glb')
+        page.tap('#export-button')
+        for _ in range(100):
+            if page.evaluate('!!window.bytes'):
+                break
+            page.wait_for_timeout(200)
+        glb = base64.b64decode(page.evaluate('window.bytes'))
+        gltf = json.loads(glb[20:20 + int.from_bytes(glb[12:16], 'little')])
+        clip = next(c for c in gltf['animations'] if c['name'].startswith('Sequence:'))
+        count = lambda c: gltf['accessors'][clip['samplers'][c['sampler']]['input']]['count']
+        legs = {gltf['nodes'][c['target']['node']]['name']: count(c) for c in clip['channels']
+                if c['target']['path'] == 'rotation'}
+        wanted = math.ceil(ends[0] * 60) + 1
+        assert all(abs(legs[side + part] - wanted) <= 1 for side in ('Left', 'Right') for part in ('Thigh', 'Shin', 'Foot')), (wanted, legs)
+        assert abs(legs['Chest'] - wanted) > 1, ('the spine should keep its own keys', legs)
 
         # Crossfade on one layer: Walk, then Run starting inside it.
         tap('Undo timeline')

@@ -14,6 +14,7 @@ import {buildCharacterExport} from '../app/src/main/assets/js/character-workflow
 import {proceduralMotion} from '../app/src/main/assets/js/procedural-motion.mjs';
 import * as N from '../app/src/main/assets/js/nla-core.mjs';
 import {detectPlants} from '../app/src/main/assets/js/nla-feet.mjs';
+import {lockPlants} from '../app/src/main/assets/js/nla-lock.mjs';
 
 const TOL=.01;
 
@@ -110,33 +111,43 @@ function skate(who,clip,windows=plan(who)){
   return {slide:worst(low)/long,float:float/long,speed:low};
 }
 
+const fastest=clip=>Math.max(...clip.tracks.filter(t=>t.name.endsWith('.quaternion')).map(t=>{
+  let worst=0;const a=new T.Quaternion(),b=new T.Quaternion();
+  for(let i=1;i<t.times.length;i++) if(t.times[i]-t.times[i-1]>1e-3)
+    worst=Math.max(worst,a.fromArray(t.values,4*i-4).angleTo(b.fromArray(t.values,4*i))/(t.times[i]-t.times[i-1]));
+  return worst;
+}));
+
 // Walk on the bottom layer, Run over it at a weight: what a walk-to-run blend looks like at one instant.
-function blend({root,walk,run},weight,sync,mark){
+function blend({root,walk,run},weight,sync,mark,lock){
   const clips=[walk,run],cycles=6,marks=clips.map(c=>mark?mark(root,c):{});
   const strip=(i,repeat)=>({clip:{index:i,name:clips[i].name},out:clips[i].duration,sync:sync?'gait':'',repeat,...marks[i]});
   let doc=N.addStrip(N.addTrack(N.emptyNla()),'t1',strip(0,cycles));
   doc=N.addStrip(N.addTrack(doc,{weight}),'t3',strip(1,sync?cycles:Math.ceil(cycles*walk.duration/run.duration)));
   const names=new Map();root.traverse(o=>names.set(o.uuid,o.userData.scultaBoneId||o.name));
-  return N.compileNla(T,doc,clips,id=>names.get(id)??id).bake('blend');
+  const baked=N.compileNla(T,doc,clips,id=>names.get(id)??id).bake('blend');
+  if(!lock) return baked;
+  const locked=lockPlants(T,root,doc,clips,baked);
+  // The pop limit of gap6-nla-lock: no joint turns over 1.5 times faster than the fastest of the unlocked bake.
+  assert.ok(fastest(locked)<=1.5*fastest(baked),'a joint pops at '+weight+': '+fastest(locked)/fastest(baked));
+  return locked;
 }
-const measureBlend=(who,weight,sync,mark)=>skate(who,blend(who,weight,sync,mark));
+const measureBlend=(who,weight,sync,mark,lock)=>skate(who,blend(who,weight,sync,mark,lock));
 
 const landings=(root,clip)=>({plants:detectPlants(T,root,clip).times});
 const stances=(root,clip)=>{const found=detectPlants(T,root,clip);return {plants:found.times,limbs:found.limbs};};
 const percent=v=>(100*v).toFixed(2)+'%';
 const WEIGHTS=[.25,.5,.75,1];
-// Weights at which each body meets the tolerance. The rest are recorded as todo: retiming legs cannot undo the
-// follower's different body motion, which carries the planted feet with it.
-const MEETS={Person:WEIGHTS,Spider:[.25,.5],Demon:[.25],Hound:[],Crawler:[]};
-
-for(const kind of Object.keys(MEETS)) test(`${kind}: stance-matched Walk and Run blends`,async t=>{
+// Stance matching alone leaves some bodies over the tolerance; foot locking has to bring every weight within it.
+// The same 1% bounds how far a locked sole may float above or sink below the walk's floor.
+for(const kind of ['Person','Spider','Demon','Hound','Crawler']) test(`${kind}: Walk and Run blends keep planted feet`,async t=>{
   const who=kind==='Person'?await person():await creature(kind),own=skate(who,who.walk);
   assert.ok(own.slide<TOL,'the measure fails the walk on its own: '+percent(own.slide));
   for(const weight of WEIGHTS){
-    const [off,land,full]=[[false,landings],[true,landings],[true,stances]].map(([sync,mark])=>measureBlend(who,weight,sync,mark));
-    t.diagnostic(`weight ${weight}: drift unsynced ${percent(off.slide)}, landings ${percent(land.slide)}, stances ${percent(full.slide)}; off the floor ${percent(off.float)}, ${percent(land.float)}, ${percent(full.float)}`);
+    const [off,land,full,locked]=[[false,landings],[true,landings],[true,stances],[true,stances,true]].map(([sync,mark,lock])=>measureBlend(who,weight,sync,mark,lock));
+    t.diagnostic(`weight ${weight}: drift unsynced ${percent(off.slide)}, landings ${percent(land.slide)}, stances ${percent(full.slide)}, locked ${percent(locked.slide)}; off the floor ${percent(full.float)} to ${percent(locked.float)}; speed ${locked.speed.toFixed(3)}`);
     assert.ok(full.slide<land.slide&&land.slide<off.slide,'stance matching did not reduce drift at '+weight);
-    await t.test('planted feet hold at weight '+weight,{todo:!MEETS[kind].includes(weight)&&'drifts '+percent(full.slide)},
-      ()=>assert.ok(full.slide<TOL,percent(full.slide)));
+    assert.ok(locked.slide<TOL,'drift at '+weight+': '+percent(locked.slide));
+    assert.ok(locked.float<TOL,'height at '+weight+': '+percent(locked.float));
   }
 });

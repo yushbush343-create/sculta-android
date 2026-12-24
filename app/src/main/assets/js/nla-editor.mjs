@@ -7,6 +7,7 @@ import {onPanelOpen} from './strip-composer.mjs';
 import {installKeyTools,easePad} from './nla-keys.mjs';
 import {installAnimLibrary} from './nla-library.mjs';
 import {detectPlants} from './nla-feet.mjs';
+import {lockPlants} from './nla-lock.mjs';
 
 export function node(tag,props={},...children){
   const out=Object.assign(document.createElement(tag),props);
@@ -60,10 +61,15 @@ export function installNla(host){
   }
   function publish(){
     const v=view(),map=labels();
-    const clip=N.compileNla(THREE,doc(),v.importedClips.map(c=>c.name===output()?{name:'',tracks:[]}:c),id=>map.get(id)??id).bake(output());
-    const bytes=[...v.importedClips.filter(c=>c.name!==clip.name),clip]
-      .reduce((sum,c)=>sum+c.tracks.reduce((n,t)=>n+t.times.byteLength+t.values.byteLength,0),0);
-    if(bytes>12*1024*1024) throw Error('Clip storage limit. Shorten the timeline.');
+    const others=v.importedClips.map(c=>c.name===output()?{name:'',tracks:[]}:c);
+    let clip=N.compileNla(THREE,doc(),others,id=>map.get(id)??id).bake(output());
+    const size=c=>[...v.importedClips.filter(o=>o.name!==c.name),c]
+      .reduce((sum,o)=>sum+o.tracks.reduce((n,t)=>n+t.times.byteLength+t.values.byteLength,0),0);
+    if(size(clip)>12*1024*1024) throw Error('Clip storage limit. Shorten the timeline.');
+    // Foot locking re-keys the legs densely, so a very long timeline plays without it rather than not at all.
+    const locked=lockPlants(THREE,v.modelRoot,doc(),others,clip);
+    if(size(locked)<=12*1024*1024) clip=locked;
+    else say('Too long to lock the feet. Planted feet may slide.');
     const index=v.importedClips.findIndex(c=>c.name===clip.name);
     if(index<0) v.addSequenceClip(clip);
     else replaceClip(index,clip);

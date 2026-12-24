@@ -66,3 +66,25 @@ Also not covered: height. No tolerance was set for it, and stance-synced soles a
 ## Round 4 · rounding at a foot mark
 
 A time a rounding step before a foot mark could map most of a segment away (marks [0, 0.005]: 0.203 instead of 0.6). `warp` now measures every time from the first mark. `tests/gap6-nla-feet.test.mjs` sweeps 199 marks at ±2 rounding steps; it fails on the old `warp` and passes now. The table and height figures above were re-measured with `node --test tests/gap6-nla-skate.test.mjs`; only the Person row moved (cause not isolated), and the same 13 cases stay `todo`.
+
+## Round 5 · G6.10 foot locking
+
+Where this differs from Rounds 3 and 4 (skating, `todo` cases), this section is current.
+
+**What complete needs** (docs/gap6.md): override/additive, masks, channel weights and crossfades (built in round 1, tested in `gap6-nla.test.mjs`), no double transforms (same), synchronized locomotion with planted feet, and no unintended facial change.
+
+`nla-lock.mjs` runs after the bake, only for sync groups whose leader is audible and has recorded legs. While the leader has a foot down, that leg is solved (two-bone IK) onto the leader's footprint, carried at one ground speed shared by all feet (averaged over one leader cycle). The foot takes the leader's orientation. The hips drop where a leg would exceed 97% of its length. Only leg bones and hips are re-keyed, at 60 keys per second or the timeline rate if higher.
+
+Tolerances, set before implementing: planted sole drift under 1% of body size (unchanged), height off the walk's floor under 1%, no joint faster than 1.5 times the fastest in the unlocked bake.
+
+| Body, Run weight 0.25–1 | Drift, before lock → locked | Height, before → locked |
+|---|---|---|
+| Person | 0.17–0.67% → 0.10–0.40% | 0.9–3.4% → 0.35% |
+| Spider | 0.47–1.49% → 0.40–0.75% | 0.6–2.0% → 0.40–0.55% |
+| Demon | 0.54–2.19% → 0.08–0.38% | 1.0–3.6% → 0.36–0.41% |
+| Hound | 1.75–5.69% → 0.37–0.57% | 1.8–7.0% → 0.32–0.33% |
+| Crawler | 2.06–8.13% → 0.21–0.68% | 2.1–8.4% → 0.21% |
+
+Figures from `node --test tests/gap6-nla-skate.test.mjs`. No `todo` remains. `gap6-nla-lock.test.mjs` adds a Walk-to-Run crossfade on Hound, Crawler and Demon (measured at the ankle) and checks that only leg and hip tracks change, so face and spine are untouched. `python3 tests/gap6-nla-sync-touch.py` plays synced layers in the app and checks the re-keyed legs in the exported GLB.
+
+Limits: two-bone legs only; feet need detected plants (typed plants do not lock); two characters with the same bone names in one scene are not told apart; rendered motion was not watched.
