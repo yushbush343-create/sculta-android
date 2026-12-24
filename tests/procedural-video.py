@@ -13,7 +13,7 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
 server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(assets)))
 threading.Thread(target=server.serve_forever, daemon=True).start()
 GROUND = os.environ.get('PROCEDURAL_GROUND') == 'scene'
-TRIP = [{'duration': .8, 'speed': 0}, {'duration': 2.5, 'speed': 1.1}, {'duration': 2.2, 'speed': 3.2}, {'duration': 2, 'speed': 1, 'turn': 60},
+TRIP = [{'duration': .8, 'speed': 0}, {'duration': 2.5, 'speed': 1.1}, {'duration': 2.2, 'speed': 3.2}, {'duration': 2, 'speed': 6}, {'duration': 2, 'speed': 1, 'turn': 60},
         {'duration': 1.5, 'speed': 0}, {'duration': 2, 'speed': 0, 'turn': 90}, {'duration': 1, 'speed': 0}]
 RENDER = """async([frame,fps,yawView])=>{const v=window.testView,s=[...v.riggedMeshes.values()][0],THREE=await import('./vendor/three/build/three.module.js');
   v.seekAnimation(frame/fps);v.modelRoot.updateMatrixWorld(true);
@@ -57,8 +57,8 @@ with sync_playwright() as p:
               const add=(w,h,d,y,z,tilt,color)=>{const m=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshStandardMaterial({color}));m.position.set(0,y,z);m.rotation.x=tilt;v.modelRoot.add(m);};
               add(3,.1,3.2,.2,2.8,-.16,'#668');add(3,.45,2,.23,5.35,0,'#866');add(3,.2,2,.1,7.35,0,'#686');}""")
         info = page.evaluate("""async([segments,ground])=>{const {proceduralMotion}=await import('./js/procedural-motion.mjs'),v=window.testView,s=[...v.riggedMeshes.values()][0];
-          const {sceneGround}=await import('./js/procedural-editor.mjs');let mesh;for(const [m,state] of v.riggedMeshes) if(state===s) mesh=m;
-          const made=proceduralMotion(s.rig,{segments,seed:1,variation:.2,terrain:{kind:ground?'scene':'flat'}},{height:ground?sceneGround(v.modelRoot,mesh,s):undefined});s.tracks.clear();for(const t of made.tracks) s.tracks.set(t.objectId,t);
+          const {sceneGround}=await import('./js/procedural-editor.mjs'),{pawSoles}=await import('./js/procedural-feet.mjs'),{findLegs}=await import('./js/procedural-motion.mjs');let mesh;for(const [m,state] of v.riggedMeshes) if(state===s) mesh=m;
+          const made=proceduralMotion(s.rig,{segments,seed:1,variation:.2,terrain:{kind:ground?'scene':'flat'}},{height:ground?sceneGround(v.modelRoot,mesh,s):undefined,soles:pawSoles(v.modelRoot,mesh,s,findLegs(s.rig).map(l=>l.bones))});s.tracks.clear();for(const t of made.tracks) s.tracks.set(t.objectId,t);
           const r=made.report;return {duration:made.duration,legs:r.legs.map(l=>l.at(-1)),steps:r.steps,short:r.short,stepUp:r.stepUp,legHeight:r.legHeight,maxDrop:r.maxDrop,bones:s.rig.bones.map(b=>b.id)};}""", [[{'duration': 9, 'speed': .9}] if GROUND else TRIP, GROUND])
         print(name, json.dumps(info), flush=True)
         folder = out / name; folder.mkdir(parents=True, exist_ok=True)
