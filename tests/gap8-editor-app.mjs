@@ -1,10 +1,10 @@
 // Manual touch check of the effect editor in the whole app, not part of `npm test`. It needs a kit that serves the app and opens a
-// 390x844 touch page: KIT=/path/run.mjs exporting open() -> {page, errors, close}. Optional: SHEET=/path/to/a 4 by 2 sprite sheet, and a folder for screenshots.
-// ROOT=<assets folder> KIT=/tmp/br/run.mjs node tests/gap8-editor-app.mjs [screenshot-folder]
+// 390x844 touch page: optional KIT=/path/run.mjs exporting open() -> {page, errors, close}. Optional: SHEET=/path/to/a 4 by 2 sprite sheet, and a folder for screenshots.
+// The default kit is gap8-browser-kit.mjs: node tests/gap8-editor-app.mjs [screenshot-folder]
 import assert from 'node:assert/strict';
 import path from 'node:path';
 
-const { open } = await import(process.env.KIT), shots = process.argv[2];
+const { open } = await import(process.env.KIT ?? './gap8-browser-kit.mjs'), shots = process.argv[2];
 const { page, errors, close } = await open();
 try {
   page.setDefaultTimeout(60000);

@@ -10,7 +10,7 @@ export async function open(){
  await new Promise(r=>server.once('listening',r));
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
- const errors=[];page.on('pageerror',e=>errors.push(String(e)));page.on('console',m=>{if(m.type()==='error'&&!/favicon|404|ReadPixels/.test(m.text()))errors.push(m.text())});
+ const errors=[];page.on('pageerror',e=>errors.push('pageerror: '+e));page.on('console',m=>{if(m.type()==='error'&&!/favicon|404|ReadPixels/.test(m.text()))errors.push(m.text())});
  page.on('dialog',d=>d.accept());
  await page.goto('http://127.0.0.1:'+server.address().port+'/index.html');
  return {page,errors,close:async()=>{await browser.close();server.close()}};

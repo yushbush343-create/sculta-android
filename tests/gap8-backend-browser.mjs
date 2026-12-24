@@ -6,7 +6,7 @@ import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT??'playwright');
 const assets=path.resolve(import.meta.dirname,'../app/src/main/assets');
-const html='<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="vfx-editor.css"><div id="quality"></div><canvas></canvas><script type="module" src="host.mjs"></script>';
+const html='<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="vfx-editor.css"><div id="quality"></div><canvas></canvas><script type="module" src="host.mjs"></script>';
 const host=`
 import * as THREE from './vendor/three/build/three.module.js';
 import { mountQuality } from './js/vfx-transport.mjs';

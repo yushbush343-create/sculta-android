@@ -1,13 +1,13 @@
 // Manual WebGL2 check, not part of `npm test`: ROOT=$PWD/app/src/main/assets BROWSER=/path/to/run.mjs node tests/gap8-gpu-browser.mjs [picture-folder]
-// BROWSER exports open() -> { page, errors, close } on the app page, with Chromium. The timings are only as real as the GL renderer it prints.
+// BROWSER (default gap8-browser-kit.mjs) exports open() -> { page, errors, close } on the app page, with Chromium. The timings are only as real as the GL renderer it prints.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const { open } = await import(pathToFileURL(process.env.BROWSER ?? '/tmp/br/run.mjs')), shots = process.argv[2];
+const { open } = await import(process.env.BROWSER ? pathToFileURL(process.env.BROWSER) : './gap8-browser-kit.mjs'), shots = process.argv[2];
 const { page, errors, close } = await open();
-page.on('console', m => { if (m.text().startsWith('  ')) console.log(m.text()); });
+page.on('console', m => { if (m.text().startsWith('  ')) console.log(m.text()); if (m.type() === 'warning' && !/ReadPixels/.test(m.text())) errors.push(m.text()); }); // Chromium reports GL errors as warnings
 const js = 'text/javascript', here = f => path.join(import.meta.dirname, f);
 await page.route('**/js/gap8-gpu-cases.mjs', async r => r.fulfill({ contentType: js, body: await readFile(here('gap8-gpu-cases.mjs'), 'utf8') }));
 // Exercise the production runtime and its real explicit backend option.
