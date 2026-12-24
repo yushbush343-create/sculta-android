@@ -204,14 +204,14 @@ export const followsRig=part=>boneIndex(part.parent,live.get(part).parts.find(p=
 // passing to a lower joint down the drape. Returns a function that puts the live cloth back.
 // shortcut: no sway; to add it, lay spring chains (chains.mjs) through these parts and bake them.
 const HANGS={head:'chest',chest:'hips'};
-export function skinOutfits(root){
+export function skinOutfits(root,skip=new Set()){
   const owners=[],undo=[];
   root.traverse(m=>{if(m.isSkinnedMesh&&outfit(m)) owners.push(m);});
   for(const mesh of owners){
     const joint=i=>vec().setFromMatrixPosition(mesh.bindMatrix.clone().invert().multiply(mesh.skeleton.boneInverses[i].clone().invert()));
     for(const p of outfit(mesh).parts){
       const top=boneIndex(mesh,p.bone);
-      if(top<0) continue; // The app leaves such a part still as well.
+      if(top<0||skip.has(p)) continue; // The app leaves such a part still as well.
       const low=boneIndex(mesh,HANGS[p.bone]),from=joint(top),way=low<0?vec():joint(low).sub(from),span=way.lengthSq();
       const geometry=p.mesh.geometry.clone(),joints=new Uint16Array(p.offsets.length*4),weights=new Float32Array(p.offsets.length*4);
       p.offsets.forEach(({id},i)=>{
@@ -227,6 +227,33 @@ export function skinOutfits(root){
     }
   }
   return ()=>undo.forEach(f=>f());
+}
+
+// The drape as particle places in the body mesh's own space, for baking a clip (cloth-bake.mjs).
+export function capture(mesh,state){
+  return state.parts.map(p=>{
+    const out=new Float32Array(3*p.points.length);
+    p.points.forEach((v,i)=>p.tmp.copy(v).applyMatrix4(p.mesh.matrix).toArray(out,3*i));
+    return out;
+  });
+}
+// Vertices of one part, in the body mesh's space, for particle places captured at the pose the bones have now.
+export function vertices(mesh,p,points){
+  syncBodyPose(mesh);pose(mesh,p);
+  const out=new Float32Array(3*p.offsets.length),turn=new T.Matrix3().setFromMatrix4(p.mesh.matrix),v=vec();
+  p.offsets.forEach(({id,offset},i)=>v.copy(offset).applyMatrix3(turn).add(p.tmp.fromArray(points,3*id)).toArray(out,3*i));
+  return out;
+}
+// Puts baked places on the live cloth, at rest there, so that the solver carries on from them.
+export function place(mesh,state,places){
+  syncBodyPose(mesh);
+  state.parts.forEach((p,n)=>{
+    pose(mesh,p);
+    const into=p.mesh.matrix.clone().invert();
+    p.points.forEach((v,i)=>p.previous[i].copy(v.fromArray(places[n],3*i).applyMatrix4(into)));
+    p.last.copy(p.frame);
+    write(p);
+  });
 }
 
 export function reset(mesh,state){
