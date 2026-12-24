@@ -14,7 +14,8 @@ export function syncFaceBones(){ui?.draw();}
 
 export function installFaceBonePanel({getView,changed}){
   const facial=document.getElementById('facial');
-  if(!facial?.append||!document.createElement) return;
+  // Test documents without a real DOM get no panel, as with the curve plot.
+  if(!facial?.append||!document.createElementNS) return;
   const make=(tag,props={},...children)=>{const node=Object.assign(document.createElement(tag),props);node.append(...children);return node;};
   const inputs=new Map(),rows=Object.entries(LABELS).map(([name,text])=>{
     const input=make('input',{type:'range',id:'bone-face-'+name,value:0,max:100}),output=make('output');
