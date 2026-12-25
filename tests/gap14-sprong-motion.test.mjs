@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { reviewSprongBvh, SPRONG_CANDIDATE } from '../app/src/main/assets/js/ai-motion-sprong.mjs';
-import { validateMotionPayload, prepareMotion } from '../app/src/main/assets/js/ai-motion.mjs';
+import { validateMotionPayload, prepareMotion, generateWorkerMotion } from '../app/src/main/assets/js/ai-motion.mjs';
 import { semanticRoles } from '../app/src/main/assets/js/motion-retarget.mjs';
 import { worldOf, poseSampler } from '../app/src/main/assets/js/motion-core.mjs';
 import { createRig } from '../app/src/main/assets/js/rigging-core.mjs';
@@ -52,4 +52,18 @@ test('rejects incompatible skeleton, unit and timing declarations, malformed num
  const raw=bv();const cases=[raw.replace('l_foot','other'),raw.replace('l_foot','r_foot'),raw.replace('0 -44 0','0 0 0'),raw.replace('OFFSET 0 0 0','OFFSET 0 1 0'),raw.replace('Zrotation Yrotation Xrotation','Xrotation Yrotation Zrotation'),raw.replace('0.05','0.04'),raw.replace('Frames: 10','Frames: 1000000'),raw.replace('Frames: 10','Frames: 9'),bv(202),raw.replace('0 92 0','0 92 NaN'),raw.replace('0 92 0','0 99999999 0'),raw+'0',raw.replace('End Site { OFFSET 0 0 0 }','End Site { OFFSET 0 0 1 }')];
  for(const x of cases) await assert.rejects(reviewSprongBvh(bytes(x)),/SprongMotion|BVH/);
  await assert.rejects(reviewSprongBvh(new Uint8Array(1024*1024+1)),/SprongMotion/);
+});
+
+test('worker generation sends prompt and seed, imports only the hash-matching BVH',async()=>{
+ const data=bytes(bv()),sha256=createHash('sha256').update(data).digest('hex');let sent;
+ const jobs=(digest)=>({providers:async()=>[{id:'sprong-motion',available:true,operations:['text-to-motion']}],
+  submit:async r=>{sent=r;return {id:'j1'};},
+  wait:async()=>({id:'j1',state:'succeeded',manifest:{assets:[{name:'motion.bvh',kind:'motion',mime:'text/x-bvh',bytes:data.length,sha256:digest}]}}),
+  download:async()=>data});
+ const request={prompt:'a person walks forward',seed:7,project:'p'};
+ const made=await generateWorkerMotion(jobs(sha256),request);
+ assert.deepEqual([sent.operation,sent.seed,sent.input,sent.consent],['text-to-motion',7,{prompt:request.prompt,seconds:4},true]);
+ assert.equal(made.artifactSha256,sha256);assert.equal(made.reference.tracks.length,23-1);
+ await assert.rejects(generateWorkerMotion(jobs('0'.repeat(64)),request),/hash changed/);
+ await assert.rejects(generateWorkerMotion(jobs(sha256),{...request,seed:-1}),/Seed/);
 });

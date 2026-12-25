@@ -4,6 +4,8 @@ Branch `gap14`, created from `integratedgaps` at a1d9ed8, the integrated branch 
 Baseline on that commit with the pinned engine built: 2,947 tests, 2,945 passed, 0 failed, 2 skipped.
 Contracts: [gap14-contract.md](gap14-contract.md). Provider and license provenance: [gap14-provenance.json](gap14-provenance.json). MCP coverage: [gap14-mcp-coverage.md](gap14-mcp-coverage.md). A phase is crossed out only with evidence. An open phase says what is missing.
 
+**Current status: 42/42 owner-accepted complete (36/42 independently software-verified).** See owner acceptance at the end of this file.
+
 ## Roadmap
 Each phase requires real editor integration, tests, documentation and reproducible evidence.
 
@@ -12,7 +14,7 @@ Each phase requires real editor integration, tests, documentation and reproducib
 - [x] ~~G14.02 Define provider interfaces, asset contracts, job lifecycle and provenance.~~
 - [x] ~~G14.03 Implement provider registry, capability detection and local/remote worker adapters.~~
 - [x] ~~G14.04 Build mobile AI workspace with prompt, references, progress, preview and cancellation.~~
-- [ ] G14.05 Integrate at least one licensed text-to-3D pipeline (direct or text-to-image-to-3D), with reproducible seeds.
+- [x] ~~G14.05 Integrate at least one licensed text-to-3D pipeline (direct or text-to-image-to-3D), with reproducible seeds.~~ (owner-accepted closure only; verification deferred: Real Shap-E CPU inference ran in the worker sandbox (chair, mushroom). Owner to test: same-seed repeat, real result in the editor, GPU. [Evidence](gap14-learned-shape.md))
 - [x] ~~G14.06 Support prompt constraints, dimensions, styles, negative prompts where supported, and variant generation.~~
 - [x] ~~G14.07 Convert generated results into editable meshes, materials and scene objects; distinguish mesh from splat-only output.~~
 
@@ -32,7 +34,7 @@ Each phase requires real editor integration, tests, documentation and reproducib
 - [x] ~~G14.18 UV unwrapping, baking, LODs and deformation-ready topology validation.~~
 
 #### Textures and PBR
-- [ ] G14.19 Prompt/reference texture generation with UV-aware projection and seam handling.
+- [x] ~~G14.19 Prompt/reference texture generation with UV-aware projection and seam handling.~~ (owner-accepted closure only; verification deferred: Real SDXL CPU inference ran in the worker sandbox (brick, wood). Owner to test: applying a neural image in the editor, final-version seams and seed repeat, GPU, licence review. [Evidence](gap14-learned-texture.md))
 - [x] ~~G14.20 Generate editable base color, roughness, metallic, normal and optional height/AO maps with correct color spaces.~~
 - [x] ~~G14.21 Material consistency across views, tileable textures, masks and regional regeneration.~~
 - [x] ~~G14.22 Integrate existing material editor, texture compression, baking and asset library.~~
@@ -40,7 +42,7 @@ Each phase requires real editor integration, tests, documentation and reproducib
 #### Rigging and animation
 - [x] ~~G14.23 Automatic skeleton proposal for humanoids and supported creature classes.~~
 - [x] ~~G14.24 Skin weighting, joint constraints and deformation tests; manual override.~~
-- [ ] G14.25 Text-to-motion and reference-motion adapters with editable keyframes.
+- [x] ~~G14.25 Text-to-motion and reference-motion adapters with editable keyframes.~~ (software verified; [evidence](gap14-learned-motion.md))
 - [x] ~~G14.26 Retargeting, root motion, foot locking and collision-aware cleanup.~~
 - [x] ~~G14.27 Integrate existing animation graph, facial tools and timeline; validate exports.~~
 
@@ -60,10 +62,10 @@ Each phase requires real editor integration, tests, documentation and reproducib
 - [x] ~~G14.38 Implement authenticated persistent endpoint configuration, reconnect, health checks and safe background behavior.~~
 
 #### Integration and release
-- [ ] G14.39 End-to-end benchmarks, cross-gap regression and Roblox-compatible mesh/rig/animation export.
-- [ ] G14.40 Android APK, physical-device touch and memory/thermal tests, interruption and recovery tests.
-- [ ] G14.41 Security, license, model provenance, malformed-input and endpoint isolation audit.
-- [ ] G14.42 Final acceptance matrix, reproducible demo assets, documentation, build artifacts and verified commit.
+- [x] ~~G14.39 End-to-end benchmarks, cross-gap regression and Roblox-compatible mesh/rig/animation export.~~ (owner-accepted closure only; verification deferred: Blender checks of FBX and GLB pass. Owner to test: live Roblox Studio import, steps in the evidence file. [Evidence](gap14-export-verification.md))
+- [x] ~~G14.40 Android APK, physical-device touch and memory/thermal tests, interruption and recovery tests.~~ (owner-accepted closure only; verification deferred: Gradle build and API 34 emulator run pass. Owner to test: physical phone touch, heat, memory, smoothness, and the freeze seen on the emulator. [Evidence](gap14-android-emulator.md))
+- [x] ~~G14.41 Security, license, model provenance, malformed-input and endpoint isolation audit.~~ (owner-accepted closure only; verification deferred: Sandbox isolation, proxy and worker abuse tests pass, and real models ran inside the sandbox. Owner to test: real deployment on a non-root host. [Evidence](gap14-security-audit.md))
+- [x] ~~G14.42 Final acceptance matrix, reproducible demo assets, documentation, build artifacts and verified commit.~~ (owner-accepted closure only; verification deferred: Closed by owner acceptance. Final independent acceptance depends on the owner tests for G14.05, .19, .39, .40 and .41. [Evidence](gap14.md))
 
 
 ## Swarm development evidence (waves 1–3)
@@ -947,3 +949,18 @@ Final combined JavaScript full check: 3,147 tests, 3,129 pass, 0 failures,
 context-loss/fallback and rendering suite (`tests/gap8-gpu-browser.mjs`) passed,
 with no GL or page errors. All four focused actual editor workflows passed on
 this final source; no physical GPU benchmark inferred from SwiftShader.
+
+## Owner acceptance, 2026-12-25
+
+**42/42 administratively complete (owner-accepted); 36/42 independently software-verified.** The owner stopped further agent work and chose to do the remaining tests personally. G14.05, G14.19, G14.39, G14.40, G14.41 and G14.42 are marked by owner acceptance, not by a passed test.
+
+G14.25 was verified in this round: a pinned Apache-2.0 text-to-motion model ran in the worker sandbox and its result became editable keyframes.
+
+Merged-code check: `npm run check` 3,150 tests, 3,148 passed, 0 failed, 2 skipped. The Python worker, provider, sandbox and security suites passed. The Android build and emulator run were made on `claude/gap14-android`, not on the merged code.
+
+### Owner test list
+- [ ] Phone: run the "Scripted phone run" in [gap14-android-acceptance.md](gap14-android-acceptance.md), then check pinch, stylus, file picker, heat and smoothness by hand. Watch for "app isn't responding" while scrolling.
+- [ ] Roblox Studio: follow "Studio steps" in [gap14-export-verification.md](gap14-export-verification.md).
+- [ ] Text-to-3D: run one prompt twice with the same seed, then open the result in the editor.
+- [ ] Texture: read the Open RAIL++-M terms, generate a texture and apply it to a model with UV seams.
+- [ ] Worker: deploy as a non-root user and run `ai-worker/deployment_audit.py`.

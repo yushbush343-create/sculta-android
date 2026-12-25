@@ -18,10 +18,12 @@ try{
  await page.waitForFunction(()=>window.__gap14&&document.querySelector('#preview-state')?.textContent.match(/LIVE VIEWPORT|BUILD SUCCESS/),{},{timeout:120000});
  const original=await page.evaluate(async()=>{const T=await import('/vendor/three/build/three.module.js');
  const n=12,p=[],ix=[],si=[],sw=[];
- for(let y=0;y<=n;y++)for(let x=0;x<=n;x++){p.push(x/n,y/n,0);si.push(0,1,0,0);sw.push(1-y/n,y/n,0,0);}
+ const uv=[];for(let y=0;y<=n;y++)for(let x=0;x<=n;x++){uv.push(x/n,y/n);p.push(x/n,y/n,0);si.push(0,1,0,0);sw.push(1-y/n,y/n,0,0);}
  for(let y=0;y<n;y++)for(let x=0;x<n;x++){const a=y*(n+1)+x,b=a+1,c=a+n+1,d=a+n+1;ix.push(a,b,c+1,a,c+1,d);}
- const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setIndex(ix);g.setAttribute('skinIndex',new T.Uint16BufferAttribute(si,4));g.setAttribute('skinWeight',new T.Float32BufferAttribute(sw,4));g.computeVertexNormals();
- const mesh=new T.SkinnedMesh(g,new T.MeshStandardMaterial());mesh.name='Rig LOD grid';
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setIndex(ix);g.setAttribute('skinIndex',new T.Uint16BufferAttribute(si,4));g.setAttribute('skinWeight',new T.Float32BufferAttribute(sw,4));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.computeVertexNormals();
+ const canvas=document.createElement('canvas');canvas.width=canvas.height=64;const ctx=canvas.getContext('2d');ctx.fillStyle='#c33';ctx.fillRect(0,0,64,64);ctx.fillStyle='#36c';ctx.fillRect(0,0,32,32);
+ const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;map.flipY=false;
+ const mesh=new T.SkinnedMesh(g,new T.MeshStandardMaterial({map}));mesh.name='Rig LOD grid';
  const {createVerticalRig}=await import('/js/rigging-core.mjs'),v=window.__gap14.view(),rig=createVerticalRig(0,1,2);
  v.insertLibraryMesh(mesh,obj=>v.buildRigForMesh(obj,rig));const state=v.riggedMeshes.get(mesh);state.activeBoneId='root';
  state.bones.get('root').rotation.z=0;v.setRigBoneKeyframe(0);
@@ -44,9 +46,10 @@ try{
  await page.locator('#export-format').selectOption('scultaproject');await page.locator('#export-button').evaluate(el=>el.click());
  await page.waitForFunction(()=>window.lastExport?.name.endsWith('.scultaproject'),{},{timeout:120000});
  const saved=await page.evaluate(()=>window.lastExport);await writeFile(out+'/registered-rig-lod.scultaproject',Buffer.from(saved.data,'base64'));
- await page.evaluate(saved=>window.onNativeImport(saved.name,'application/octet-stream',saved.data),saved);
- await page.waitForFunction(()=>window.__gap14.view().riggedMeshes.size>=2);
- const reopened=await page.evaluate(()=>[...window.__gap14.view().riggedMeshes].filter(([m])=>m.name.includes('Rig LOD grid')).map(([m,s])=>({name:m.name,tris:m.geometry.index.count/3,bones:s.rig.bones.length,tracks:s.tracks.size})));
+ await page.evaluate(saved=>{window.__before=window.__gap14.view().modelRoot;}); await page.evaluate(saved=>window.onNativeImport(saved.name,'application/octet-stream',saved.data),saved);
+ // Both rigs exist before reopening, so wait for the model root to be replaced.
+ await page.waitForFunction(()=>window.__gap14.view().modelRoot!==window.__before&&window.__gap14.view().riggedMeshes.size>=2,{},{timeout:120000,polling:500});
+ const reopened=await page.evaluate(()=>[...window.__gap14.view().riggedMeshes].filter(([m])=>/Rig[ _]LOD[ _]grid/.test(m.name)).map(([m,s])=>({name:m.name,tris:m.geometry.index.count/3,bones:s.rig.bones.length,tracks:s.tracks.size})));
  assert.ok(reopened.some(r=>r.tris===144&&r.bones===2&&r.tracks===1));assert.ok(reopened.some(r=>r.tris===288&&r.bones===2&&r.tracks===1));
  await page.evaluate(()=>window.lastExport=null);
  await page.locator('#export-format').selectOption('glb');await page.locator('#export-button').evaluate(el=>el.click());

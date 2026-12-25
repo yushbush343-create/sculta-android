@@ -26,7 +26,7 @@ export const ROBLOX_LIMITS = Object.freeze({
   maxOptionalR15Bones: 37,
   recommendedMaxFaceJoints: 50,
   maxBoneNameLength: 100,
-  maxTextureSize: 2048,
+  maxTextureSize: 4096, // creator-docs art/modeling/texture-specifications.md
   forbidRootWeights: true,
   requireOriginRoot: true,
   requireFrozenTransforms: true,

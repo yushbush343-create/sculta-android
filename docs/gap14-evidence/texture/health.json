@@ -1,0 +1,17 @@
+{
+ "available": true,
+ "declaredRequirements": "CUDA workstation, or CPU with operator opt-in and about 12 GB free RAM; >6.9 GB local fp16 snapshot; no mobile inference",
+ "executionBoundary": "linux-namespace-required",
+ "hardware": "CUDA workstation, or CPU with operator opt-in and about 12 GB free RAM; >6.9 GB local fp16 snapshot; no mobile inference",
+ "id": "sdxl-material",
+ "inferenceVerified": false,
+ "learned": true,
+ "license": "CreativeML Open RAIL++-M (separate use restrictions)",
+ "model": "stabilityai/stable-diffusion-xl-base-1.0",
+ "operations": [
+  "texture"
+ ],
+ "preflightOnly": true,
+ "reason": "Local pinned snapshot located; hashes checked before loading.",
+ "revision": "462165984030d82259a11f4367a4eed129e94a7b"
+}

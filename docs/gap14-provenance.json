@@ -495,8 +495,8 @@
       "trainingDataRightsVerified": false,
       "inferenceVerified": false,
       "eligibleForExecution": false,
-      "status": "External reference format compatibility only; pinned public release exceeds 256 MiB memory cap",
-      "evidence": "gap14-sprongmotion-candidate.md"
+      "status": "Ran on CPU in the worker sandbox; see evidence. Training data was not audited; the operator must review the publisher NOTICE.",
+      "evidence": "gap14-learned-motion.md"
     }
   ]
 }

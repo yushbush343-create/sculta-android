@@ -10,9 +10,13 @@ def validate_namespace_evidence(host,child,interfaces,ipv4_routes,ipv6_routes):
 
 def main():
     resource.setrlimit(resource.RLIMIT_CORE,(0,0))
-    resource.setrlimit(resource.RLIMIT_CPU,(900,900))
+    # CPU seconds add up across threads; the broker sets the opt-in variable.
+    seconds=14400 if os.environ.get('SCULTA_AI_ALLOW_CPU')=='1' else 900
+    resource.setrlimit(resource.RLIMIT_CPU,(seconds,seconds))
     resource.setrlimit(resource.RLIMIT_FSIZE,(64*1024**2,64*1024**2))
     resource.setrlimit(resource.RLIMIT_NOFILE,(512,512))
+    # Processes and threads. The kernel exempts the host root user, so run the worker as non-root.
+    resource.setrlimit(resource.RLIMIT_NPROC,(512,512))
     # A finite CPU address-space cap is separate from GPU VRAM and host/cgroup limits.
     resource.setrlimit(resource.RLIMIT_AS,(32*1024**3,32*1024**3))
     sys.path.insert(0,str(pathlib.Path(__file__).resolve().parent))

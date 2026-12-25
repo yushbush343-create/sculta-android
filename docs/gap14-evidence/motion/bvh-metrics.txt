@@ -1,0 +1,5 @@
+walk: frames 80 travel dx 0.10 dz 2.78 pelvisY 0.89..0.94 contactSamples 103 footSpeed mean 0.318 max 3.39 m/s maxKnee 71 maxElbow 42 seam 0.08 m  wristY L 0.90 R 0.88
+walk_s2: frames 80 travel dx 0.53 dz 4.02 pelvisY 0.89..0.94 contactSamples 91 footSpeed mean 0.330 max 4.41 m/s maxKnee 73 maxElbow 49 seam 0.15 m  wristY L 0.90 R 0.90
+wave: frames 80 travel dx -0.00 dz 0.00 pelvisY 0.92..0.93 contactSamples 158 footSpeed mean 0.014 max 0.06 m/s maxKnee 19 maxElbow 87 seam 0.02 m  wristY L 0.87 R 1.61
+jump: frames 80 travel dx -0.04 dz 0.04 pelvisY 0.65..1.46 contactSamples 40 footSpeed mean 0.144 max 0.44 m/s maxKnee 118 maxElbow 134 seam 0.02 m  wristY L 1.73 R 1.82
+sit: frames 80 travel dx -0.03 dz -0.38 pelvisY 0.14..0.96 contactSamples 0 footSpeed mean 0.000 max 0.00 m/s maxKnee 140 maxElbow 109 seam 0.33 m  wristY L 0.92 R 0.93

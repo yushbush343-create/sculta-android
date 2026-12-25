@@ -1,10 +1,10 @@
 """Fail-closed Linux bubblewrap runner for reviewed learned provider adapters."""
-import json, os, pathlib, shutil, signal, subprocess, sys, tempfile, time
+import json, os, pathlib, re, shutil, signal, subprocess, sys, tempfile, time
 
 class SandboxError(RuntimeError): pass
 
-ADAPTERS={'shap-e':'generation_shap_e','triposr':'reconstruction_triposr','sdxl-material':'texture_sdxl'}
-PATHS={'shap-e':('SCULTA_SHAPE_E_SNAPSHOT',),'triposr':('SCULTA_TRIPOSR_CODE','SCULTA_TRIPOSR_SNAPSHOT'),'sdxl-material':('SCULTA_SDXL_SNAPSHOT',)}
+ADAPTERS={'shap-e':'generation_shap_e','triposr':'reconstruction_triposr','sdxl-material':'texture_sdxl','sprong-motion':'motion_sprong'}
+PATHS={'shap-e':('SCULTA_SHAPE_E_SNAPSHOT',),'triposr':('SCULTA_TRIPOSR_CODE','SCULTA_TRIPOSR_SNAPSHOT'),'sdxl-material':('SCULTA_SDXL_SNAPSHOT',),'sprong-motion':('SCULTA_SPRONG_DIR',)}
 MAX_REPLY=32768
 MAX_JOB_BYTES=128*1024**2
 MAX_JOB_FILES=72
@@ -19,6 +19,9 @@ class Sandbox:
              'PYTHONNOUSERSITE':'1','PYTHONDONTWRITEBYTECODE':'1','OMP_NUM_THREADS':'4'}
         if provider=='sdxl-material' and os.environ.get('SCULTA_SDXL_LICENSE_ACCEPTED')=='1':
             env['SCULTA_SDXL_LICENSE_ACCEPTED']='1'
+        if provider=='sprong-motion' and re.fullmatch(r'[0-9a-f]{64}',os.environ.get('SCULTA_SPRONG_BINARY_SHA256','')):
+            env['SCULTA_SPRONG_BINARY_SHA256']=os.environ['SCULTA_SPRONG_BINARY_SHA256']
+        if os.environ.get('SCULTA_AI_ALLOW_CPU')=='1':env['SCULTA_AI_ALLOW_CPU']='1'
         return env
     def command(self, provider, mode, control, files, out):
         executable=shutil.which('bwrap')
@@ -68,6 +71,8 @@ class Sandbox:
         for path in sorted(pathlib.Path('/dev').glob('nvidia*')):
             if path.is_char_device() or (path.name=='nvidia-caps' and path.is_dir()):cmd+=['--dev-bind',str(path),str(path)]
         for key,value in env.items():cmd+=['--setenv',key,value]
+        # The root and /dev tmpfs mounts are otherwise writable and unbounded host RAM.
+        cmd+=['--size',str(512*1024**2),'--tmpfs','/dev/shm','--remount-ro','/dev','--remount-ro','/']
         return cmd+['--chdir','/worker','--',sys.executable,'-I','/worker/sandbox_child.py',provider,mode]
     @staticmethod
     def namespace_signature():
@@ -92,7 +97,9 @@ class Sandbox:
             return True,'Linux process and network namespace preflight passed.'
         except (OSError,ValueError,RuntimeError,subprocess.SubprocessError):
             return False,'Linux namespace isolation unavailable; learned inference disabled.'
-    def invoke(self,provider,mode,payload,files=None,out=None,cancelled=lambda:False,timeout=900):
+    def invoke(self,provider,mode,payload,files=None,out=None,cancelled=lambda:False,timeout=None):
+        # CPU inference under the operator opt-in is far slower than the CUDA budget.
+        timeout=timeout or (3600 if os.environ.get('SCULTA_AI_ALLOW_CPU')=='1' else 900)
         files=files or {}
         with tempfile.TemporaryDirectory(prefix='sculta-sandbox-') as directory:
             control=pathlib.Path(directory)

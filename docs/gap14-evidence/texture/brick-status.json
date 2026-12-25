@@ -1,0 +1,45 @@
+{
+ "error": null,
+ "id": "571a9ea5d72a48c0ab8e017eccc4bd9c",
+ "manifest": {
+  "assets": [
+   {
+    "bytes": 268041,
+    "kind": "image",
+    "mime": "image/png",
+    "name": "basecolor.png",
+    "sha256": "caa5612203084e979658c2ad81dbef0d33acf675e78283958a65433be4dba0c4"
+   }
+  ],
+  "metrics": {
+   "height": 512,
+   "width": 512
+  },
+  "provenance": {
+   "createdAt": "2026-12-25T11:16:09Z",
+   "hardware": "CUDA workstation, or CPU with operator opt-in and about 12 GB free RAM; >6.9 GB local fp16 snapshot; no mobile inference",
+   "license": "CreativeML Open RAIL++-M (separate use restrictions)",
+   "model": "stabilityai/stable-diffusion-xl-base-1.0",
+   "prompt": "weathered red brick wall with grey mortar",
+   "provider": "sdxl-material",
+   "revision": "462165984030d82259a11f4367a4eed129e94a7b",
+   "seconds": 1103.075070546,
+   "seed": 7,
+   "settings": {
+    "device": "cpu",
+    "dtype": "float32",
+    "negativePrompt": "",
+    "prompt": "weathered red brick wall with grey mortar",
+    "seed": 7,
+    "steps": 25
+   }
+  },
+  "version": 1,
+  "warnings": [
+   "Neural diffuse texture candidate; not calibrated BRDF or measured roughness/normal. Editor can estimate other channels."
+  ]
+ },
+ "message": "Complete",
+ "progress": 1,
+ "state": "succeeded"
+}

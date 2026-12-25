@@ -759,13 +759,14 @@ async function snapshotProject(checkpoint = false, measureOnly = false) {
   // Scene preview is never a project object. Temporarily restore authored visibility
   // while capturing the real model root; preview cleanup may run while export awaits.
   if(root===pgHiddenRoot&&root) root.visible=pgHiddenVisibility;
+  // Before the GLB: this assigns mesh animation IDs that the scene extras must carry for the rigs to reopen.
+  const animation = viewport?.exportAnimationState() || { tracks: [], currentTime: 0 };
   let scene;
   try{scene=root?await viewport.exportEditedGlb({project:true,stripSources:draft.clips}):null;}
   finally{if(root&&root===pgHiddenRoot)root.visible=false;}
   if (root !== viewport?.modelRoot) throw Error('Scene changed while saving. Retry.');
   const packed = scene && (checkpoint || scene.length > 12 * 1024 * 1024);
   const sceneSnapshot = scene && !packed ? {format:'glb',data:bytesToBase64(scene)} : null;
-  const animation = viewport?.exportAnimationState() || { tracks: [], currentTime: 0 };
   const project = createProject({
     name: el('project-name').value || 'Untitled Project',
     script: editor.value,

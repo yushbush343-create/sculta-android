@@ -1,0 +1,63 @@
+{
+ "sha256": "caa5612203084e979658c2ad81dbef0d33acf675e78283958a65433be4dba0c4",
+ "method": "sdxl-surface-diffuse-procedural-pbr",
+ "surface": {
+  "covered": 220900,
+  "overlap": 0,
+  "padded": 9424,
+  "seamPixels": 14075,
+  "maxNormalLengthError": 0.006093149935492259,
+  "meanNormalLengthError": 0.0016578614850385278,
+  "seamMeasurements": 96,
+  "meanSeamDelta": 3.9864346306227763,
+  "maxSeamDelta": 16.666932380758226
+ },
+ "diffuse": {
+  "width": 512,
+  "height": 512,
+  "luminanceMean": 126.82101027156877,
+  "luminanceStdDev": 44.62339386793467,
+  "clippedFraction": 1.52587890625e-05,
+  "edgeMean": 16.301432291666668,
+  "edgeMax": 186,
+  "warnings": [
+   "Numerical diffuse sanity only; not semantic quality, physically measured material or seamlessness proof."
+  ]
+ },
+ "seam": {
+  "maxDelta": 16.666932380758226,
+  "meanDelta": 3.9864346306227763
+ },
+ "provenance": {
+  "provider": "sdxl-material",
+  "model": "stabilityai/stable-diffusion-xl-base-1.0",
+  "revision": "462165984030d82259a11f4367a4eed129e94a7b",
+  "license": "CreativeML Open RAIL++-M (separate use restrictions)",
+  "seed": 7,
+  "settings": {
+   "device": "cpu",
+   "dtype": "float32",
+   "negativePrompt": "",
+   "prompt": "weathered red brick wall with grey mortar",
+   "seed": 7,
+   "steps": 25
+  },
+  "prompt": "weathered red brick wall with grey mortar",
+  "createdAt": "2026-12-25T11:24:54Z",
+  "hardware": "CUDA workstation, or CPU with operator opt-in and about 12 GB free RAM; >6.9 GB local fp16 snapshot; no mobile inference",
+  "seconds": 460.0886760819999,
+  "artifactMetrics": {
+   "width": 512,
+   "height": 512,
+   "luminanceMean": 126.82101027156877,
+   "luminanceStdDev": 44.62339386793467,
+   "clippedFraction": 1.52587890625e-05,
+   "edgeMean": 16.301432291666668,
+   "edgeMax": 186,
+   "warnings": [
+    "Numerical diffuse sanity only; not semantic quality, physically measured material or seamlessness proof."
+   ]
+  }
+ },
+ "seconds": 468
+}

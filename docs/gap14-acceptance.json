@@ -1,6 +1,7 @@
 {
   "version": 1,
-  "softwareVerified": 35,
+  "softwareVerified": 36,
+  "ownerAccepted": 42,
   "total": 42,
   "physicalDeviceVerified": false,
   "robloxStudioVerified": false,
@@ -37,9 +38,9 @@
     {
       "phase": "G14.05",
       "title": "Integrate at least one licensed text-to-3D pipeline (direct or text-to-image-to-3D), with reproducible seeds.",
-      "status": "open",
-      "evidence": "gap14.md",
-      "remaining": "Pinned Shap-E worker and editor artifact validation repaired (linear RGB, compact indexed geometry, exact request/job/asset binding, token budget); true learned CUDA inference, repeatability and visual acceptance not executed."
+      "status": "owner-accepted",
+      "evidence": "gap14-learned-shape.md",
+      "remaining": "Real Shap-E CPU inference ran in the worker sandbox (chair, mushroom). Owner to test: same-seed repeat, real result in the editor, GPU."
     },
     {
       "phase": "G14.06",
@@ -135,9 +136,9 @@
     {
       "phase": "G14.19",
       "title": "Prompt/reference texture generation with UV-aware projection and seam handling.",
-      "status": "open",
-      "evidence": "gap14.md",
-      "remaining": "Pinned SDXL snapshot integrity, dual tokenizer budgets, exact artifact provenance and UV/PBR editor workflow hardened; only synthetic diffuse fixture exercised; actual licensed isolated CUDA inference unavailable."
+      "status": "owner-accepted",
+      "evidence": "gap14-learned-texture.md",
+      "remaining": "Real SDXL CPU inference ran in the worker sandbox (brick, wood). Owner to test: applying a neural image in the editor, final-version seams and seed repeat, GPU, licence review."
     },
     {
       "phase": "G14.20",
@@ -177,9 +178,9 @@
     {
       "phase": "G14.25",
       "title": "Text-to-motion and reference-motion adapters with editable keyframes.",
-      "status": "open",
-      "evidence": "gap14.md",
-      "remaining": "External Kimodo and compact SprongMotion candidate reviewed; Sprong BVH format import/retarget/undo verified with synthetic numeric fixture. Actual licensed learned inference and visual motion acceptance unavailable."
+      "status": "software-verified",
+      "evidence": "gap14-learned-motion.md",
+      "remaining": null
     },
     {
       "phase": "G14.26",
@@ -275,30 +276,30 @@
     {
       "phase": "G14.39",
       "title": "End-to-end benchmarks, cross-gap regression and Roblox-compatible mesh/rig/animation export.",
-      "status": "open",
-      "evidence": "gap14.md",
-      "remaining": "13 reconstruction benchmarks + exact native project and independent Blender, four static Roblox packages/41 parts and rigged FBX preflight verified; live Studio connector 402 and learned benchmarks remain."
+      "status": "owner-accepted",
+      "evidence": "gap14-export-verification.md",
+      "remaining": "Blender checks of FBX and GLB pass. Owner to test: live Roblox Studio import, steps in the evidence file."
     },
     {
       "phase": "G14.40",
       "title": "Android APK, physical-device touch and memory/thermal tests, interruption and recovery tests.",
-      "status": "open",
-      "evidence": "gap14.md",
-      "remaining": "Three official Gradle attempts (trusted Java HTTPS with marker and direct AGP module) blocked dependency resolution; direct SDK QA, JVM tests, opt-in device harness and checklist ready, actual phone/emulator not connected."
+      "status": "owner-accepted",
+      "evidence": "gap14-android-emulator.md",
+      "remaining": "Gradle build and API 34 emulator run pass. Owner to test: physical phone touch, heat, memory, smoothness, and the freeze seen on the emulator."
     },
     {
       "phase": "G14.41",
       "title": "Security, license, model provenance, malformed-input and endpoint isolation audit.",
-      "status": "open",
-      "evidence": "gap14.md",
-      "remaining": "Corrupt saved successful manifests validated/rejected on recovery; operator evidence audits and authenticated loopback/fail-closed tests pass; positive isolation, licensed inference/deployment not verified."
+      "status": "owner-accepted",
+      "evidence": "gap14-security-audit.md",
+      "remaining": "Sandbox isolation, proxy and worker abuse tests pass, and real models ran inside the sandbox. Owner to test: real deployment on a non-root host."
     },
     {
       "phase": "G14.42",
       "title": "Final acceptance matrix, reproducible demo assets, documentation, build artifacts and verified commit.",
-      "status": "open",
+      "status": "owner-accepted",
       "evidence": "gap14.md",
-      "remaining": "All remaining learned inference, real external device/Studio, official release and security production gates."
+      "remaining": "Closed by owner acceptance. Final independent acceptance depends on the owner tests for G14.05, .19, .39, .40 and .41."
     }
   ]
 }

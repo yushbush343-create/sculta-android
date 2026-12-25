@@ -19,7 +19,7 @@ MAX_PROJECTS=128
 MAX_MANIFEST_JSON=32*1024
 ID=re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z')
 SHA=re.compile(r'[0-9a-f]{64}\Z')
-OPERATIONS={'text-to-3d','text-to-image','image-to-3d','multiview-to-3d','texture','motion','critique','retopo'}
+OPERATIONS={'text-to-3d','text-to-image','image-to-3d','multiview-to-3d','texture','motion','text-to-motion','critique','retopo'}
 KINDS={'mesh','splat','image','motion','report'}
 
 class ApiError(Exception):
@@ -87,8 +87,8 @@ def quiet_probe(fn):
     with PROBE_LOCK,contextlib.redirect_stdout(QuietProviderIO()),contextlib.redirect_stderr(QuietProviderIO()):
         return fn()
 
-KNOWN_PROVIDERS={'local-calibrated-stereo','local-visual-hull','reference-motion-json','shap-e','triposr','sdxl-material'}
-LEARNED_PROVIDERS={'shap-e','triposr','sdxl-material'}
+KNOWN_PROVIDERS={'local-calibrated-stereo','local-visual-hull','reference-motion-json','shap-e','triposr','sdxl-material','sprong-motion'}
+LEARNED_PROVIDERS={'shap-e','triposr','sdxl-material','sprong-motion'}
 def discover():
     providers=[];unavailable=[]
     for path in sorted((pathlib.Path(__file__).parent/'providers').glob('*.py')):
@@ -469,7 +469,7 @@ class LimitedHttpServer(ThreadingHTTPServer):
         self.slots=threading.BoundedSemaphore(MAX_CONNECTIONS);super().__init__(*args)
     def process_request(self,request,address):
         if not self.slots.acquire(blocking=False):
-            try:request.sendall(b'HTTP/1.0 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
+            try:request.settimeout(0);request.sendall(b'HTTP/1.0 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
             except OSError:pass
             self.shutdown_request(request);return
         try:super().process_request(request,address)

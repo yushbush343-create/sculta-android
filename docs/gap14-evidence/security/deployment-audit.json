@@ -1,0 +1,43 @@
+{
+  "authenticatedHealth": true,
+  "unauthenticatedDenied": true,
+  "crossProjectEmpty": true,
+  "namespacePreflight": true,
+  "learnedRegistryComplete": true,
+  "learnedFailsClosed": false,
+  "providers": [
+    {
+      "id": "shap-e",
+      "available": false,
+      "executionBoundary": "linux-namespace-required"
+    },
+    {
+      "id": "reference-motion-json",
+      "available": true,
+      "executionBoundary": "trusted-local-provider"
+    },
+    {
+      "id": "local-calibrated-stereo",
+      "available": true,
+      "executionBoundary": "trusted-local-provider"
+    },
+    {
+      "id": "triposr",
+      "available": false,
+      "executionBoundary": "linux-namespace-required"
+    },
+    {
+      "id": "local-visual-hull",
+      "available": true,
+      "executionBoundary": "trusted-local-provider"
+    },
+    {
+      "id": "sdxl-material",
+      "available": false,
+      "executionBoundary": "linux-namespace-required"
+    }
+  ],
+  "inferenceVerified": false,
+  "deploymentVerified": false,
+  "scope": "ephemeral-loopback-control-plane-only; no model/job execution or production deployment"
+}
