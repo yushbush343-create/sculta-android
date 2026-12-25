@@ -418,13 +418,14 @@ export function mirrorWeightsOp(doc, args = {}) {
   const lockedIndices = [...lockedSet].map((id) => boneIndex.get(id)).filter((i) => i !== undefined);
   const protSet = resolveProtectedSet(doc, args.protectedVertices);
 
+  const side = from === 'left' ? 1 : -1;
+  const centre = Math.min(tol * 0.25, 1e-4);
   let pairedCount = 0;
   for (let dst = 0; dst < V; dst++) {
     if (protSet.has(dst)) continue;
     const dx = pos[dst * 3] - midlineX;
-    // Mirror onto target side only
-    if (from === 'left' && dx > tol * 0.25) continue;
-    if (from === 'right' && dx < -tol * 0.25) continue;
+    // A centre-line vertex is its own mirror image, so copying it across would swap its left and right weights.
+    if (dx * side > -centre) continue;
     const mx = 2 * midlineX - pos[dst * 3];
     const my = pos[dst * 3 + 1];
     const mz = pos[dst * 3 + 2];
@@ -432,6 +433,7 @@ export function mirrorWeightsOp(doc, args = {}) {
     let bestSrc = -1;
     let bestD = tol;
     for (let src = 0; src < V; src++) {
+      if ((pos[src * 3] - midlineX) * side < -centre) continue;
       const d = Math.hypot(pos[src * 3] - mx, pos[src * 3 + 1] - my, pos[src * 3 + 2] - mz);
       if (d < bestD) { bestD = d; bestSrc = src; }
     }
@@ -538,6 +540,13 @@ export function transferWeightsOp(doc, args = {}) {
   const rootIdx = boneIndex.get(doc.rig.rootId) ?? 0;
   const srcDense = bindingToDense(sourceBinding, doc.rig).dense;
   const outDense = new Float32Array(targetV * B);
+  const lockedSet = resolveLockedSet(doc, args.lockedBones);
+  const protSet = resolveProtectedSet(doc, args.protectedVertices);
+  const current = doc.binding?.vertexCount === targetV ? bindingToDense(doc.binding, doc.rig).dense : null;
+  if (!current && (lockedSet.size || protSet.size)) {
+    return failResult([makeIssue('WEIGHT_INVALID_ARGS', 'error', 'Locked bones and protected vertices need existing weights on the target mesh.')]);
+  }
+  const lockedIndices = [...lockedSet].map((id) => boneIndex.get(id)).filter((i) => i !== undefined);
 
   const hasTris = method === 'nearestFace' && srcIdx && srcIdx.length >= 3;
   for (let v = 0; v < targetV; v++) {
@@ -576,7 +585,28 @@ export function transferWeightsOp(doc, args = {}) {
     }
   }
 
-  const binding = denseToBinding(outDense, targetV, B, boneIds, influencesPerVertex, rootIdx);
+  for (let v = 0; v < targetV; v++) {
+    const row = v * B;
+    if (protSet.has(v)) {
+      outDense.set(current.subarray(row, row + B), row);
+      continue;
+    }
+    if (!lockedIndices.length) continue;
+    const kept = lockedIndices.reduce((sum, b) => sum + current[row + b], 0);
+    for (const b of lockedIndices) outDense[row + b] = 0;
+    let free = 0;
+    for (let b = 0; b < B; b++) free += outDense[row + b];
+    // Nothing unlocked arrived from the source, so the vertex keeps the weights it has.
+    if (free <= 1e-12) {
+      outDense.set(current.subarray(row, row + B), row);
+      continue;
+    }
+    const scale = Math.max(0, 1 - kept) / free;
+    for (let b = 0; b < B; b++) outDense[row + b] *= scale;
+    for (const b of lockedIndices) outDense[row + b] = current[row + b];
+  }
+
+  const binding = denseToBinding(outDense, targetV, B, boneIds, influencesPerVertex, rootIdx, lockedIndices);
   const check = validateSkinBinding(binding, doc.rig);
   if (!check.ok) return failResult(check.issues);
   return okResult({ ...doc, binding });

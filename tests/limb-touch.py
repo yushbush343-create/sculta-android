@@ -202,6 +202,7 @@ with sync_playwright() as p:
     act('keychain')
     expect(page.locator('#limb-info')).to_contain_text('5 bone rotations keyed')
     long_saved=export('scultaproject')
+    page.once('dialog',lambda d:d.accept())
     page.evaluate("b=>window.onNativeImport('limb-chain.scultaproject','',b)",long_saved)
     expect(page.locator('#toast')).to_contain_text('Opened project')
     scene.last.tap()

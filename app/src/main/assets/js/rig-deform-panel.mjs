@@ -248,7 +248,9 @@ export function registerDeformPanel(host) {
       btn.textContent = label;
       btn.style.minHeight = '44px';
       btn.style.padding = '8px 12px';
-      btn.addEventListener('click', onClick);
+      btn.addEventListener('click', () => {
+        try { onClick(); } catch (error) { setStatus(error.message); }
+      });
       container.appendChild(btn);
     }
 

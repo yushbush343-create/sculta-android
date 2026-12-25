@@ -768,14 +768,18 @@ public final class MainActivity extends Activity {
             notifyPage("onNativeSaveComplete", false, "There is no pending export.");
             return;
         }
-        try (OutputStream output = getContentResolver().openOutputStream(uri, "w")) {
-            if (output == null) throw new IOException("The selected destination could not be opened.");
-            output.write(bytes);
-            output.flush();
+        // "wt" truncates: since Android 10 "w" can leave the tail of a longer old file behind.
+        new Thread(() -> {
+            try (OutputStream output = getContentResolver().openOutputStream(uri, "wt")) {
+                if (output == null) throw new IOException("The selected destination could not be opened.");
+                output.write(bytes);
+                output.flush();
+            } catch (IOException | RuntimeException exception) {
+                notifyPage("onNativeSaveComplete", false, "Save failed: " + exception.getMessage());
+                return;
+            }
             notifyPage("onNativeSaveComplete", true, "File saved successfully.");
-        } catch (IOException exception) {
-            notifyPage("onNativeSaveComplete", false, "Save failed: " + exception.getMessage());
-        }
+        }, "ScultaSave").start();
     }
 
     private void importFromUri(Uri uri) {
@@ -815,6 +819,7 @@ public final class MainActivity extends Activity {
 
     private void importTextureFromUri(Uri uri, boolean reference) {
         String callback = reference ? "onNativeReferenceImport" : "onNativeTextureImport";
+        new Thread(() -> {
         try (InputStream input = getContentResolver().openInputStream(uri)) {
             if (input == null) throw new IOException("The selected image could not be opened.");
             byte[] bytes = readLimited(input, MAX_TEXTURE_BYTES, "The selected image exceeds the 12 MB texture limit.");
@@ -835,10 +840,11 @@ public final class MainActivity extends Activity {
             String javascript = "window." + callback + " && window." + callback + "(" +
                     JSONObject.quote(name) + "," + JSONObject.quote(mime) + "," +
                     JSONObject.quote(Base64.encodeToString(bytes, Base64.NO_WRAP)) + ");";
-            webView.post(() -> webView.evaluateJavascript(javascript, null));
-        } catch (IOException exception) {
+            runOnUiThread(() -> { if (webView != null) webView.evaluateJavascript(javascript, null); });
+        } catch (IOException | SecurityException exception) {
             notifyPage(callback + "Error", false, exception.getMessage());
         }
+        }, "ScultaImage").start();
     }
 
     private byte[] readLimited(InputStream input, int maxBytes) throws IOException {
@@ -879,7 +885,12 @@ public final class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (webView != null && webView.canGoBack()) webView.goBack();
-        else super.onBackPressed();
+        else new AlertDialog.Builder(this)
+                .setTitle("Leave Sculta?")
+                .setMessage("Work you have not saved as a project may be lost.")
+                .setPositiveButton("Leave", (dialog, which) -> finish())
+                .setNegativeButton("Stay", null)
+                .show();
     }
 
     @Override

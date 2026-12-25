@@ -299,6 +299,8 @@ test('MCP tools support full scene edit, playback, undo/redo, bake, benchmark, a
   const addBody = toolByName('sculta_phys_add_body').handler(ctx, { id: 'crate', mode: 'dynamic', mass: 4, position: [0, 2, 0] });
   assert.equal(addBody.ok, true);
 
+  assert.equal(toolByName('sculta_phys_add_body').handler(ctx, { id: 'ground', mode: 'static', position: [0, 0, 0] }).ok, true);
+
   // Reject NaN mass & invalid dynamic concave collider
   assert.equal(toolByName('sculta_phys_add_body').handler(ctx, { id: 'bad', mode: 'dynamic', mass: Number.NaN }).ok, false);
   assert.equal(toolByName('sculta_phys_add_collider').handler(ctx, { bodyId: 'crate', shape: 'triangleMesh' }).ok, false);

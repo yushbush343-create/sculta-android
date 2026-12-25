@@ -10,6 +10,7 @@ threading.Thread(target=server.serve_forever,daemon=True).start()
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.getenv('CHROMIUM_EXECUTABLE_PATH') or shutil.which('chromium'),args=['--enable-unsafe-swiftshader','--use-angle=swiftshader','--no-sandbox'])
     page=browser.new_page(viewport={'width':390,'height':844},has_touch=True)
+    page.on('dialog',lambda dialog:dialog.accept())
     page.set_default_timeout(30000);errors=[]
     page.on('pageerror',lambda e:(errors.append(str(e)),print('PAGEERROR',e,flush=True)))
     page.goto('http://127.0.0.1:%d/index.html'%server.server_port)

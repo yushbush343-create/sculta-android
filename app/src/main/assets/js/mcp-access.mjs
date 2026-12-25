@@ -1,5 +1,11 @@
 import {SCULTA_TOOLS} from './mcp-tools.mjs';
 
+// Tools that leave the saved project as it was, so Rollback must keep the backup of the last real edit.
+const NO_EDIT=new Set(['sculta_select','sculta_export','sculta_ai_component_select','sculta_ai_animation_seek','sculta_phys_play',
+  'sculta_phys_pause','sculta_phys_export','sculta_ai_asset_favorite','sculta_ai_asset_pin','sculta_ai_asset_package_export',
+  'sculta_ai_job_cancel','sculta_ai_job_resume','sculta_ai_reconstruct_submit','sculta_ai_stereo_submit','sculta_ai_generate_local',
+  'sculta_rig_face_pose','sculta_weight_lock_bone','sculta_rig_edit_landmark']);
+
 // Never infer access from the caller or trust client-side schema validation.
 function validate(tool,args){
   if(!args||typeof args!=='object'||Array.isArray(args)) throw Error('Expected tool arguments.');
@@ -73,22 +79,24 @@ export function createAccess(api){
         backup=null;
         return {restored:true};
       }
-      const before=await api.snapshot();
+      const keep=NO_EDIT.has(name),before=keep?null:await api.snapshot();
       verify();
       let result;
       if(steps){
+        let applied=0;
         try{
           for(const step of steps){
             await api.run('sculta_transform',step);
+            applied++;
             if(epoch!==generation||!canEdit(local)) throw Error('Access changed. Sequence cancelled.');
           }
           result={applied:steps.length};
         }catch(error){
-          await api.restore(before);
+          if(applied) await api.restore(before);
           throw error;
         }
       }else result=await api.run(name,args,granted);
-      backup=before;
+      if(!keep) backup=before;
       return result;
     }finally{
       busy=false;

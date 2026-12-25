@@ -157,9 +157,9 @@ async function bindCopy(host,args,granted){
     return {...draft.public,name:copy.name,id:copy.uuid,bones:rig.bones.length,vertices:copy.geometry.attributes.position.count};
   }catch(error){if(!copy.parent)copy.geometry.dispose();throw error;}
 }
-const string={type:'string'},bool={type:'boolean'};
-const characterProperties={type:{type:'string',enum:['human','creature']},preset:string,seed:{type:'integer',minimum:0,maximum:2147483647},controls:string,motion:{type:'string',enum:['wave','walk','breathing-idle']}};
-const rigProperties={type:{type:'string',enum:['human','creature']},pose:{type:'string',enum:['t','a']},template:string,landmarks:string};
+const string={type:'string'},json={type:'string',maxLength:65536},bool={type:'boolean'};
+const characterProperties={type:{type:'string',enum:['human','creature']},preset:string,seed:{type:'integer',minimum:0,maximum:2147483647},controls:json,motion:{type:'string',enum:['wave','walk','breathing-idle']}};
+const rigProperties={type:{type:'string',enum:['human','creature']},pose:{type:'string',enum:['t','a']},template:string,landmarks:json};
 export const tools=[
  {name:'ai_character_presets',description:'Read supported local parametric human/creature creation presets and editable controls; not model inference.',read:true,run:()=>({human:['default','random',...Object.keys(PEOPLE)],creature:[...Object.keys(monsterKinds),...Object.keys(monsterPresets)],humanControls:CONTROLS.map(({id,label,type,min,max,options})=>({id,label,type,min,max,options})),creatureControls:monsterOptions})},
  {name:'ai_character_recipe',description:'Validate and preview a deterministic local character recipe before replacing a scene.',read:true,properties:characterProperties,run:(_host,args)=>characterRecipe(args)},

@@ -4,6 +4,7 @@
 // Uses unique DOM IDs prefixed with `gap7-physics-` and >=44px mobile touch targets.
 // Zero imports from other in-progress Gap 7 worker modules.
 
+import { attachConstraint, createConstraint, validateConstraintSpec } from './physics-constraints.mjs';
 import {
   BODY_MODES,
   COLLIDER_SHAPES,
@@ -52,6 +53,9 @@ function isPositiveVec3(v) {
 function isValidQuat(v) {
   return Array.isArray(v) && v.length === 4 && v.every(isFiniteNum) && Math.hypot(...v) >= 1e-6;
 }
+
+const isLimitPair = (v) => Array.isArray(v) && v.length === 2 && v.every(isFiniteNum) && v[0] <= v[1];
+const badLimits = () => failResult([makePhysicsIssue('PHYS_LIMITS_INVALID', 'error', 'limits must be [min, max] with finite numbers.')]);
 
 function clampNum(v, lo, hi, fallback) {
   if (!isFiniteNum(v)) return fallback;
@@ -107,10 +111,21 @@ function adaptSceneBodyForWorld(body, collider) {
     angularDamping: clampNum(body.angularDamping, 0, 100, 0.05),
     friction: clampNum(body.friction, 0, 10, 0.5),
     restitution: clampNum(body.restitution, 0, 1, 0),
+    // A body with only a sensor collider is a trigger volume: things pass through it.
+    ...(collider?.isSensor ? { group: 0, mask: 0 } : {
     group: Number.isInteger(groupRaw) && groupRaw >= 0 && groupRaw <= 0xffffffff ? groupRaw : 1,
-    mask: Number.isInteger(maskRaw) && maskRaw >= 0 && maskRaw <= 0xffffffff ? maskRaw : 0xffff,
+    mask: Number.isInteger(maskRaw) && maskRaw >= 0 && maskRaw <= 0xffffffff ? maskRaw : 0xffff }),
     allowSleep: body.allowSleep !== false
   };
+}
+
+/** Joint spec for the solver. Joints without anchors are pinned at body A as the bodies stand now. */
+function attachSceneConstraint(spec, bodies) {
+  const pivot = bodies.find((b) => b.id === spec.bodyA) ?? bodies.find((b) => b.id === spec.bodyB);
+  const pinned = spec.anchorA || spec.anchorB || spec.worldAnchor || ['distance', 'spring'].includes(spec.kind);
+  const full = { ...spec, breakForce: spec.breakForce || null };
+  if (spec.refRotation) return createConstraint(full, new Set(bodies.map((b) => b.id)));
+  return attachConstraint(bodies, pinned ? full : { ...full, worldAnchor: pivot?.position });
 }
 
 export function createWorldFromPhysicsScene(scene) {
@@ -138,7 +153,11 @@ export function createWorldFromPhysicsScene(scene) {
     fixedDt,
     maxSubsteps,
     gravity,
-    bodies
+    bodies,
+    constraints: (safeScene.constraints ?? []).flatMap((c) => {
+      // An older scene can hold a joint to a deleted body; the rest of it still has to run.
+      try { return [attachSceneConstraint(c, bodies)]; } catch { return []; }
+    })
   });
 }
 
@@ -157,6 +176,8 @@ export function syncWorldToScene(world, scene) {
       sleeping: Boolean(wb.sleeping)
     };
   });
+  const joints = new Map((world?.constraints?.() ?? []).map((c) => [c.id, c]));
+  next.constraints = (next.constraints ?? []).map((c) => (joints.get(c.id)?.broken ? { ...c, broken: true, enabled: false } : c));
   return next;
 }
 
@@ -712,14 +733,20 @@ export const PHYSICS_MCP_TOOLS = Object.freeze([
         return failResult([makePhysicsIssue('PHYS_BREAK_INVALID', 'error', 'breakForce must be a finite number >= 0.')]);
       }
       const id = makeEntityId('cst', scene.constraints, args.id);
-      const constraint = {
-        id,
-        kind: args.kind,
-        bodyA: String(args.bodyA),
-        bodyB: String(args.bodyB),
-        ...(args.breakForce !== undefined ? { breakForce: args.breakForce } : {}),
-        ...(Array.isArray(args.limits) ? { limits: args.limits.filter(isFiniteNum) } : {})
-      };
+      if (args.limits !== undefined && !isLimitPair(args.limits)) return badLimits();
+      let constraint;
+      try {
+        constraint = attachSceneConstraint({
+          id,
+          kind: args.kind,
+          bodyA: String(args.bodyA),
+          bodyB: String(args.bodyB),
+          breakForce: args.breakForce,
+          limits: args.limits
+        }, createWorldFromPhysicsScene(scene).bodies());
+      } catch (error) {
+        return failResult([makePhysicsIssue('PHYS_CONSTRAINT_INVALID', 'error', error.message)]);
+      }
       scene.constraints.push(constraint);
       const res = commitScene(ctx, scene, `add-constraint:${id}`);
       return res.ok ? okResult({ constraint, scene: res.value }, res.issues) : res;
@@ -748,14 +775,14 @@ export const PHYSICS_MCP_TOOLS = Object.freeze([
         if (!isFiniteNum(args.breakForce) || args.breakForce < 0) {
           return failResult([makePhysicsIssue('PHYS_BREAK_INVALID', 'error', 'breakForce must be >= 0.')]);
         }
-        next.breakForce = args.breakForce;
+        next.breakForce = args.breakForce || null;
       }
       if (args.limits !== undefined) {
-        if (!Array.isArray(args.limits) || !args.limits.every(isFiniteNum)) {
-          return failResult([makePhysicsIssue('PHYS_LIMITS_INVALID', 'error', 'limits must be finite numbers.')]);
-        }
-        next.limits = [...args.limits];
+        if (!isLimitPair(args.limits)) return badLimits();
+        next.limits = { min: args.limits[0], max: args.limits[1] };
       }
+      const checked = validateConstraintSpec({ ...next, breakForce: next.breakForce || null });
+      if (!checked.ok) return checked;
       scene.constraints[idx] = next;
       const res = commitScene(ctx, scene, `update-constraint:${next.id}`);
       return res.ok ? okResult({ constraint: next, scene: res.value }, res.issues) : res;

@@ -138,10 +138,10 @@ function key(){
   const bytes=new Uint8Array(16);crypto.getRandomValues(bytes);
   return 'recon-'+Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
 }
-const string={type:'string'};
+const string={type:'string'},json={type:'string',maxLength:65536};
 export const tools=[{
   name:'ai_reconstruct_submit',description:'Start calibrated silhouette reconstruction from already uploaded reference hashes. Requires explicit consent; hidden surfaces are uncertain. Views JSON: [{direction,file,background?,tolerance?,calibration?}], file hashes JSON keyed by file; bounds JSON [width,height,depth].',
-  properties:{views:string,bounds:string,files:string,provider:{type:'string',enum:['local-visual-hull','triposr']},resolution:{type:'integer',minimum:8,maximum:48},seed:{type:'integer',minimum:0,maximum:2147483647},idempotencyKey:string,consent:{type:'boolean'}},
+  properties:{views:json,bounds:json,files:json,provider:{type:'string',enum:['local-visual-hull','triposr']},resolution:{type:'integer',minimum:8,maximum:48},seed:{type:'integer',minimum:0,maximum:2147483647},idempotencyKey:string,consent:{type:'boolean'}},
   required:['views','bounds','files','idempotencyKey','consent'],read:false,
   async run(host,args,granted){
     check(host.jobs,'Configure worker first.');
@@ -150,7 +150,7 @@ export const tools=[{
   }
 },{
   name:'ai_stereo_submit',description:'Start calibrated rectified stereo surface reconstruction. Stereo JSON specifies left/right file IDs, fx/fy/cx/cy pixels, baseline in world units, minDisparity and maxDisparity. Or use groups JSON: [{stereo,cameraToWorld:{rotation:[9 row-major values],translation:[x,y,z]}}] with voxelSize, or volume JSON {min:[x,y,z],max:[x,y,z],resolution:8–48,truncation:world units} for observed TSDF. Alternatively depthViews JSON [{depthFile,depthScale,fx,fy,cx,cy,cameraToWorld,colorFile?}] with volume accepts 1–8 calibrated 16-bit metric depth PNGs; zero means unknown. Explicit upload consent required.',
-  properties:{stereo:string,groups:string,depthViews:string,volume:string,voxelSize:{type:'number',minimum:0.000001,maximum:1000},files:string,seed:{type:'integer',minimum:0,maximum:2147483647},idempotencyKey:string,consent:{type:'boolean'}},
+  properties:{stereo:json,groups:json,depthViews:json,volume:json,voxelSize:{type:'number',minimum:0.000001,maximum:1000},files:json,seed:{type:'integer',minimum:0,maximum:2147483647},idempotencyKey:string,consent:{type:'boolean'}},
   required:['files','idempotencyKey','consent'],read:false,
   async run(host,args,granted){
     check(host.jobs,'Configure worker first.');
@@ -406,7 +406,7 @@ export const tools=[{
   }
 },{
   name:'ai_reconstruct_quad_copy',description:'Pair all compatible source triangles into a native editable quad-panel copy preserving positions, UVs and face attributes. Optional guideEdges JSON array of source vertex-ID pairs and autoFlowAxis (0=X,1=Y,2=Z) preserve existing aligned limb edge flow. Refuses incomplete pairing.',
-  properties:{guideEdges:{type:'string'},autoFlowAxis:{type:'integer',enum:[0,1,2]}},required:[],read:false,
+  properties:{guideEdges:json,autoFlowAxis:{type:'integer',enum:[0,1,2]}},required:[],read:false,
   async run(host,args,granted){
     const v=host.view(),source=v?.selectedObject;
     check(source?.isMesh&&v.modelRoot&&typeof v.makePairedSurface==='function','Select an editable static mesh.');
