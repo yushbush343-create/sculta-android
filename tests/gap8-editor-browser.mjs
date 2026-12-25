@@ -8,7 +8,7 @@ import path from 'node:path';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? 'playwright');
 const assets = path.resolve(import.meta.dirname, '../app/src/main/assets'), shots = process.argv[2];
-const csp = (await readFile(assets + '/index.html', 'utf8')).match(/Content-Security-Policy" content="([^"]+)"/)[1].replace(/; frame-ancestors [^;]+/, '');
+const csp = (await readFile(assets + '/index.html?workspace=all', 'utf8')).match(/Content-Security-Policy" content="([^"]+)"/)[1].replace(/; frame-ancestors [^;]+/, '');
 const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="${csp}"><link rel="icon" href="data:,"><link rel="stylesheet" href="./styles.css"><link rel="stylesheet" href="./vfx-editor.css"><main id="root"></main><script type="module" src="./host.mjs"></script></html>`;
 const host = `import { mountVfxEditor } from './js/vfx-editor.mjs';
 import { normalizeAsset } from './js/vfx-contract.mjs';

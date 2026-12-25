@@ -49,7 +49,7 @@ const server=createServer(async(req,res)=>{try{
   for(const k of ['content-type','content-range','x-received-bytes','x-upload-complete','accept-ranges'])if(result.headers.has(k))res.setHeader(k,result.headers.get(k));
   res.writeHead(result.status);res.end(body);return;
  }
- const path=resolve(root,'.'+new URL(req.url,'http://localhost').pathname.replace(/\/$/,'/index.html'));
+ const path=resolve(root,'.'+new URL(req.url,'http://localhost').pathname.replace(/\/$/,'/index.html?workspace=all'));
  if(!path.startsWith(root+'/'))throw Error('path');
  const b=await readFile(path);res.setHeader('Content-Type',({'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.wasm':'application/wasm','.css':'text/css','.json':'application/json','.png':'image/png','.jpg':'image/jpeg'})[extname(path)]??'application/octet-stream');res.end(b);
 }catch(e){res.writeHead(500).end(String(e));}});
@@ -59,7 +59,7 @@ try{
  const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true}),errors=[];
  page.on('pageerror',e=>{errors.push(e.message);console.log('PAGE ERROR',e.stack);});page.on('dialog',d=>d.accept());
  await page.addInitScript(()=>{window.NativeBridge={saveExport:(name,mime,data)=>window.lastExport={name,mime,data},chooseImport:()=>{},ready:()=>{}};});
- await page.goto('http://127.0.0.1:'+server.address().port+'/index.html');
+ await page.goto('http://127.0.0.1:'+server.address().port+'/index.html?workspace=all');
  await page.waitForFunction(()=>window.__gap14&&document.querySelector('#preview-state')?.textContent.match(/LIVE VIEWPORT|BUILD SUCCESS/),{},{timeout:120000});
  await page.evaluate(token=>window.__gap14.jobs.configure({url:'/ai-worker',token}),token);
  const panel=page.locator('#gap14-panel');await page.locator('#workspace').selectOption('all');

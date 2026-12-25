@@ -37,7 +37,7 @@ try:
     page.on("dialog",lambda dialog:dialog.accept())
     errors=[]
     page.on("pageerror", lambda error:errors.append(str(error)))
-    page.goto(f"http://127.0.0.1:{server.server_port}/index.html")
+    page.goto(f"http://127.0.0.1:{server.server_port}/index.html?workspace=all")
     page.wait_for_function("()=>window.__gap14 && document.querySelector('#preview-state')?.textContent.match(/LIVE VIEWPORT|BUILD SUCCESS/)",timeout=120000)
     page.locator('#workspace').select_option('all')
     panel=page.locator('#gap14-panel')

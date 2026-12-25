@@ -15,7 +15,7 @@ with sync_playwright() as p:
  def on_dialog(d):
   dialogs.append(d.message);d.accept() if answer['ok'] else d.dismiss()
  page.on('dialog',on_dialog)
- page.goto(f'http://127.0.0.1:{server.server_port}/index.html');page.wait_for_selector('#run-button:enabled');page.wait_for_selector('.scene-item');page.select_option('#workspace','all')
+ page.goto(f'http://127.0.0.1:{server.server_port}/index.html?workspace=all');page.wait_for_selector('#run-button:enabled');page.wait_for_selector('.scene-item');page.select_option('#workspace','all')
  fixture=page.evaluate("""async()=>{
   const T=await import('/vendor/three/build/three.module.js'),{GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
   const {createProject,packProject}=await import('/js/project-core.mjs'),{bytesToBase64}=await import('/js/core.mjs');

@@ -9,7 +9,7 @@ s=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,direct
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path=os.environ.get('CHROMIUM') or shutil.which('chromium'),args=['--no-sandbox','--disable-dev-shm-usage','--enable-unsafe-swiftshader','--use-angle=swiftshader']);page=b.new_page(has_touch=True,viewport={'width':390,'height':844});page.set_default_timeout(90000)
  errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.on('dialog',lambda d:d.accept());page.add_init_script('window.NativeBridge={saveExport:(name,mime,data)=>window.lastExport={name,data}}')
- page.goto(f'http://127.0.0.1:{s.server_port}/index.html');page.wait_for_selector('#run-button:enabled')
+ page.goto(f'http://127.0.0.1:{s.server_port}/index.html?workspace=all');page.wait_for_selector('#run-button:enabled')
  result=page.evaluate('''async()=>{
   const T=await import('/vendor/three/build/three.module.js');const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');const {bytesToBase64}=await import('/js/core.mjs');
   const tex=new T.DataTexture(new Uint8Array([255,0,0,255,0,255,0,255,0,0,255,255,255,255,255,255]),2,2,T.RGBAFormat);

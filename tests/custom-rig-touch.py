@@ -20,7 +20,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
         page.set_default_timeout(16000)
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
-        page.goto(f'http://127.0.0.1:{server.server_port}/index.html')
+        page.goto(f'http://127.0.0.1:{server.server_port}/index.html?workspace=all')
         page.wait_for_selector('.scene-item')
         # Import a Y-up mesh with lowered arms, without any Sculta rig or base metadata.
         bent = os.getenv('SCULTA_BENT_RIG') == '1'

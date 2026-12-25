@@ -23,7 +23,7 @@ try:
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.on('dialog', lambda d: d.accept())
-        page.goto(f'http://127.0.0.1:{server.server_port}/index.html')
+        page.goto(f'http://127.0.0.1:{server.server_port}/index.html?workspace=all')
         page.wait_for_selector('#run-button:enabled')
         page.wait_for_selector('.scene-item')
         page.select_option('#workspace', 'animate')

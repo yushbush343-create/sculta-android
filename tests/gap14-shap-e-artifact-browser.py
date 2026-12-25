@@ -59,7 +59,7 @@ try:
         browser=p.chromium.launch(executable_path=os.getenv('CHROMIUM_EXECUTABLE_PATH') or shutil.which('chromium'),args=['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader'])
         page=browser.new_page(is_mobile=True,has_touch=True,viewport={'width':390,'height':844})
         errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.on('dialog',lambda d:d.accept())
-        page.set_default_timeout(120000);page.goto(f'http://127.0.0.1:{server.server_port}/index.html')
+        page.set_default_timeout(120000);page.goto(f'http://127.0.0.1:{server.server_port}/index.html?workspace=all')
         page.wait_for_selector('.scene-item');page.select_option('#workspace','model')
         page.evaluate('(token)=>window.__gap14.jobs.configure({url:"/ai-worker",token})',token)
         panel=page.locator('#gap14-panel');panel.locator(':scope > summary').tap()

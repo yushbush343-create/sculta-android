@@ -13,7 +13,7 @@ with sync_playwright() as p:
  a,c=ctx.new_page(),ctx.new_page();err=[]
  for page in (a,c):
   page.set_default_timeout(60000);page.on('pageerror',lambda e:err.append(str(e)));page.on('dialog',lambda d:d.accept())
-  page.bring_to_front();page.goto(f'http://127.0.0.1:{server.server_port}/index.html');page.wait_for_selector('#run-button:enabled');page.wait_for_selector('.scene-item')
+  page.bring_to_front();page.goto(f'http://127.0.0.1:{server.server_port}/index.html?workspace=all');page.wait_for_selector('#run-button:enabled');page.wait_for_selector('.scene-item')
   page.bring_to_front();page.locator('#gap16-panel > summary').tap();expect(page.locator('#gap16-rows input[type=checkbox]').first).to_be_visible()
  # Save an exact starting project with stable IDs on host and open it in the second editor.
  a.bring_to_front();a.evaluate("window.NativeBridge={saveExport:(n,m,d)=>window.saved=d}")

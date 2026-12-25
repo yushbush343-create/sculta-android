@@ -12,7 +12,7 @@ with sync_playwright() as p:
  b=p.chromium.launch(executable_path=os.environ.get("CHROMIUM_EXECUTABLE_PATH") or shutil.which("chromium"),args=["--no-sandbox","--enable-unsafe-swiftshader","--use-angle=swiftshader"])
  page=b.new_page(is_mobile=True,has_touch=True,viewport={"width":390,"height":844})
  page.on("pageerror",lambda e:errors.append(str(e)));page.set_default_timeout(90000)
- page.goto(f"http://127.0.0.1:{server.server_port}/index.html");page.wait_for_selector(".scene-item")
+ page.goto(f"http://127.0.0.1:{server.server_port}/index.html?workspace=all");page.wait_for_selector(".scene-item")
  page.select_option("#workspace","model");page.locator(".scene-item").last.tap()
  page.evaluate("""async()=>{const T=await import('/vendor/three/build/three.module.js'),v=window.__gap14.view(),m=v.selectedObject,g=new T.BoxGeometry(),a=new T.MeshStandardMaterial(),b=new T.MeshStandardMaterial({transparent:true,opacity:.5});g.groups.forEach((row,i)=>row.materialIndex=i%2);v.swapSurfaces([{mesh:m,geometry:g,material:[a,b]}]);window.oldMaterial=m.material;window.oldGeometry=g;}""")
  panel=page.locator("#gap14-panel");panel.locator(":scope > summary").tap()

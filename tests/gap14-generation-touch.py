@@ -14,7 +14,7 @@ with sync_playwright() as p:
     page.on("pageerror",lambda e:errors.append(str(e)))
     page.on("dialog",lambda d:d.accept())
     page.set_default_timeout(120000)
-    page.goto(f"http://127.0.0.1:{server.server_port}/index.html")
+    page.goto(f"http://127.0.0.1:{server.server_port}/index.html?workspace=all")
     page.wait_for_selector(".scene-item")
     page.select_option("#workspace","model")
     panel=page.locator("#gap14-panel")

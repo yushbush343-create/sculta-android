@@ -12,7 +12,7 @@ with sync_playwright() as p:
     page=b.new_page(is_mobile=True,has_touch=True,viewport={"width":390,"height":844})
     page.set_default_timeout(120000)
     errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
-    page.goto(f"http://127.0.0.1:{server.server_port}/index.html")
+    page.goto(f"http://127.0.0.1:{server.server_port}/index.html?workspace=all")
     page.wait_for_selector(".scene-item")
     print("Viewport ready",flush=True)
     page.select_option("#workspace","model")

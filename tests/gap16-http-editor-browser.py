@@ -14,7 +14,7 @@ try:
   errors=[]
   for page in (a,b):
    page.set_default_timeout(60000);page.on('pageerror',lambda e:errors.append(str(e)));page.on('dialog',lambda d:d.accept())
-   page.bring_to_front();page.goto(url+'/index.html?devSync=1');page.wait_for_selector('#run-button:enabled');page.wait_for_selector('.scene-item')
+   page.bring_to_front();page.goto(url+'/index.html?devSync=1&workspace=all');page.wait_for_selector('#run-button:enabled');page.wait_for_selector('.scene-item')
    page.locator('#gap16-panel > summary').tap();expect(page.locator('#gap16-rows input[type=checkbox]').first).to_be_visible()
    page.locator('#gap16-dev-sync > summary').tap()
   a.bring_to_front();a.locator('#gap16-rows input[type=checkbox]').first.tap();a.fill('#gap16-value','remote bundle tag');a.tap('#gap16-tags')

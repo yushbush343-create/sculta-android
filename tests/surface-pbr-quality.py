@@ -55,7 +55,7 @@ report={}
 with sync_playwright() as playwright:
     browser=playwright.chromium.launch(executable_path=shutil.which('chromium'),args=['--enable-unsafe-swiftshader','--use-angle=swiftshader'])
     page=browser.new_page()
-    page.goto(f'http://127.0.0.1:{s.server_port}/index.html')
+    page.goto(f'http://127.0.0.1:{s.server_port}/index.html?workspace=all')
     page.evaluate("""async()=>{
       const {SampleLight}=await import('./js/surface-light.mjs');
       const {SurfaceRenderer}=await import('./js/surface-renderer.mjs');

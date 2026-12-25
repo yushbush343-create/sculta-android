@@ -7,7 +7,7 @@ const require=createRequire(import.meta.url);
 const {chromium}=require(process.env.PLAYWRIGHT??'/opt/codex/cua_node/lib/node_modules/playwright');
 const root=resolve('app/src/main/assets');
 const server=createServer(async(req,res)=>{try{
- const path=resolve(root,'.'+new URL(req.url,'http://localhost').pathname.replace(/\/$/,'/index.html'));
+ const path=resolve(root,'.'+new URL(req.url,'http://localhost').pathname.replace(/\/$/,'/index.html?workspace=all'));
  if(!path.startsWith(root+'/'))throw Error('path');
  const b=await readFile(path);res.setHeader('Content-Type',({'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.wasm':'application/wasm','.css':'text/css','.json':'application/json','.png':'image/png','.jpg':'image/jpeg'})[extname(path)]??'application/octet-stream');res.end(b);
  }catch{res.writeHead(404).end();}});
@@ -18,7 +18,7 @@ try{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')console.log('console',m.text().slice(0,400));});
  page.on('dialog',d=>d.accept());
  await page.addInitScript(()=>{window.NativeBridge={saveExport:(name,mime,data)=>{window.lastExport={name,mime,data};},pickFile:()=>{},loadProject:()=>{},ready:()=>{}};});
- await page.goto('http://127.0.0.1:'+server.address().port+'/index.html');
+ await page.goto('http://127.0.0.1:'+server.address().port+'/index.html?workspace=all');
  await page.waitForFunction(()=>document.querySelector('#pg-root .pg-editor'),{},{timeout:45000});
  await page.locator('#procedural > summary').click();
  const panel=page.locator('#pg-root');

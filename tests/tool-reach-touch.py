@@ -30,7 +30,7 @@ with sync_playwright() as p:
     browser = p.chromium.launch(executable_path=os.environ.get('CHROMIUM') or shutil.which('chromium'), args=['--enable-unsafe-swiftshader', '--use-angle=swiftshader'])
     page = browser.new_page(has_touch=True, is_mobile=True, viewport={'width': 390, 'height': 844}); page.set_default_timeout(60000)
     errors = []; page.on('pageerror', lambda e: errors.append(str(e))); page.on('dialog', lambda d: d.accept())
-    page.goto(f'http://127.0.0.1:{server.server_port}/index.html'); page.wait_for_selector('.scene-item'); page.wait_for_selector('#run-button:enabled')
+    page.goto(f'http://127.0.0.1:{server.server_port}/index.html?workspace=all'); page.wait_for_selector('.scene-item'); page.wait_for_selector('#run-button:enabled')
     found, seen = {}, set()
     for space in page.locator('#workspace option').evaluate_all('l=>l.map(o=>o.value)'):
         page.select_option('#workspace', space); page.wait_for_timeout(300); r = page.evaluate(scan); seen |= set(r['seen'])

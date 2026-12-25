@@ -1,4 +1,4 @@
-.al-editor{display:grid;gap:9px;min-width:0;--al-border:#547476;--al-bg:#22363b;--al-fg:#ecf3ef;--al-accent:#8fe5d0;color:var(--al-fg)}
+.al-editor{display:grid;gap:9px;min-width:0;--al-border:#908bb1;--al-bg:#323042;--al-fg:#edecf3;--al-accent:var(--accent);color:var(--al-fg)}
 .al-editor *{box-sizing:border-box}
 .al-editor h3,.al-editor h4,.al-editor p{margin:0;overflow-wrap:anywhere}
 .al-editor label{display:grid;gap:4px;min-width:0}
@@ -14,8 +14,8 @@
 .al-editor .al-card{display:grid;justify-items:start;align-content:start;gap:5px;color:var(--al-fg);background:var(--al-bg);border:1px solid var(--al-border);padding:7px;text-align:left;white-space:normal;border-radius:8px;overflow:hidden}
 .al-card[aria-pressed=true]{outline:2px solid var(--al-accent);outline-offset:-2px}
 .al-card strong,.al-card small{overflow-wrap:anywhere;max-width:100%}
-.al-card small,.al-editor small{color:#c3d5d3;font-size:.8em}
-.al-thumb{width:100%;aspect-ratio:1.32;display:grid;place-items:center;border-radius:5px;background:#12242a;overflow:hidden;color:#c6d7d7;font-size:.76em;line-height:1.3;text-align:center;padding:5px}
+.al-card small,.al-editor small{color:#c5c2d6;font-size:.8em}
+.al-thumb{width:100%;aspect-ratio:1.32;display:grid;place-items:center;border-radius:5px;background:#22212d;overflow:hidden;color:#c7c5d8;font-size:.76em;line-height:1.3;text-align:center;padding:5px}
 .al-thumb img{width:100%;height:100%;object-fit:contain;display:block}
 .al-detail,.al-quota,.al-save{display:grid;gap:8px;border:1px solid var(--al-border);padding:9px;border-radius:8px;min-width:0}
 .al-save summary{min-height:44px;line-height:1.3;display:list-item;padding-top:12px;font-weight:600;cursor:pointer}
@@ -24,7 +24,7 @@
 .al-report{display:grid;gap:7px;min-width:0}
 .al-history-row{display:grid;gap:4px;min-width:0;padding:7px;border:1px solid var(--al-border);border-radius:5px}
 .al-history-row strong{overflow-wrap:anywhere}
-.al-status{background:#233a40;color:#e4f2ed;padding:8px;border-radius:6px}
+.al-status{background:#353346;color:#e8e7ef;padding:8px;border-radius:6px}
 .al-error{background:#492f2a;color:#ffe1c7;padding:6px;border-radius:4px}
 .al-quota progress{width:100%;height:10px}
 @media(min-width:600px){.al-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}

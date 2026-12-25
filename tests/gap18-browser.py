@@ -11,7 +11,7 @@ with sync_playwright() as p:
  b=p.chromium.launch(executable_path=os.environ.get('CHROMIUM') or shutil.which('chromium'),args=['--enable-unsafe-swiftshader','--use-angle=swiftshader','--no-sandbox'])
  page=b.new_page(has_touch=True, viewport={'width':390,'height':844});page.set_default_timeout(30000)
  errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
- page.goto(f'http://127.0.0.1:{s.server_port}/index.html');page.wait_for_selector('#run-button:enabled')
+ page.goto(f'http://127.0.0.1:{s.server_port}/index.html?workspace=all');page.wait_for_selector('#run-button:enabled')
  result=page.evaluate('''async()=>{
  const T=await import('/vendor/three/build/three.module.js');
  const {ScultaViewport}=await import('/js/viewport.mjs');

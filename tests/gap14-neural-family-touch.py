@@ -10,7 +10,7 @@ with sync_playwright() as p:
  b=p.chromium.launch(executable_path=os.environ.get("CHROMIUM_EXECUTABLE_PATH") or shutil.which("chromium"),args=["--no-sandbox","--enable-unsafe-swiftshader","--use-angle=swiftshader"])
  page=b.new_page(is_mobile=True,has_touch=True,viewport={"width":390,"height":844});page.set_default_timeout(120000)
  errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
- page.goto(f"http://127.0.0.1:{server.server_port}/index.html");page.wait_for_selector(".scene-item")
+ page.goto(f"http://127.0.0.1:{server.server_port}/index.html?workspace=all");page.wait_for_selector(".scene-item")
  page.evaluate("""async()=>{
  const T=await import('/vendor/three/build/three.module.js'),{SDXL_ARTIFACT_MODEL,SDXL_ARTIFACT_REVISION}=await import('/js/ai-texture-artifact.mjs'),host=window.__gap14;
  const mesh=new T.Mesh(new T.BoxGeometry(2,2,2),new T.MeshStandardMaterial());mesh.name='Learned family fixture';host.insertMesh(mesh);window.fixtureMesh=mesh;

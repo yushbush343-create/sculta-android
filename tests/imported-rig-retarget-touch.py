@@ -9,7 +9,7 @@ s=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,direct
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path=os.environ.get('CHROMIUM') or shutil.which('chromium'),args=['--no-sandbox','--disable-dev-shm-usage','--enable-unsafe-swiftshader','--use-angle=swiftshader']);page=b.new_page(has_touch=True,viewport={'width':390,'height':844});page.set_default_timeout(90000)
  errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.on('dialog',lambda d:d.accept());page.add_init_script('window.NativeBridge={saveExport:(name,mime,data)=>window.lastExport={name,data},completeMcpRequest:(id,data)=>window.reply=JSON.parse(data)}')
- page.goto(f'http://127.0.0.1:{s.server_port}/index.html');page.wait_for_selector('#run-button:enabled');print('Editor ready',flush=True)
+ page.goto(f'http://127.0.0.1:{s.server_port}/index.html?workspace=all');page.wait_for_selector('#run-button:enabled');print('Editor ready',flush=True)
  page.select_option('#mcp-access','review')
  def call(name,args=None,review=None,ok=True):
   page.evaluate("([name,args])=>{window.reply=null;window.__scultaMcpDispatch('sculta_'+name,args,'test')}",[name,args or {}])

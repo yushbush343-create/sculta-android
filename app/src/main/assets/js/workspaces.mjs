@@ -1,3 +1,4 @@
+import {reveal} from './reveal.mjs';
 import {organization} from './outliner.mjs';
 import {mountWorkspacePreferences,rankCommands} from './gap17-workspace.mjs';
 
@@ -19,6 +20,7 @@ export function bindWorkspaces(view,notify) {
   for(const button of el('guide').querySelectorAll('button[data-target]')){
     button.onclick=()=>{
       const target=el(button.dataset.target);
+      reveal(target);
       target.scrollIntoView({block:'center'});
       target.focus({preventScroll:true});
     };
@@ -114,6 +116,7 @@ export function bindWorkspaces(view,notify) {
       if(command.panel.matches('details'))command.panel.open=true;
       if(command.panel.classList.contains('collapsed-tool'))command.panel.querySelector('.fold-section').click();
     }
+    reveal(command.target);
     const target=command.target,visible=target.getClientRects().length?target:command.panel;
     visible?.scrollIntoView({block:'center'});
     if(visible===target && !target.disabled){

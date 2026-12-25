@@ -13,7 +13,7 @@ with sync_playwright() as p:
     page=browser.new_page(has_touch=True,viewport={'width':390,'height':844});page.set_default_timeout(90000)
     errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.on('dialog',lambda d:d.accept())
     page.add_init_script("window.NativeBridge={saveExport:(n,m,b)=>window.lastExport={name:n,data:b}}")
-    page.goto(f'http://127.0.0.1:{server.server_port}/index.html');page.wait_for_selector('#run-button:enabled')
+    page.goto(f'http://127.0.0.1:{server.server_port}/index.html?workspace=all');page.wait_for_selector('#run-button:enabled')
     glb=page.evaluate('''async()=>{
       const T=await import('/vendor/three/build/three.module.js');
       const {GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');

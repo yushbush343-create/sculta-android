@@ -13,7 +13,7 @@ with sync_playwright() as p:
     page.set_default_timeout(30000);errors=[]
     page.on('pageerror',lambda error:errors.append(str(error)))
     page.on('dialog',lambda dialog:dialog.accept())
-    page.goto('http://127.0.0.1:%s/index.html'%server.server_port)
+    page.goto('http://127.0.0.1:%s/index.html?workspace=all'%server.server_port)
     page.wait_for_selector('#gap16-panel');page.wait_for_selector('#run-button:enabled');page.wait_for_selector('.scene-item')
     page.locator('#gap16-panel > summary').tap();expect(page.locator('#gap16-rows input[type=checkbox]').first).to_be_visible()
     page.locator('#gap16-rows input[type=checkbox]').first.tap()

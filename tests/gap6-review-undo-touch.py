@@ -23,7 +23,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(Quiet, directory=assets)) as 
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.on('dialog', lambda d: d.accept(d.default_value) if d.type == 'prompt' else d.accept())
-        page.goto(f'http://127.0.0.1:{server.server_port}/index.html')
+        page.goto(f'http://127.0.0.1:{server.server_port}/index.html?workspace=all')
         page.wait_for_selector('.scene-item')
         page.wait_for_selector('#run-button:enabled')
         page.evaluate("""async()=>{const {ScultaViewport}=await import('./js/viewport.mjs'),original=ScultaViewport.prototype.setSelection;

@@ -23,7 +23,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.on('dialog', lambda d: d.accept(d.default_value) if d.type == 'prompt' else d.accept())
-        page.goto(f'http://127.0.0.1:{server.server_port}/index.html')
+        page.goto(f'http://127.0.0.1:{server.server_port}/index.html?workspace=all')
         page.wait_for_selector('.scene-item')
         bvh = base64.b64encode((root / 'tests/fixtures/gap6-walk.bvh').read_bytes()).decode()
         # Without a rigged character the BVH still opens as a scene, and its clip can be captured as a source.

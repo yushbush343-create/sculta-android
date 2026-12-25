@@ -10,7 +10,7 @@ threading.Thread(target=server.serve_forever,daemon=True).start()
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path=os.environ.get('CHROMIUM') or shutil.which('chromium'),args=['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader'])
  c=b.new_context(viewport={'width':390,'height':844},has_touch=True);page=c.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)));url=f'http://127.0.0.1:{server.server_port}'
- page.goto(url+'/index.html');page.wait_for_selector('#run-button:enabled')
+ page.goto(url+'/index.html?workspace=all');page.wait_for_selector('#run-button:enabled')
  # Actual application contains explicit archive controls; open a separate normal
  # ScultaViewport with realistic repeated procedural static tiles to avoid
  # depending on default generated shapes/metadata outside the supported scope.

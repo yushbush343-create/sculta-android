@@ -16,7 +16,7 @@ const server=createServer(async(req,res)=>{
    const u=new URL(req.url,backend.url),p=request(u,{method:req.method,headers:req.headers},upstream=>{res.writeHead(upstream.statusCode,upstream.headers);upstream.pipe(res)});
    p.on('error',()=>res.writeHead(502).end());req.pipe(p);return;
   }
-  const path=resolve(root,'.'+url.pathname.replace(/\/$/,'/index.html'));if(!path.startsWith(root+'/'))throw Error('path');
+  const path=resolve(root,'.'+url.pathname.replace(/\/$/,'/index.html?workspace=all'));if(!path.startsWith(root+'/'))throw Error('path');
   const b=await readFile(path);res.setHeader('Content-Type',({'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.wasm':'application/wasm','.css':'text/css','.json':'application/json','.png':'image/png','.jpg':'image/jpeg'})[extname(path)]??'application/octet-stream');res.end(b);
  }catch{res.writeHead(404).end()}
 });
@@ -26,7 +26,7 @@ const baseUrl='http://127.0.0.1:'+server.address().port;
 try{
  const a=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true}),b=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
  const pa=await a.newPage(),pb=await b.newPage();for(const page of [pa,pb])page.on('dialog',d=>d.accept());
- const prepare=async page=>{await page.goto(baseUrl+'/index.html');await page.waitForFunction(()=>['LIVE VIEWPORT','BUILD SUCCESS'].includes(document.querySelector('#preview-state')?.textContent),{},{timeout:60000});};
+ const prepare=async page=>{await page.goto(baseUrl+'/index.html?workspace=all');await page.waitForFunction(()=>['LIVE VIEWPORT','BUILD SUCCESS'].includes(document.querySelector('#preview-state')?.textContent),{},{timeout:60000});};
  await prepare(pa);await prepare(pb);
  async function setup(page){await page.evaluate(async({token})=>{
   const {openAssetLibrary}=await import('/js/asset-library-store.mjs'),{createAssetSyncClient,openAssetSyncJournal,createAssetSyncSession}=await import('/js/asset-library-sync.mjs'),{createRevision,hashBytes,createAssetId}=await import('/js/asset-library-contract.mjs');

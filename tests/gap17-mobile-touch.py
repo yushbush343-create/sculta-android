@@ -17,7 +17,7 @@ with sync_playwright() as p:
     page=b.new_page(has_touch=True,viewport={'width':390,'height':844})
     page.set_default_timeout(45000)
     errors=[];page.on('pageerror',lambda e:(errors.append(str(e)),print('PAGE ERROR',e,flush=True)));page.on('console',lambda m:print('CONSOLE',m.text[:300],flush=True) if m.type in ['error','warning'] else None)
-    page.goto(f'http://127.0.0.1:{server.server_port}/index.html');print('navigated',flush=True)
+    page.goto(f'http://127.0.0.1:{server.server_port}/index.html?workspace=all');print('navigated',flush=True)
     page.wait_for_selector('#gap17-layout');print('mounted',flush=True)
     page.wait_for_selector('.scene-item')
     page.wait_for_selector('#run-button:enabled')

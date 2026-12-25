@@ -75,17 +75,17 @@ def match(rows,key):
             l,t,r,b=box(n)
             if r-l>2 and b-t>2: return n
 def fling(dy,duration):
-    # Swipes use the right edge, away from the canvas.
-    w,h=raw_screen()[:2]
-    adb('shell','input','swipe',str(w-12),str(h//2),str(w-12),str(h//2+dy*h//3),str(duration))
+    # Swipes stay inside the tool sheet, below its header and above the bottom bar.
+    w,h=raw_screen()[:2];y=int(h*(.66 if dy>0 else .88))
+    adb('shell','input','swipe',str(w-12),str(y),str(w-12),str(y+int(dy*h*.22)),str(duration))
 def find(key,scrolls=50):
-    # Use it where it is, else fling to the top of the long page and walk down.
+    # Use it where it is, else fling to the top of the tool sheet and walk down.
     h=raw_screen()[1]
     for attempt in range(scrolls+1):
         node=match(nodes(),key)
         if node:
             l,t,r,b=box(node)
-            if t>h*0.08 and b<h*0.94: return node
+            if key in ('viewport-canvas','project-toggle') or t>h*0.08 and b<h*0.94: return node  # those two never scroll
         if attempt==0:
             for _ in range(15): fling(1,80)
         else: fling(1 if node and box(node)[1]<=h*0.08 else -1,600)
@@ -128,7 +128,7 @@ def interact():
     # The script panel may be closed after a relaunch; the hidden textarea still reports its text.
     has_marker=lambda: any(n.get('resource-id')=='code-editor' and marker in n.get('text','') for n in nodes())
     if not has_marker(): raise RuntimeError('Typed text did not reach the model code editor')
-    screen('edited');tap('checkpoint-save');mark('edit-typed-and-saved',marker=marker)
+    screen('edited');tap('project-toggle');tap('checkpoint-save');tap('project-toggle');mark('edit-typed-and-saved',marker=marker)
     pid=adb('shell','pidof',pkg)
     keys=('accelerometer_rotation','user_rotation')
     saved={k:adb('shell','settings','get','system',k) for k in keys}

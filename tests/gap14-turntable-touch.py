@@ -15,7 +15,7 @@ with sync_playwright() as p:
     page=b.new_page(is_mobile=True,has_touch=True,viewport={"width":390,"height":844})
     page.on("pageerror",lambda e:errors.append(str(e)))
     page.set_default_timeout(90000)
-    page.goto(f"http://127.0.0.1:{server.server_port}/index.html");page.wait_for_selector(".scene-item")
+    page.goto(f"http://127.0.0.1:{server.server_port}/index.html?workspace=all");page.wait_for_selector(".scene-item")
     page.evaluate('window.NativeBridge={...window.NativeBridge,saveExport:(n,m,b)=>window.turntable=b}')
     page.select_option("#workspace","model");page.locator(".scene-item").last.tap()
     panel=page.locator("#gap14-panel")

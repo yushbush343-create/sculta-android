@@ -30,7 +30,7 @@ with sync_playwright() as p:
     page.on("pageerror",lambda e:errors.append(str(e)))
     page.on("dialog",lambda d:d.accept())
     page.add_init_script("window.NativeBridge={saveExport:(n,m,b)=>window.lastExport={name:n,data:b}}")
-    page.goto(f"http://127.0.0.1:{server.server_port}/index.html")
+    page.goto(f"http://127.0.0.1:{server.server_port}/index.html?workspace=all")
     page.wait_for_selector("#run-button:enabled")
     def ingest(name, blob):
         page.evaluate("([n,b])=>window.onNativeImport(n,'application/octet-stream',b)",[name,base64.b64encode(blob).decode()])

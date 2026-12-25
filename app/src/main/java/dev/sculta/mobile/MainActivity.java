@@ -88,12 +88,12 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Window window = getWindow();
-        window.setStatusBarColor(0xFF101417);
-        window.setNavigationBarColor(0xFF101417);
+        window.setStatusBarColor(0xFF282633);
+        window.setNavigationBarColor(0xFF282633);
         window.getDecorView().setSystemUiVisibility(0);
 
         webView = new WebView(this);
-        webView.setBackgroundColor(0xFF101417);
+        webView.setBackgroundColor(0xFF1B1A22);
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);

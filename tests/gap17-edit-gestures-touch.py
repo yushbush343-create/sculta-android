@@ -13,7 +13,7 @@ with sync_playwright() as p:
     page.on('dialog',lambda dialog:dialog.accept())
     page.set_default_timeout(25000)
     errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
-    page.goto(f'http://127.0.0.1:{s.server_port}/index.html')
+    page.goto(f'http://127.0.0.1:{s.server_port}/index.html?workspace=all')
     page.wait_for_selector('.scene-item');page.wait_for_selector('#run-button:enabled')
     page.tap('#reset-button');page.fill('#code-editor','block = box(2,2,2)')
     page.tap('#run-button');page.wait_for_selector('#run-button:enabled')

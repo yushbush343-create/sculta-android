@@ -16,7 +16,7 @@ with sync_playwright() as p:
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.on('dialog', lambda d: d.accept())
-    page.goto(f'http://127.0.0.1:{s.server_port}/index.html')
+    page.goto(f'http://127.0.0.1:{s.server_port}/index.html?workspace=all')
     page.wait_for_selector('.scene-item')
     page.wait_for_selector('#run-button:enabled')
     page.evaluate("window.NativeBridge={saveExport:(n,m,b)=>window.bytes=b}")

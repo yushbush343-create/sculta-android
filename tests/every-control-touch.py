@@ -35,7 +35,7 @@ with sync_playwright() as p:
             page = box['page'] = browser.new_page(has_touch=True, is_mobile=True, viewport={'width': 390, 'height': 844}); page.set_default_timeout(20000)
             page.on('pageerror', lambda e: errors.append(str(e))); page.on('dialog', lambda d: d.accept())
             page.on('console', lambda m: errors.append(m.text) if m.type == 'error' and 'Content Security Policy' not in m.text and 'favicon.ico' not in m.location['url'] else None)
-            page.goto(f'http://127.0.0.1:{server.server_port}/index.html'); page.wait_for_selector('.scene-item'); page.wait_for_selector('#run-button:enabled')
+            page.goto(f'http://127.0.0.1:{server.server_port}/index.html?workspace=all'); page.wait_for_selector('.scene-item'); page.wait_for_selector('#run-button:enabled')
             page.evaluate("()=>{window.NativeBridge=new Proxy({},{get:(o,k)=>k==='then'?undefined:()=>k==='getMcpSettings'?'{}':undefined});}"); page.select_option('#workspace', 'all'); prepare(page)
             return page, page.evaluate(listing)
         page, todo = fresh(); done, renewed, clean = set(), set(), True

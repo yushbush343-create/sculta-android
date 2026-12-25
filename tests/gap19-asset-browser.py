@@ -12,7 +12,7 @@ with sync_playwright() as p:
     page=browser.new_page(viewport={'width':390,'height':844},has_touch=True)
     page.set_default_timeout(30000);errors=[]
     page.on('pageerror',lambda e:(errors.append(str(e)),print('PAGEERROR',e,flush=True)))
-    page.goto('http://127.0.0.1:%d/index.html'%server.server_port);page.wait_for_selector('.scene-item');page.wait_for_selector('#run-button:enabled');page.wait_for_selector('#gap19-panel')
+    page.goto('http://127.0.0.1:%d/index.html?workspace=all'%server.server_port);page.wait_for_selector('.scene-item');page.wait_for_selector('#run-button:enabled');page.wait_for_selector('#gap19-panel')
     page.locator('.scene-item').last.tap();page.select_option('#workspace','model')
     if not page.locator('#library').evaluate('e=>e.open'):page.locator('#library summary').first.tap()
     if not page.locator('#gap19-panel').evaluate('e=>e.open'):page.locator('#gap19-panel summary').first.tap()

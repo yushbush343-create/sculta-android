@@ -12,7 +12,7 @@ with sync_playwright() as p:
  b=p.chromium.launch(executable_path=os.environ.get("CHROMIUM_EXECUTABLE_PATH") or shutil.which("chromium"),args=["--no-sandbox","--enable-unsafe-swiftshader","--use-angle=swiftshader"])
  page=b.new_page(is_mobile=True,has_touch=True,viewport={"width":390,"height":844})
  page.on("pageerror",lambda e:errors.append(str(e)));page.set_default_timeout(90000)
- page.goto(f"http://127.0.0.1:{server.server_port}/index.html");page.wait_for_selector(".scene-item")
+ page.goto(f"http://127.0.0.1:{server.server_port}/index.html?workspace=all");page.wait_for_selector(".scene-item")
  page.select_option("#workspace","model");page.locator(".scene-item").last.tap()
  # Supply four simple UV coordinates if a script-created default has none.
  page.evaluate("""async()=>{const T=await import('/vendor/three/build/three.module.js');const m=window.__gap14.view().selectedObject,g=m.geometry;if(!g.attributes.uv){let p=g.attributes.position;const uv=new Float32Array(p.count*2);g.computeBoundingBox();const box=g.boundingBox;for(let i=0;i<p.count;i++){uv[i*2]=(p.getX(i)-box.min.x)/(box.max.x-box.min.x||1);uv[i*2+1]=(p.getY(i)-box.min.y)/(box.max.y-box.min.y||1);}g.setAttribute('uv',new T.BufferAttribute(uv,2));}}""")
