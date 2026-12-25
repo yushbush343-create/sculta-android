@@ -123,7 +123,7 @@ def interact():
     if ratio<0.01: raise RuntimeError(f'Top view button did not change the screen ({ratio:.4f})')
     mark('touch-tool-button',button='Top',changedPixelRatio=round(ratio,4))
     marker=f'qa{int(time.time())}'
-    tap('gap17-script');adb('shell','input','keyevent','KEYCODE_MOVE_END');adb('shell','input','text','//'+marker);time.sleep(2)
+    tap('gap17-script');adb('shell','input','keyevent','KEYCODE_MOVE_END');adb('shell','input','text',f"'#{marker}'");time.sleep(2)
     if 'mInputShown=true' in adb('shell','dumpsys','input_method'): adb('shell','input','keyevent','KEYCODE_BACK');time.sleep(2)
     # The script panel may be closed after a relaunch; the hidden textarea still reports its text.
     has_marker=lambda: any(n.get('resource-id')=='code-editor' and marker in n.get('text','') for n in nodes())
@@ -157,6 +157,7 @@ def interact():
     if again['pid']==pid: raise RuntimeError('Process was not replaced')
     wait_until(ready,'Editor engine ready after process death',180)
     if not has_marker(): raise RuntimeError('Project draft not recovered after process death')
+    wait_until(lambda:any(n.get('text','').lower()=='build success' for n in nodes()),'Recovered script did not build',60)
     screen('recovered-after-process-death');mark('process-death-recovery',oldPid=pid,newPid=again['pid'])
     find('viewport-canvas')
     samples=[];start=time.monotonic();adb('shell','dumpsys','gfxinfo',pkg,'reset')
