@@ -1,0 +1,16 @@
+{
+  "model": "SegerEnd/SprongMotion-14M",
+  "modelRevision": "f1c84bf0819fc408fd27187c3ecfd323e3e9412c",
+  "modelSha256": "68fbd311a0d7d75f60508b35254171583c85880e7e124140457b57ac84c5de9d",
+  "runtimeRevision": "e11fe9ae04cefdf964345670eea0427e4d0049a3",
+  "librarySha256": "dade8cec7c3e58805e365b569d3a9415c3dc7be873daa12f11b079c46ed06d56",
+  "build": "1.1.0 native exact",
+  "device": "cpu",
+  "prompt": "a person walks forward",
+  "seed": 1,
+  "seconds": 4,
+  "frames": 80,
+  "fps": 20,
+  "elapsedSeconds": 4.75,
+  "artifactSha256": "4b30aea57e7c99ddb53b6daf597d0ae95b066cdf9eb9bc201bd1fc30b341bdff"
+}
