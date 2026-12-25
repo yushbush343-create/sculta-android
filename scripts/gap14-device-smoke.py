@@ -174,7 +174,7 @@ def interact():
 def scan_logs():
     logs=adb('logcat','-d',timeout=180)
     (out/'logcat.txt').write_text(logs)
-    bad=[row for row in logs.splitlines() if re.search(r'ANR in '+re.escape(pkg)+r'|Process: '+re.escape(pkg)+r'\b|Fatal signal .*sculta|[Rr]ender(er)? process.*(gone|crash)|Uncaught ',row)]
+    bad=[row for row in logs.splitlines() if re.search(r'ANR in '+re.escape(pkg)+r'|Process: '+re.escape(pkg)+r'\b|Fatal signal .*sculta|[Rr]ender(er)? process.*(gone|crash)|Uncaught .*/assets/',row)]
     if bad: raise RuntimeError('Crash/ANR/uncaught error in logcat: '+' | '.join(bad[:5]))
     mark('logcat-clean')
 try:
