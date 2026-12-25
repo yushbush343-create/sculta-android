@@ -19,6 +19,7 @@ class Sandbox:
              'PYTHONNOUSERSITE':'1','PYTHONDONTWRITEBYTECODE':'1','OMP_NUM_THREADS':'4'}
         if provider=='sdxl-material' and os.environ.get('SCULTA_SDXL_LICENSE_ACCEPTED')=='1':
             env['SCULTA_SDXL_LICENSE_ACCEPTED']='1'
+        if os.environ.get('SCULTA_AI_ALLOW_CPU')=='1':env['SCULTA_AI_ALLOW_CPU']='1'
         return env
     def command(self, provider, mode, control, files, out):
         executable=shutil.which('bwrap')
@@ -94,7 +95,9 @@ class Sandbox:
             return True,'Linux process and network namespace preflight passed.'
         except (OSError,ValueError,RuntimeError,subprocess.SubprocessError):
             return False,'Linux namespace isolation unavailable; learned inference disabled.'
-    def invoke(self,provider,mode,payload,files=None,out=None,cancelled=lambda:False,timeout=900):
+    def invoke(self,provider,mode,payload,files=None,out=None,cancelled=lambda:False,timeout=None):
+        # CPU inference under the operator opt-in is far slower than the CUDA budget.
+        timeout=timeout or (3600 if os.environ.get('SCULTA_AI_ALLOW_CPU')=='1' else 900)
         files=files or {}
         with tempfile.TemporaryDirectory(prefix='sculta-sandbox-') as directory:
             control=pathlib.Path(directory)

@@ -66,7 +66,7 @@ function learnedSize(origin){
  fail(origin?.model==='openai/shap-e'&&origin.revision===revision&&origin.license==='MIT (model card)'&&
       Number.isInteger(origin.seed)&&origin.seed>=0&&origin.seed<=0x7fffffff&&typeof origin.prompt==='string'&&
       origin.prompt.trim()&&origin.prompt.length<=2000,'Invalid Shap-E model provenance.');
- fail(settings?.weights===revision&&settings.device==='cuda'&&settings.steps===64&&settings.guidance===15&&
+ fail(settings?.weights===revision&&['cuda','cpu'].includes(settings.device)&&settings.steps===64&&settings.guidance===15&&
       ['realistic','stylized','low-poly style'].some(style=>settings.effectivePrompt===origin.prompt.trim()+', '+style)&&
       values(settings.size,3,v=>finite(v)&&v>=.001&&v<=1000),'Invalid Shap-E model settings.');
  return settings.size;
