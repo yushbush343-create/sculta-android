@@ -1,0 +1,76 @@
+name: Gap14 emulator smoke
+
+# Emulator evidence only. It is never a physical-device result.
+on:
+  push:
+    branches: [claude/gap14-android]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gap14-emulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: yushbush343-create/sculta-androidrust
+          ref: 00e82449f6bc806a746f0d839e329c84250fed1c
+          path: sculta-androidrust
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Prepare engine
+        env:
+          SCULTA_RUST_DIR: ${{ github.workspace }}/sculta-androidrust
+        run: ./scripts/prepare-engine.sh
+      - name: Build QA APK
+        run: |
+          export QA_KEYSTORE="$RUNNER_TEMP/qa.jks" QA_KEY_ALIAS=qa QA_KEY_PASSWORD=gap14-throwaway QA_APK="$GITHUB_WORKSPACE/sculta-gap14qa.apk"
+          SDK="$ANDROID_HOME"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" >/dev/null || true
+          keytool -genkeypair -keystore "$QA_KEYSTORE" -alias qa -storepass "$QA_KEY_PASSWORD" -keypass "$QA_KEY_PASSWORD" -keyalg RSA -validity 2 -dname CN=gap14qa
+          ANDROID_PLATFORM_JAR="$SDK/platforms/android-35/android.jar" ANDROID_BUILD_TOOLS="$SDK/build-tools/35.0.0" ./scripts/gap14-qa-apk.sh
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Emulator smoke
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt" APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner" python3 scripts/gap14-device-smoke.py --apk sculta-gap14qa.apk --serial emulator-5554 --allow-install --interact --minutes 4 --output gap14-emulator-evidence
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: gap14-emulator-evidence
+          path: |
+            gap14-emulator-evidence
+            sculta-gap14qa.apk
+          if-no-files-found: warn
+          retention-days: 14
