@@ -96,13 +96,13 @@ def center(node):
 def tap(key):
     x,y=center(find(key));adb('shell','input','tap',str(x),str(y));time.sleep(2)
 def ready(): return any('Local engine ready' in (n.get('text','')+n.get('content-desc','')) for n in nodes())
-def pss():
-    rows=adb('shell','dumpsys','meminfo',timeout=180)
+def parse_pss(rows,pkg):
     block=rows.split('Total PSS by process:',1)[-1].split('Total PSS by OOM',1)[0]
     hits=re.findall(r'([\d,]+)K: (\S+)',block)
     app=sum(int(k.replace(',','')) for k,n in hits if n==pkg)
     web=sum(int(k.replace(',','')) for k,n in hits if 'sandboxed_process' in n)
     return {'appPssKb':app,'webviewRendererPssKb':web}
+def pss(): return parse_pss(adb('shell','dumpsys','meminfo',timeout=180),pkg)
 def thermal():
     temp=re.search(r'temperature: (\d+)',adb('shell','dumpsys','battery'))
     state=re.search(r'Thermal Status: (\d+)',adb('shell','dumpsys','thermalservice'))
@@ -171,10 +171,12 @@ def interact():
     screen('after-sustained-use')
     if adb('shell','pidof',pkg)!=again['pid']: raise RuntimeError('App process died during sustained use')
     mark('sustained-use',samples=len(samples),first=samples[0],last=samples[-1])
+def bad_rows(logs,pkg):
+    return [row for row in logs.splitlines() if re.search(r'ANR in '+re.escape(pkg)+r'|Process: '+re.escape(pkg)+r'\b|Fatal signal .*sculta|[Rr]ender(er)? process.*(gone|crash)|Uncaught .*/assets/',row)]
 def scan_logs():
     logs=adb('logcat','-d',timeout=180)
     (out/'logcat.txt').write_text(logs)
-    bad=[row for row in logs.splitlines() if re.search(r'ANR in '+re.escape(pkg)+r'|Process: '+re.escape(pkg)+r'\b|Fatal signal .*sculta|[Rr]ender(er)? process.*(gone|crash)|Uncaught .*/assets/',row)]
+    bad=bad_rows(logs,pkg)
     if bad: raise RuntimeError('Crash/ANR/uncaught error in logcat: '+' | '.join(bad[:5]))
     mark('logcat-clean')
 try:

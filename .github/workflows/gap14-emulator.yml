@@ -4,6 +4,7 @@ name: Gap14 emulator smoke
 on:
   push:
     branches: [claude/gap14-android]
+    paths: [app/**, scripts/gap14-device-smoke.py, scripts/gap14-qa-apk.sh, scripts/prepare-*, tests/gap14-device-smoke-tool.test.py, .github/workflows/gap14-emulator.yml]
   workflow_dispatch:
 
 permissions:
@@ -38,6 +39,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - name: Harness self-check
+        run: python3 tests/gap14-device-smoke-tool.test.py
       - name: Prepare engine
         env:
           SCULTA_RUST_DIR: ${{ github.workspace }}/sculta-androidrust
