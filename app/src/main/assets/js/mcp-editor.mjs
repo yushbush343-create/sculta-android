@@ -138,19 +138,20 @@ export function bindMcpEditor({view,context,prepareSurface,snapshot,restore,refr
       if(name.startsWith('sculta_vfx_')) return runVfxMcpTool(name,args);
       return executeScultaTool(name,args,{...context,command:(n,a)=>command(view(),n,a,granted,prepareSurface)});
     },
-    changed(available){
+    changed(available,edited){
       undo.disabled=!available;
       if(modal.open){
         modal.close();
         el('review-data').textContent='';
-        refresh();
-      }
+      }else if(!edited)return;
+      refresh();
     }
   });
   mode.value='read';
   mode.onchange=()=>{access.revoke();deny?.();};
-  window.addEventListener('sculta-disconnected',()=>{
-    if(mode.value==='review') mode.value='read';
+  window.addEventListener('sculta-disconnected',event=>{
+    // Always allow survives a dropped connection; stopping, a new code or an error ends it.
+    if(mode.value==='review'||(mode.value==='always'&&event.detail!=='reconnecting')) mode.value='read';
     mode.onchange();
   });
   undo.onclick=async()=>{

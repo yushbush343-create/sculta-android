@@ -55,7 +55,7 @@ Use **Replace code and disconnect** to stop the phone and replace its private co
 
 ### MCP permissions and rollback (Phase 38)
 
-The phone starts in **Read only**. A paired client can read scripts, images and project data. Choose **Disabled** to block project access or **Review each edit** to allow one request at a time. Review the target and arguments on the phone. Decline or let the dialog expire after 30 seconds to leave the scene unchanged. Disconnecting cancels a pending review.
+The phone starts in **Read only**. A paired client can read scripts, images and project data. Choose **No access** to block project access, **Review each edit** to allow one request at a time, or **Always allow edits** to let the paired client edit without asking. Always allow ends when you stop the connection, change the Connect Code, hit a connection error or close the app. It survives a reconnect. Review the target and arguments on the phone. Decline or let the dialog expire after 30 seconds to leave the scene unchanged. Disconnecting cancels a pending review.
 
 Use **Roll back** to restore the project saved just before the last successful MCP edit, including selection changes. This replaces any newer edits and resets the ordinary undo history. The backup is held in memory and disappears on reload. Save an independent project file before a long session.
 

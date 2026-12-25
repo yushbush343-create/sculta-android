@@ -43,7 +43,7 @@ function readNativeSettings() {
 
 function showState(state) {
   if(['stopped','rotated','error','reconnecting'].includes(state.state))
-    window.dispatchEvent(new Event('sculta-disconnected'));
+    window.dispatchEvent(new CustomEvent('sculta-disconnected',{detail:state.state}));
   if (state.state === 'rotated') readNativeSettings();
   const labels = {
     rotated: 'OFFLINE',

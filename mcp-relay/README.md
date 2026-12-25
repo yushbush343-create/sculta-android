@@ -80,7 +80,7 @@ The relay advertises 23 phone tools in addition to session pairing. Check `scult
 | Inspect output | `sculta_render`, `sculta_export` |
 | Recover changes | `sculta_undo`, `sculta_redo`, `sculta_rollback` |
 
-**Phone policy.** Disabled permits capability discovery only. Read only permits reads and argument previews. It includes project and script downloads. Review each edit requires one local decision for every write, including legacy writes and rollback. The client cannot grant approval. A request expires after 30 seconds. Reconnects reset review access. After a transport timeout, inspect the current state before retrying.
+**Phone policy.** No access permits capability discovery only. Read only permits reads and argument previews. It includes project and script downloads. Review each edit requires one local decision for every write, including legacy writes and rollback. The client cannot grant approval. A request expires after 30 seconds. Always allow edits skips that decision until the connection stops, fails or the app closes. Reconnects reset review access but not always allow. After a transport timeout, inspect the current state before retrying.
 
 **Typical edit.** Call `sculta_scene` and use the mesh UUID with `sculta_select`. Pass `previewOnly: true` to an editing tool to review its parameters and target without executing it. Remove that flag to request a phone decision. The phone shows before and after values for transforms. Other previews describe the operation and its parameters. Re-query mesh IDs after a rebuild, rig or rollback.
 
