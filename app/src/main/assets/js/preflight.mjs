@@ -106,8 +106,7 @@ export function preflight(view,format,selected="",faceBones=false) {
         if(binary&&['metalnessMap','roughnessMap'].includes(slot))try{validateFbxScalarTexture(tex);}catch(e){error(e.message);}
         if(binary)try{fbxTextureTransform(tex);}catch(e){error(e.message);}
         if(!tex.image?.width||!tex.image?.height) error(slot+' image unavailable.');
-        else if(studio&&Math.max(tex.image.width,tex.image.height)>ROBLOX_LIMITS.maxTextureSize)error(slot+' texture exceeds 2,048 pixels. Resize for Studio.');
-        else if(studio&&Math.max(tex.image.width,tex.image.height)>1024) warn(slot+' texture exceeds 1,024 pixels. Roblox supports up to 1024x1024; resize before upload.');
+        else if(studio&&Math.max(tex.image.width,tex.image.height)>ROBLOX_LIMITS.maxTextureSize)error(slot+' texture exceeds 4,096 pixels. Resize for Studio.');
         if(!g.attributes[tex.channel?'uv'+tex.channel:'uv']) error(slot+' needs a UV map. Unwrap first.');
       }
     }
