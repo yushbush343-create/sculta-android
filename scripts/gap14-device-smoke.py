@@ -119,7 +119,7 @@ def interact():
     if ratio<0.01: raise RuntimeError(f'Top view button did not change the screen ({ratio:.4f})')
     mark('touch-tool-button',button='Top',changedPixelRatio=round(ratio,4))
     marker=f'qa{int(time.time())}'
-    tap('Script');tap('code-editor');adb('shell','input','keyevent','KEYCODE_MOVE_END');adb('shell','input','text','//'+marker);time.sleep(2)
+    tap('gap17-script');adb('shell','input','keyevent','KEYCODE_MOVE_END');adb('shell','input','text','//'+marker);time.sleep(2)
     if 'mInputShown=true' in adb('shell','dumpsys','input_method'): adb('shell','input','keyevent','KEYCODE_BACK');time.sleep(2)
     # The script panel may be closed after a relaunch; the hidden textarea still reports its text.
     has_marker=lambda: any(n.get('resource-id')=='code-editor' and marker in n.get('text','') for n in nodes())
