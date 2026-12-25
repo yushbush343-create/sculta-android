@@ -1,14 +1,31 @@
-import base64,functools,http.server,json,shutil,threading,sys
+import os,base64,functools,http.server,json,shutil,threading,sys
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 S=Path(__file__).parent; out=S/'out'
+import urllib.request,urllib.error
+WPORT=int(os.environ['WPORT'])
 class Q(http.server.SimpleHTTPRequestHandler):
     def log_message(self,*a):pass
+    def forward(self):
+        body=self.rfile.read(int(self.headers.get('Content-Length') or 0)) or None
+        h={k:v for k,v in self.headers.items() if k.lower() in ('authorization','content-type','content-range','range','x-content-sha256','x-chunk-sha256','upload-offset')}
+        req=urllib.request.Request(f'http://127.0.0.1:{WPORT}'+self.path[len('/ai-worker'):],data=body,headers=h,method=self.command)
+        try: r=urllib.request.urlopen(req,timeout=120)
+        except urllib.error.HTTPError as e: r=e
+        data=r.read();self.send_response(r.status)
+        for k,v in r.headers.items():
+            if k.lower() not in ('content-length','server','date','connection','transfer-encoding'):self.send_header(k,v)
+        self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
+    def do_GET(self):
+        return self.forward() if self.path.startswith('/ai-worker/') else super().do_GET()
+    def do_POST(self):self.forward()
+    def do_PUT(self):self.forward()
+    def do_DELETE(self):self.forward()
 srv=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Q,directory=str(S/'app')))
 threading.Thread(target=srv.serve_forever,daemon=True).start()
 # track dump from real editor state; NaN count and local rotation angles
 TRACKS="""()=>{const v=window.__gap14.view(),s=v.riggedMeshes.get(v.selectedObject);const o=[...s.tracks.values()].map(t=>[t.objectId,t.keyframes.map(k=>[k.time,k.transform.position,k.transform.quaternion])]);o.sort((a,b)=>a[0]<b[0]?-1:1);return o}"""
-results={};import os
+PROMPTS={'walk':'a person walks forward','wave':'waves with the right hand'};results={};import os
 FEET=bool(os.environ.get('FEET'));JSON=bool(os.environ.get('JSON'));SUF='_feet' if FEET else ''
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path=shutil.which('chromium') or '/opt/pw-browsers/chromium',args=['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader'])
@@ -30,12 +47,15 @@ with sync_playwright() as p:
         page.wait_for_function("()=>window.__gap14.view()?.modelRoot?.getObjectByName('Body')?.isSkinnedMesh&&window.__gap14.view().riggedMeshes.size>0&&!window.__gap14.busy()")
         mo=panel.locator('details').filter(has=page.locator('summary',has_text='Rig & motion')).first;openit(mo)
         page.evaluate("()=>{const v=window.__gap14.view();v.selectObject(v.modelRoot.getObjectByName('Body').uuid);}")
-        mo.get_by_label('Review external SprongMotion-format BVH').check()
-        if JSON: mo.get_by_label('Review external SprongMotion-format BVH').uncheck()
-        if FEET: mo.get_by_label('Lock feet during walk/reference').check()
-        mo.get_by_label('Reference BVH, GLB, FBX').set_input_files(str(out/(name+('.json' if JSON else '.bvh'))))
-        mo.get_by_role('button',name='Retarget reference motion').tap()
-        page.wait_for_function("()=>[...document.querySelectorAll('#gap14-root pre')].some(p=>/external-format-compatible|tracks|rror/.test(p.textContent))")
+        wa=panel.locator('details').filter(has=page.locator('summary',has_text='Worker & automation')).first;openit(wa)
+        wa.get_by_placeholder('Worker token').fill(os.environ['TOKEN']);wa.get_by_label('Allow files to be processed by this exact worker').check()
+        wa.get_by_role('button',name='Connect worker').tap();page.wait_for_timeout(1500)
+        openit(mo)
+        page.evaluate("()=>{const v=window.__gap14.view();v.selectObject(v.modelRoot.getObjectByName('Body').uuid);}")
+        mo.get_by_label('Local motion prompt').fill(PROMPTS[name]);mo.get_by_label('Worker motion seed').fill('1')
+        mo.get_by_role('button',name='Generate motion on worker').tap()
+        page.wait_for_function("()=>[...document.querySelectorAll('#gap14-root pre')].some(p=>/workerArtifact|rror|Cancel|no available|failed/.test(p.textContent))",timeout=180000)
+        print('apply',mo.locator('pre').text_content()[:900] if 'workerArtifact' not in mo.locator('pre').text_content() else json.loads(mo.locator('pre').text_content())['workerArtifact'])
         r={'apply':mo.locator('pre').text_content()}
         applied=page.evaluate(TRACKS)
         hist=page.evaluate("()=>{const v=window.__gap14.view(),s=v.riggedMeshes.get(v.selectedObject);const n=s.tracks.size;v.stepHistory('undo');const u=s.tracks.size;v.stepHistory('redo');return [n,u,s.tracks.size]}")
@@ -50,7 +70,7 @@ with sync_playwright() as p:
         print('cam',page.evaluate("()=>{const v=window.__gap14.view(),c=v.camera,o=v.controls;if(!c||!o)return false;o.target.set(0,.8,1.2);c.position.set(6.5,2.2,1.2);c.lookAt(o.target);o.update();v.requestRender?.();return true}"))
         for i in range(8):
             page.evaluate("t=>window.__gap14.view().seekAnimation(t)",dur*i/7);page.wait_for_timeout(400)
-            page.locator('canvas').first.screenshot(path=str(out/f'{name}{SUF}_f{i}.png'))
+            page.locator('canvas').first.screenshot(path=str(out/f'{name}_worker_f{i}.png'))
         # edit one keyframe through the approved MCP tools, then undo
         page.evaluate('()=>window.__gap14.view().seekAnimation(0)')
         page.select_option('#mcp-access','review')
@@ -92,6 +112,6 @@ with sync_playwright() as p:
         r['nonfinite']=sum(1 for _,ks in applied for k in ks for v in [k[0],*k[1],*k[2]] if not isinstance(v,(int,float)) or not math.isfinite(v))
         r['tracks']=len(applied);r['errors']=errors
         results[name]=r;page.close();print(name,json.dumps({k:v for k,v in r.items() if k not in('apply','diagnose')}),flush=True)
-        (out/f'{name}{SUF}.result.json').write_text(json.dumps(r,indent=1))
+        (out/f'{name}_worker.result.json').write_text(json.dumps(r,indent=1))
     b.close()
 srv.shutdown()

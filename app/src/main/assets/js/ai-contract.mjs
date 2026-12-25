@@ -1,7 +1,7 @@
 // Shared Gap 14 contracts. No DOM, network or editor access.
 export const AI_VERSION=1;
 export const JOB_STATES=['queued','running','succeeded','failed','cancelled','interrupted'];
-export const OPERATIONS=['text-to-3d','text-to-image','image-to-3d','multiview-to-3d','texture','motion','critique','retopo'];
+export const OPERATIONS=['text-to-3d','text-to-image','image-to-3d','multiview-to-3d','texture','motion','text-to-motion','critique','retopo'];
 export const ASSET_KINDS=['mesh','splat','image','motion','report'];
 const ID=/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/,SHA=/^[0-9a-f]{64}$/;
 const plain=x=>!!x&&typeof x==='object'&&!Array.isArray(x)&&(Object.getPrototypeOf(x)===Object.prototype||Object.getPrototypeOf(x)===null);

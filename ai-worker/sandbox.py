@@ -1,10 +1,10 @@
 """Fail-closed Linux bubblewrap runner for reviewed learned provider adapters."""
-import json, os, pathlib, shutil, signal, subprocess, sys, tempfile, time
+import json, os, pathlib, re, shutil, signal, subprocess, sys, tempfile, time
 
 class SandboxError(RuntimeError): pass
 
-ADAPTERS={'shap-e':'generation_shap_e','triposr':'reconstruction_triposr','sdxl-material':'texture_sdxl'}
-PATHS={'shap-e':('SCULTA_SHAPE_E_SNAPSHOT',),'triposr':('SCULTA_TRIPOSR_CODE','SCULTA_TRIPOSR_SNAPSHOT'),'sdxl-material':('SCULTA_SDXL_SNAPSHOT',)}
+ADAPTERS={'shap-e':'generation_shap_e','triposr':'reconstruction_triposr','sdxl-material':'texture_sdxl','sprong-motion':'motion_sprong'}
+PATHS={'shap-e':('SCULTA_SHAPE_E_SNAPSHOT',),'triposr':('SCULTA_TRIPOSR_CODE','SCULTA_TRIPOSR_SNAPSHOT'),'sdxl-material':('SCULTA_SDXL_SNAPSHOT',),'sprong-motion':('SCULTA_SPRONG_DIR',)}
 MAX_REPLY=32768
 MAX_JOB_BYTES=128*1024**2
 MAX_JOB_FILES=72
@@ -19,6 +19,8 @@ class Sandbox:
              'PYTHONNOUSERSITE':'1','PYTHONDONTWRITEBYTECODE':'1','OMP_NUM_THREADS':'4'}
         if provider=='sdxl-material' and os.environ.get('SCULTA_SDXL_LICENSE_ACCEPTED')=='1':
             env['SCULTA_SDXL_LICENSE_ACCEPTED']='1'
+        if provider=='sprong-motion' and re.fullmatch(r'[0-9a-f]{64}',os.environ.get('SCULTA_SPRONG_BINARY_SHA256','')):
+            env['SCULTA_SPRONG_BINARY_SHA256']=os.environ['SCULTA_SPRONG_BINARY_SHA256']
         return env
     def command(self, provider, mode, control, files, out):
         executable=shutil.which('bwrap')

@@ -238,7 +238,7 @@ class WorkerTest(unittest.TestCase):
             w=Worker(self.root/'realregistry',TOKEN)
             try:
                 providers={p['id']:p for p in w.health()['providers']}
-                for name in ('shap-e','triposr','sdxl-material'):
+                for name in ('shap-e','triposr','sdxl-material','sprong-motion'):
                     self.assertFalse(providers[name]['available'],name)
                     self.assertEqual(providers[name]['inferenceVerified'],False)
                     self.assertIn('declaredRequirements',providers[name])

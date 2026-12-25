@@ -1,4 +1,4 @@
-/* Driver for the pinned SprongMotion runtime: model prompt seconds seed out.bvh. Built by gap14-generate-sprong.py. */
+/* Driver for the pinned SprongMotion runtime: model prompt seconds seed out.bvh. Build: docs/gap14-learned-motion.md. */
 #include <stdio.h>
 #include <stdlib.h>
 #include "sprongmotion.h"
