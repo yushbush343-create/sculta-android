@@ -299,8 +299,6 @@ class ShapEProvider:
         colors=None
         if all(k in channels for k in ("R","G","B")):
             colors=np.stack([channels[k].detach().cpu().float().numpy().reshape(-1) for k in ("R","G","B")],axis=-1)
-        # Shap-E is Z-up, the editor is Y-up: rotate -90 degrees about X (keeps winding).
-        vertices=vertices[:,[0,2,1]]*np.asarray([1,1,-1],dtype=vertices.dtype)
         resultdoc,metrics=_normalize_mesh(vertices,indices,colors,size,seed)
         if cancelled(): raise RuntimeError("Cancelled")
         filename="asset.mesh.json"
