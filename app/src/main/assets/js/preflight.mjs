@@ -107,6 +107,7 @@ export function preflight(view,format,selected="",faceBones=false) {
         if(binary)try{fbxTextureTransform(tex);}catch(e){error(e.message);}
         if(!tex.image?.width||!tex.image?.height) error(slot+' image unavailable.');
         else if(studio&&Math.max(tex.image.width,tex.image.height)>ROBLOX_LIMITS.maxTextureSize)error(slot+' texture exceeds 2,048 pixels. Resize for Studio.');
+        else if(studio&&Math.max(tex.image.width,tex.image.height)>1024) warn(slot+' texture exceeds 1,024 pixels. Roblox supports up to 1024x1024; resize before upload.');
         if(!g.attributes[tex.channel?'uv'+tex.channel:'uv']) error(slot+' needs a UV map. Unwrap first.');
       }
     }
@@ -126,6 +127,7 @@ export function preflight(view,format,selected="",faceBones=false) {
       if(studio&&joints.some(b=>b.name&&b.name.length>100)) warn('Bone name exceeds Roblox 100-character EditableMesh limit.');
       if(studio&&roots.some(b=>b.position.length()>1e-5)) warn('Root pivot is off the origin.');
       if(studio&&joints.some(b=>b.scale.toArray().some(x=>Math.abs(x-1)>1e-5)||Math.abs(b.quaternion.w)<.99999)) warn('Check frozen joint transforms in bind pose.');
+      if(studio&&(g.attributes.JOINTS_1||g.attributes.joints_1)) error('More than four influences per vertex. Reduce to four for Studio.');
       if(w?.count!==p.count||j?.count!==p.count||w.itemSize!==4||j.itemSize!==4) error('Need four skin slots per vertex.');
       else {
         let rootWeight=false;
