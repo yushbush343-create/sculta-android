@@ -31,7 +31,7 @@ with sync_playwright() as p:
  target=browser.new_page(viewport={'width':390,'height':844},has_touch=True);err=[]
  for page in (source,target):
   page.set_default_timeout(60000);page.on('pageerror',lambda e:err.append(str(e)));page.on('dialog',lambda d:d.accept())
-  page.bring_to_front();page.goto(f'http://127.0.0.1:{server.server_port}/index.html');page.wait_for_selector('#run-button:enabled')
+  page.bring_to_front();page.goto(f'http://127.0.0.1:{server.server_port}/index.html?workspace=all');page.wait_for_selector('#run-button:enabled')
   page.tap('#reset-button');page.fill('#code-editor','block = box(2,2,2)');page.tap('#run-button');page.wait_for_selector('#run-button:enabled')
   page.select_option('#workspace','model');page.locator('.scene-item').last.tap()
  source.bring_to_front();edit_face(source,.2);src1=export(source,'scultaproject');pos1=glb_snapshot(export(source,'glb'))[0]

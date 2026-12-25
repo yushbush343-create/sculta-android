@@ -6,7 +6,7 @@ let initialized=false;
 import * as T from '../vendor/three/build/three.module.js';
 
 const palettes={
-  neutral:[0xffffff,0x8bcbb6,0xdcecff,0x11181b],
+  neutral:[0xffffff,0x8bcbb6,0xdcecff,0x1b1a22],
   warm:[0xffd19b,0x9cbfff,0xffebcf,0x291e19],
   cool:[0xb9dfff,0x88aaf0,0xdaefff,0x101b30]
 };
@@ -77,12 +77,18 @@ export class Studio {
     this.skin=new SkinPreview(T.ShaderChunk.lights_physical_pars_fragment);
     this.hemi=new T.HemisphereLight(0xdcecff,0x29352f,2.1);
     this.lights=[new T.DirectionalLight(),new T.DirectionalLight(),new T.DirectionalLight()];
+    // A soft pool of shade under the model, so it reads as resting on the bench.
+    const n=64,shade=new Uint8Array(n*n*4);
+    for(let i=0;i<n*n;i++){const d=Math.hypot(i%n-31.5,(i/n|0)-31.5)/32;shade[i*4+3]=150*Math.max(0,1-d)**1.6;}
+    const map=new T.DataTexture(shade,n,n);map.magFilter=T.LinearFilter;map.needsUpdate=true;
+    this.contact=new T.Mesh(new T.PlaneGeometry(),new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,toneMapped:false}));
+    this.contact.rotation.x=-Math.PI/2;this.contact.raycast=()=>{};
     this.floor=new T.Mesh(new T.PlaneGeometry(),new T.MeshStandardMaterial({color:0x586064,roughness:.96}));
     this.floor.rotation.x=-Math.PI/2;
     this.floor.receiveShadow=true;
     this.lights[0].shadow.mapSize.set(512,512);
     this.lights[0].shadow.bias=-.0003;
-    view.scene.add(this.hemi,...this.lights,...this.lights.map(l=>l.target),this.floor);
+    view.scene.add(this.hemi,...this.lights,...this.lights.map(l=>l.target),this.floor,this.contact);
     this.modes={solid:new T.MeshLambertMaterial({color:0xafbfc8,side:T.DoubleSide}),clay:clay()};
     this.options={...defaults};
     this.update({});
@@ -111,6 +117,10 @@ export class Studio {
     const r=Math.max(sphere.radius,.01), center=sphere.center;
     this.floor.visible=o.ground&&!box.isEmpty();
     grid.visible=!this.floor.visible;
+    const size=box.getSize(new T.Vector3());
+    this.contact.visible=!box.isEmpty()&&!this.floor.visible;
+    this.contact.scale.set(Math.max(size.x*1.5,r*.4),Math.max(size.z*1.5,r*.4),1);
+    this.contact.position.set(center.x,box.isEmpty()?0:box.min.y-r*.004,center.z);
     this.floor.scale.setScalar(8*r);
     this.floor.position.copy(center);
     if(!box.isEmpty()) this.floor.position.y=box.min.y-r*.003;
@@ -179,6 +189,7 @@ export class Studio {
     this.modes.clay.matcap.dispose();
     this.modes.clay.dispose();
     this.modes.solid.dispose();
+    this.contact.geometry.dispose();this.contact.material.map.dispose();this.contact.material.dispose();
     this.floor.geometry.dispose();
     this.floor.material.dispose();
     this.lights.forEach(l=>l.dispose());

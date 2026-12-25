@@ -8,7 +8,7 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
 server=http.server.ThreadingHTTPServer(("127.0.0.1",0),functools.partial(Quiet,directory=str(assets)));threading.Thread(target=server.serve_forever,daemon=True).start()
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path=os.environ.get("CHROMIUM_EXECUTABLE_PATH") or shutil.which("chromium"),args=["--no-sandbox","--enable-unsafe-swiftshader","--use-angle=swiftshader"])
- page=b.new_page(is_mobile=True,has_touch=True,viewport={"width":390,"height":844});page.goto(f"http://127.0.0.1:{server.server_port}/index.html");page.wait_for_selector(".scene-item")
+ page=b.new_page(is_mobile=True,has_touch=True,viewport={"width":390,"height":844});page.goto(f"http://127.0.0.1:{server.server_port}/index.html?workspace=all");page.wait_for_selector(".scene-item")
  result=page.evaluate("""async()=>{const T=await import('/vendor/three/build/three.module.js'),{compareETCPreview}=await import('/js/ai-texture-etc-preview.mjs');
  let levels=[];for(let n=128;n;n>>=1){const data=new Uint8Array(8*Math.ceil(n/4)**2);for(let i=4;i<data.length;i+=8){data[i]=255;data[i+1]=255;}levels.push({width:n,height:n,data});}
  const source=new Uint8Array(128*128*4);for(let i=3;i<source.length;i+=4)source[i]=255;

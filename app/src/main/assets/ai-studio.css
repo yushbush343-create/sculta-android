@@ -1,15 +1,15 @@
 /* Inherited palette and spacing; spacious touch targets, scoped to AI Studio. */
 #gap14-root { display:grid; gap:10px; min-width:0; }
-#gap14-root > details { border:1px solid #3a444b; border-radius:8px; padding:8px; min-width:0; }
+#gap14-root > details { border:1px solid #46435c; border-radius:8px; padding:8px; min-width:0; }
 #gap14-root summary { cursor:pointer; padding:10px 4px; min-height:42px; font-weight:600; }
 #gap14-root label { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0; min-width:0; }
 #gap14-root input:not([type="checkbox"]):not([type="radio"]), #gap14-root textarea, #gap14-root select {
-  min-width:0; max-width:100%; min-height:42px; background:#171d22; color:#f0f4f5; border:1px solid #53616a; border-radius:5px; padding:8px;
+  min-width:0; max-width:100%; min-height:42px; background:#211f2b; color:#f1f0f5; border:1px solid #908bb1; border-radius:5px; padding:8px;
 }
 #gap14-root textarea { width:100%; min-height:92px; resize:vertical; }
 #gap14-root input[type="checkbox"], #gap14-root input[type="radio"] { width:20px; height:20px; }
 #gap14-root button { min-height:44px; padding:8px 12px; margin:4px 4px 4px 0; max-width:100%; }
-#gap14-root input:focus-visible, #gap14-root button:focus-visible, #gap14-root summary:focus-visible { outline:2px solid #80dddc; outline-offset:3px; }
+#gap14-root input:focus-visible, #gap14-root button:focus-visible, #gap14-root summary:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
 #gap14-root canvas, #gap14-root img, #gap14-root video { max-width:100%; height:auto; border-radius:5px; }
 #gap14-root pre, #gap14-root p { overflow-wrap:anywhere; white-space:pre-wrap; }
 #gap14-root p { margin:8px 0; line-height:1.5; font-size:13px; }

@@ -20,7 +20,7 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(SimpleHTTPRequestHandler,direct
         errors=[]
         page.on('pageerror',lambda error: errors.append(str(error)))
         page.on('dialog',lambda dialog: dialog.accept())
-        page.goto(f'http://127.0.0.1:{server.server_port}/index.html')
+        page.goto(f'http://127.0.0.1:{server.server_port}/index.html?workspace=all')
         page.wait_for_selector('.scene-item')
         page.evaluate("window.NativeBridge={saveExport:(n,m,b)=>window.groomBytes=b}")
         def save(action):

@@ -1,3 +1,4 @@
+import {reveal} from './reveal.mjs';
 // Gap 14: the existing sculpted human and creature generators are the local,
 // editable provider. This is a constrained recipe builder, not neural inference.
 import {CONTROLS,DEFAULTS,toSpec,fromSpec} from './person-controls.mjs';
@@ -195,7 +196,7 @@ export function mount(root,host){
   recall.click();
   const message=document.getElementById('original-recipe-status')?.textContent??'';
   need(message.startsWith('Settings restored.'),message||'Could not recall this appearance recipe.');
-  panel.scrollIntoView({block:'start'});
+  reveal(panel);panel.scrollIntoView({block:'start'});
   recall.focus({preventScroll:true});
   return {recalled:true,message:'Appearance settings loaded in Person generator. Changing controls does not alter the existing scene; Create rigged character requires replacement confirmation.'};
  },status);

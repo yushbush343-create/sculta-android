@@ -10,7 +10,7 @@ try:
   b=p.chromium.launch(executable_path=os.getenv('CHROMIUM_EXECUTABLE_PATH') or shutil.which('chromium'),args=['--enable-unsafe-swiftshader','--use-angle=swiftshader','--no-sandbox'])
   page=b.new_page(viewport={'width':390,'height':844},has_touch=True);page.set_default_timeout(20000);errors=[]
   page.on('pageerror',lambda e:errors.append(str(e)));page.on('dialog',lambda d:d.accept())
-  page.goto(url+'/index.html?devSync=1');page.wait_for_selector('#run-button:enabled');page.wait_for_selector('.scene-item')
+  page.goto(url+'/index.html?devSync=1&workspace=all');page.wait_for_selector('#run-button:enabled');page.wait_for_selector('.scene-item')
   page.select_option('#workspace','all');page.locator('#gap16-panel > summary').tap();page.locator('#gap16-dev-sync > summary').tap()
   page.fill('#gap16-dev-admin',token);page.tap('#gap16-dev-host');expect(page.locator('#gap16-dev-status')).to_contain_text('Localhost project hosted')
   page.tap('#gap16-dev-owner-resume');expect(page.locator('#gap16-dev-status')).to_contain_text('Private owner reconnect code')

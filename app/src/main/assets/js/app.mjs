@@ -552,7 +552,7 @@ async function ensureViewport() {
       container: el('viewport'),
       canvas: viewportCanvas,
       onSceneChange: updateSceneList,
-      onSelectionChange: (selection) => { updateSelectedObject(selection); renderModifierStack(); renderMaterialPanel(); renderSculptPanel(); renderRigPanel(); updateAnimationPanel(viewport?.describeAnimation()); },
+      onSelectionChange: (selection) => { document.body.classList.toggle('has-selection',Boolean(selection)); updateSelectedObject(selection); renderModifierStack(); renderMaterialPanel(); renderSculptPanel(); renderRigPanel(); updateAnimationPanel(viewport?.describeAnimation()); },
       onEditChange: updateEditState,
       onAnimationChange: updateAnimationPanel
     });

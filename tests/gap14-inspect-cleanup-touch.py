@@ -9,7 +9,7 @@ server=http.server.ThreadingHTTPServer(("127.0.0.1",0),functools.partial(Quiet,d
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path=os.environ.get("CHROMIUM_EXECUTABLE_PATH") or shutil.which("chromium"),args=["--no-sandbox","--enable-unsafe-swiftshader","--use-angle=swiftshader"])
  page=b.new_page(is_mobile=True,has_touch=True,viewport={"width":390,"height":844})
- page.set_default_timeout(90000);page.goto(f"http://127.0.0.1:{server.server_port}/index.html");page.wait_for_selector(".scene-item");page.select_option("#workspace","model")
+ page.set_default_timeout(90000);page.goto(f"http://127.0.0.1:{server.server_port}/index.html?workspace=all");page.wait_for_selector(".scene-item");page.select_option("#workspace","model")
  # Insert a known closed tetrahedral fixture plus one duplicate and one degenerate triangle.
  page.evaluate("""async()=>{const T=await import('/vendor/three/build/three.module.js');const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute([1,1,1,-1,-1,1,-1,1,-1,1,-1,-1],3));g.setIndex([0,2,1,0,1,3,0,3,2,1,2,3,0,2,1,0,0,2]);g.computeVertexNormals();const m=new T.Mesh(g,new T.MeshStandardMaterial({color:0xe4a654}));m.name='Cleanup QA tetra';window.__gap14.insertMesh(m);window.fixture=m;window.oldGeometry=m.geometry;}""")
  panel=page.locator("#gap14-panel");panel.locator(":scope > summary").tap()

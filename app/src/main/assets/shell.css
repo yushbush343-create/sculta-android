@@ -1,0 +1,121 @@
+/* The bench: model on top, tools in a pull-up sheet, modes along the bottom. */
+@font-face { font-family:"Bricolage Grotesque"; src:url(./fonts/bricolage-grotesque.woff2) format("woff2"); font-weight:200 800; }
+@font-face { font-family:"Roboto Flex"; src:url(./fonts/roboto-flex.woff2) format("woff2"); font-weight:100 1000; }
+body[data-mode=paint] { --accent:#5eb0ff; }
+body[data-mode=animate], body[data-mode=render] { --accent:#ffc14d; }
+html, body { height:100%; overflow:hidden; overscroll-behavior:none; }
+body { font-size:14px; line-height:1.45; }
+.app-shell { height:100dvh; min-height:0; max-width:none; padding:0; display:grid; grid-template:auto minmax(0,1fr) auto auto / minmax(0,1fr); }
+.app-shell > * { min-width:0; }
+
+#bench-bar { position:relative; z-index:6; display:flex; align-items:center; gap:4px; padding:env(safe-area-inset-top) 4px 0 14px; background:var(--panel); }
+#bench-bar .project-name-input { flex:1; min-width:0; width:auto; min-height:48px; padding:0 8px; border:0; border-radius:8px; background:none; color:var(--text); font:600 16px var(--title); text-overflow:ellipsis; }
+#bench-bar .status-dot { flex:none; }
+.status-dot:not(.ready) + #engine-status { position:absolute; width:auto; height:auto; clip:auto; margin:0; left:12px; top:calc(100% + 8px); padding:6px 10px; border-radius:8px; background:var(--panel); font-size:12px; }
+#bench-bar .icon-button { width:48px; height:48px; flex:none; display:grid; place-items:center; border:0; border-radius:12px; background:none; color:var(--text); }
+.icon-button svg, #mode-bar svg { width:24px; height:24px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
+#project-toggle svg { stroke-width:3.6; }
+.project-open #project-toggle { background:var(--panel-raised); color:var(--accent); }
+
+#viewport { min-height:0; margin:0; border:0; border-radius:0; background:var(--bg); }
+#viewport::after { content:""; position:absolute; inset:0; z-index:2; pointer-events:none; background:radial-gradient(ellipse at 50% 42%,transparent 45%,#100f15a6 115%); }
+.viewport-toolbar { top:auto; bottom:8px; right:8px; left:8px; max-width:none; flex-wrap:nowrap; justify-content:center; }
+#viewport .viewport-toolbar button { min-height:48px; min-width:48px; padding:0 10px; border:0; border-radius:12px; background:#282633d9; color:var(--text); font:500 13px var(--sans); }
+.viewport-caption { top:8px; bottom:auto; padding:0 10px; justify-content:center; background:none; }
+#gap17-canvas-instructions { text-align:center; background:#282633d9; border-radius:8px; }
+
+#bench-sheet { position:relative; z-index:5; display:flex; flex-direction:column; min-height:0; height:46dvh; background:var(--panel); border-radius:18px 18px 0 0; box-shadow:0 -8px 24px #0f0e1466; transition:height .22s cubic-bezier(.2,.8,.2,1); }
+body[data-sheet=peek] #bench-sheet { height:92px; }
+body[data-sheet=full] #bench-sheet { height:78dvh; }
+.sheet-dragging #bench-sheet { transition:none; }
+#sheet-handle { flex:none; height:36px; padding:0; border:0; border-radius:18px 18px 0 0; background:none; color:var(--muted); touch-action:none; display:grid; place-items:center; align-content:center; gap:4px; font-size:12px; }
+/* The touch area reaches above the sheet's edge so the visible handle can stay slim. */
+#sheet-handle::before { content:""; width:44px; height:4px; border-radius:2px; background:var(--muted); }
+#sheet-handle::after { content:""; position:absolute; top:-12px; left:0; right:0; height:48px; }
+#bench-sheet > .workbar { flex:none; flex-wrap:nowrap; overflow-x:auto; margin:0; padding:2px 12px 6px; scrollbar-width:none; }
+#bench-sheet > .workbar > * { flex:none; }
+#bench-sheet > .workbar button, #bench-sheet > .workbar select { min-height:48px; }
+#bench-sheet > .workbar #run-button { min-width:88px; background:var(--accent); color:var(--on-accent); border-color:transparent; font-weight:700; }
+#gap17-favorites { flex:none; flex-wrap:nowrap; overflow-x:auto; }
+#sheet-scroll { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding-bottom:16px; }
+body[data-sheet=peek] #sheet-scroll { visibility:hidden; }
+body:not(.all-tools) :is(#fold-tools,#gap17-jump) { display:none; }
+
+#mode-bar { position:relative; z-index:6; display:grid; grid-template-columns:repeat(5,1fr); padding:0 4px env(safe-area-inset-bottom); background:var(--panel); border-top:1px solid var(--line-soft); }
+#mode-bar button { position:relative; min-height:60px; padding:6px 0; border:0; background:none; color:var(--muted); display:grid; justify-items:center; align-content:center; gap:2px; font:500 12px var(--sans); }
+#mode-bar button[aria-current] { color:var(--accent); font-weight:700; }
+#mode-bar button::before { content:""; position:absolute; top:-1px; left:18%; right:18%; height:3px; border-radius:0 0 3px 3px; background:var(--accent); transform:scaleX(0); transition:transform .26s cubic-bezier(.2,.8,.2,1); }
+#mode-bar button[aria-current]::before { transform:scaleX(1); }
+
+#project-page { display:none; padding:4px 16px 12px; }
+.project-open #project-page, .all-tools #project-page { display:block; }
+.project-open:not(.all-tools) :is(.workspace,#bench-sheet > .workbar,#gap17-favorites) { display:none; }
+#project-page .action-group { flex-wrap:wrap; margin:0 0 12px; }
+#project-page .select-wrap { flex:1; min-width:0; }
+#project-page .select-wrap select { width:100%; font-size:14px; }
+.button { min-height:48px; padding:0 16px; border-radius:10px; font-size:14px; }
+.button-primary, .button-primary:hover:not(:disabled) { background:var(--accent); color:var(--on-accent); }
+.button-danger { border-color:var(--danger); color:var(--danger); }
+.project-status { color:var(--muted); font-size:13px; }
+.mcp-connect.panel { margin:12px 0 0; }
+
+.workspace, body[data-gap17-wide] .workspace { display:flex; flex-direction:column; gap:0; padding:0; }
+.workspace > .panel { flex:none; border:0; border-radius:0; background:none; overflow:visible; }
+body:not([data-mode=model]):not(.all-tools) .editor-panel { display:none; }
+.editor-wrap, body[data-gap17-wide=true] .editor-wrap { min-height:240px; flex:none; }
+.panel-heading { padding:12px 16px 8px; }
+h1, h2, #project-title { font-family:var(--title); font-weight:700; font-size:20px; margin:0; }
+.preview-panel > :is(section,details):not(.tool-hidden) { border-radius:12px; }
+.preview-panel .fold-section { min-height:48px; font:600 16px var(--title); }
+/* Some panels set 44px inline. */
+#sheet-scroll :is(button,select,summary,input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file])):not([class^=pg-],.nla-strip) { min-height:48px!important; }
+:where(#sheet-scroll) :is(select,input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]),textarea) { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:8px; padding-inline:10px; font-size:14px; }
+#sheet-scroll input[type=range] { min-height:48px; accent-color:var(--accent); }
+#sheet-scroll input[type=color] { min-height:48px; min-width:48px; }
+#sheet-scroll :is(.fold-section,.modifier-heading,.material-heading,.rigging-heading,.mesh-edit-heading,.scene-outliner-heading) { font-family:var(--title); }
+:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+
+/* Tools for a part appear once a part is selected. */
+#select-first { display:none; margin:12px 16px; padding:16px; border:1px dashed var(--line); border-radius:12px; color:var(--muted); font-size:15px; }
+body:not(.has-selection):not(.all-tools):is([data-mode=model],[data-mode=sculpt],[data-mode=paint]) #select-first { display:block; }
+body:not(.has-selection):not(.all-tools) :is(.mesh-edit-panel,.modifier-panel,.material-panel,[aria-label="Sculpting tools"]) { display:none; }
+
+body.focus-view :is(#sheet-handle,#sheet-scroll,#mode-bar,#bench-bar,#gap17-favorites) { display:none; }
+body.focus-view #bench-sheet { height:auto; border-radius:0; padding-bottom:env(safe-area-inset-bottom); }
+body.focus-view #bench-sheet > .workbar > :not(#focus-view):not(#commands):not(#gap17-quick):not(#gap17-tool-hold) { display:none; }
+.toast { bottom:auto; top:calc(64px + env(safe-area-inset-top)); font-size:14px; }
+
+@media (min-width:900px), (orientation:landscape) and (min-width:620px) {
+  .app-shell { grid-template:auto minmax(0,1fr) auto / minmax(0,1fr) min(440px,48vw); }
+  #bench-bar { grid-column:1 / -1; }
+  #viewport { grid-row:2 / 4; }
+  #bench-sheet, body[data-sheet] #bench-sheet { height:auto!important; border-radius:0; box-shadow:none; padding-top:8px; }
+  #sheet-handle { display:none; }
+  body[data-sheet=peek] #sheet-scroll { visibility:visible; }
+  .focus-view .app-shell { grid-template:minmax(0,1fr) auto / minmax(0,1fr); }
+  .focus-view #viewport { grid-row:1; }
+}
+@media (max-height:480px) { #mode-bar button { min-height:48px; padding:2px 0; } .viewport-caption { display:none; } }
+@media (prefers-reduced-motion:reduce) { *, ::before, ::after { transition:none!important; animation:none!important; } }
+
+.toast { color:var(--text); }
+#sheet-scroll summary { padding-block:13px; }
+.preview-panel > details { padding-block:0; }
+#select-first { order:-2; }
+.preview-heading { order:-3; }
+body[data-mode=model]:not(.all-tools) .scene-outliner { order:-1; }
+.preview-state { display:inline-block; border:0; background:var(--panel-raised); color:var(--muted); font:500 12px var(--sans); text-transform:lowercase; }
+.preview-state::first-letter { text-transform:uppercase; }
+#bench-sheet > .workbar #run-button { order:-4; }
+#commands { order:-3; }
+#gap17-script { order:-2; }
+#gap17-quick { order:-1; }
+body[data-sheet=full] :is(.viewport-toolbar,.viewport-caption) { display:none; }
+@media (min-width:900px), (orientation:landscape) and (min-width:620px) { body[data-sheet=full] .viewport-toolbar { display:flex; } }
+body[data-mode=model].has-selection:not(.all-tools) :is(.mesh-edit-panel,.modifier-panel) { order:-2; }
+body.focus-view .app-shell { grid-template:minmax(0,1fr) auto / minmax(0,1fr); }
+#sheet-scroll :is(small,label,label span,.al-card *) { font-size:max(12px,1em); }
+#sheet-scroll :is(button,label,select,input,span,output,summary,p) { font-family:var(--sans); }
+#sheet-scroll button:not([class^=pg-],.nla-strip) { min-width:44px; }
+/* A pinned header would cover the few controls a half-height sheet shows. */
+body:not([data-sheet=full]) .vfxe-top { position:static; }

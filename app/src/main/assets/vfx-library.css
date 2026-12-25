@@ -3,7 +3,7 @@
 .vfxl-list li { display:grid; grid-template-columns:72px minmax(0,1fr); align-items:center; gap:4px 8px; padding:8px; border:1px solid var(--line); border-radius:7px; }
 .vfxl-list img { width:72px; height:72px; border-radius:7px; }
 .vfxl-text { display:grid; gap:2px; overflow-wrap:anywhere; }
-.vfxl-text small { color:#a5bbb5; }
+.vfxl-text small { color:#a7a3c2; }
 .vfxl-more { grid-column:1/-1; margin:0; }
 .vfxl .vfxe-bar input[type=search] { flex:1 1 100%; min-width:0; }
 .vfxl-save { display:grid; gap:6px; }

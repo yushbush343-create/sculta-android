@@ -16,7 +16,7 @@ with sync_playwright() as p:
     page.on('dialog',lambda dialog:dialog.accept())
     page.on("pageerror",lambda e:errors.append(str(e)))
     page.set_default_timeout(120000)
-    page.goto(f"http://127.0.0.1:{server.server_port}/index.html")
+    page.goto(f"http://127.0.0.1:{server.server_port}/index.html?workspace=all")
     page.wait_for_selector(".scene-item")
     page.evaluate('window.NativeBridge={...window.NativeBridge,saveExport:(n,m,b)=>window.snapshot=b}')
     page.tap("#reset-button")

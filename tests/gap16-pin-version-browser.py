@@ -11,7 +11,7 @@ with sync_playwright() as p:
  b=p.chromium.launch(executable_path=os.getenv('CHROMIUM_EXECUTABLE_PATH') or shutil.which('chromium'),args=['--enable-unsafe-swiftshader','--use-angle=swiftshader','--no-sandbox'])
  page=b.new_page(viewport={'width':390,'height':844},has_touch=True)
  page.set_default_timeout(15000);errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.on('dialog',lambda d:d.accept())
- page.goto(f'http://127.0.0.1:{server.server_port}/index.html');page.wait_for_selector('#run-button:enabled');page.wait_for_selector('.scene-item');print('Editor ready',flush=True)
+ page.goto(f'http://127.0.0.1:{server.server_port}/index.html?workspace=all');page.wait_for_selector('#run-button:enabled');page.wait_for_selector('.scene-item');print('Editor ready',flush=True)
  fixture=page.evaluate("""async()=>{
   const T=await import('/vendor/three/build/three.module.js'),{GLTFExporter}=await import('/vendor/three/examples/jsm/exporters/GLTFExporter.js');
   const {createProject,packProject}=await import('/js/project-core.mjs'),{bytesToBase64}=await import('/js/core.mjs');

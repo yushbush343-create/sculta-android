@@ -17,7 +17,7 @@ with sync_playwright() as p:
     page=b.new_page()
     errors=[]
     page.on('console',lambda m: errors.append(m.text[:240]) if 'Shader Error' in m.text else None)
-    page.goto(f'http://127.0.0.1:{server.server_port}/index.html')
+    page.goto(f'http://127.0.0.1:{server.server_port}/index.html?workspace=all')
     page.evaluate("""async ()=>{
       const {studio,titles}=await import('./js/surface-presets.mjs');
       const {SampleLight}=await import('./js/surface-light.mjs');

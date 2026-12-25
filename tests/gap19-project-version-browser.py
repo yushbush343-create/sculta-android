@@ -16,7 +16,7 @@ with sync_playwright() as p:
     page.on('dialog',lambda d:(print('DIALOG',d.type,d.message[:120],flush=True),d.accept()))
     page.on('console',lambda m:print('CONSOLE',m.type,m.text[:160],flush=True) if m.type=='error' else None)
     page.on('pageerror',lambda e:(errors.append(str(e)),print('PAGEERROR',e,flush=True)))
-    page.goto('http://127.0.0.1:%d/index.html'%server.server_port,wait_until='domcontentloaded')
+    page.goto('http://127.0.0.1:%d/index.html?workspace=all'%server.server_port,wait_until='domcontentloaded')
     print('DOM loaded',flush=True)
     print('wait scene',flush=True);page.wait_for_selector('.scene-item');print('scene ready',flush=True);page.wait_for_selector('#run-button:enabled');print('engine ready',flush=True);page.wait_for_selector('#gap19-panel',state='attached');print('addon attached',flush=True)
     print("step 22: page.select_option('#workspace','model')",flush=True)

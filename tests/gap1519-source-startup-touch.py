@@ -12,7 +12,7 @@ with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.getenv('CHROMIUM_EXECUTABLE_PATH') or shutil.which('chromium'),args=['--enable-unsafe-swiftshader','--use-angle=swiftshader','--no-sandbox'])
     page=browser.new_page(has_touch=True,viewport={'width':390,'height':844});page.set_default_timeout(90000)
     page.on('dialog',lambda d:d.accept());errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
-    page.goto(f'http://127.0.0.1:{server.server_port}/index.html');page.wait_for_selector('.scene-item');page.wait_for_selector('#run-button:enabled')
+    page.goto(f'http://127.0.0.1:{server.server_port}/index.html?workspace=all');page.wait_for_selector('.scene-item');page.wait_for_selector('#run-button:enabled')
     for name in ['One.glb','Two.glb','Three.glb']:
         page.evaluate('([name,data])=>window.onNativeImport(name,"model/gltf-binary",data)',[name,data])
     # A bulk retrieval of all stored bytes defeats bounded startup reads.

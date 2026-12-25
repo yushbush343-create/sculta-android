@@ -1,3 +1,4 @@
+import {reveal} from './reveal.mjs';
 // Local-only preferences. Project geometry and animation are never touched by this module.
 import {SCULPT_BRUSH_LIBRARY} from "./sculpt-brush-library.mjs";
 const MODES=['all','model','sculpt','uv','paint','rig','animate','render'];
@@ -225,10 +226,9 @@ export function mountWorkspacePreferences(view,{mode,panels,layout,notify,locate
  view.resolveSculptGestureProfile=()=>sculptGestureProfile(prefs,view.sculptSettings.brush,view.sculptSettings.mode);
  view.resolvePickGestureProfile=tool=>resolvePickGesture(prefs,tool);
  view.resolveEditGestureProfile=tool=>resolveEditGesture(prefs,tool);
- const el=id=>document.getElementById(id),shell=document.querySelector('.app-shell'),workspace=document.querySelector('main.workspace');
- const editor=workspace.querySelector('.editor-panel'),preview=workspace.querySelector('.preview-panel'),mcp=el('mcp-heading')?.closest('section');
- const originalMainNext=workspace.nextElementSibling;
- const bar=preview.querySelector('.workbar');
+ const el=id=>document.getElementById(id),workspace=document.querySelector('main.workspace');
+ const editor=workspace.querySelector('.editor-panel'),preview=workspace.querySelector('.preview-panel');
+ const bar=document.querySelector('#bench-sheet > .workbar');
  const panelSet=new Set(panels.map(([panel])=>panel));
  const movable=Array.from(preview.children).filter(panel=>panelSet.has(panel)&&panel.dataset.gap17Panel);
  const knownPanels=movable.map(panel=>panel.dataset.gap17Panel);
@@ -240,7 +240,7 @@ export function mountWorkspacePreferences(view,{mode,panels,layout,notify,locate
   const lookup=new Map(movable.map(panel=>[panel.dataset.gap17Panel,panel]));
   for(const [i,id] of ids.entries())panelAnchors.get(knownPanels[i]).after(lookup.get(id));
  }
- const css=node('link','',{rel:'stylesheet',href:new URL('../gap17-workspace.css',import.meta.url).href});document.head.append(css);
+ const css=node('link','',{rel:'stylesheet',href:new URL('../gap17-workspace.css',import.meta.url).href});document.querySelector('link[href$="shell.css"]').before(css);
  const walkthrough=node('button','Learn',{type:'button',id:'gap17-learn','aria-haspopup':'dialog','aria-controls':'gap17-walkthrough'});
  bar.append(walkthrough);
  const settings=node('button','Layout',{type:'button',id:'gap17-layout', 'aria-haspopup':'dialog','aria-controls':'gap17-settings'});
@@ -250,10 +250,10 @@ export function mountWorkspacePreferences(view,{mode,panels,layout,notify,locate
  const toolHold=node('button','Hold tool',{type:'button',id:'gap17-tool-hold','aria-label':'Activate assigned tool shortcut'});
  toolHold.hidden=true;bar.append(toolHold);
  const script=node('button','Script',{type:'button',id:'gap17-script','aria-label':'Jump to model script'});
- bar.append(script);script.onclick=()=>{if(document.body.classList.contains('focus-view'))el('focus-view').click();editor.scrollIntoView({block:'start'});el('code-editor').focus({preventScroll:true});};
+ bar.append(script);script.onclick=()=>{if(document.body.classList.contains('focus-view'))el('focus-view').click();if(!['all','model'].includes(mode.value)){mode.value='model';mode.dispatchEvent(new Event('change'));}reveal(editor);editor.scrollIntoView({block:'start'});el('code-editor').focus({preventScroll:true});};
  const jump=node('button','Model',{type:'button',id:'gap17-jump','aria-label':'Jump to model viewport'});
  document.querySelector('.action-group').append(jump);
- jump.onclick=()=>{preview.querySelector('#viewport').scrollIntoView({block:'center'});el('viewport-canvas').focus({preventScroll:true});};
+ jump.onclick=()=>{el('viewport-canvas').focus({preventScroll:true});};
  const favorites=node('nav','',{id:'gap17-favorites','aria-label':'Favorite tool shortcuts'});
  bar.after(favorites);
  const dialog=node('dialog','',{id:'gap17-settings', 'aria-labelledby':'gap17-settings-title'});
@@ -261,7 +261,7 @@ export function mountWorkspacePreferences(view,{mode,panels,layout,notify,locate
  const guide=node('dialog','',{id:'gap17-walkthrough','aria-labelledby':'gap17-guide-title'});
  document.body.append(dialog,quickDialog,guide);
  const status=node('p','',{id:'gap17-setting-status',role:'status','aria-live':'polite'});
- const canvas=el('viewport-canvas'),caption=preview.querySelector('.viewport-caption');
+ const canvas=el('viewport-canvas'),caption=document.querySelector('.viewport-caption');
  const instructions=node('span','',{id:'gap17-canvas-instructions',role:'status','aria-live':'polite'});
  // One short, visible status is also read by assistive tech instead of a stale generic canvas caption.
  caption.replaceChildren(instructions);
@@ -365,8 +365,6 @@ export function mountWorkspacePreferences(view,{mode,panels,layout,notify,locate
   const firstPreview=wide?prefs.dock==='right':prefs.layout==='studio';
   if(firstPreview&&workspace.firstElementChild!==preview)workspace.prepend(preview);
   else if(!firstPreview&&workspace.firstElementChild!==editor)workspace.insertBefore(editor,preview);
-  if(prefs.layout==='studio'&&mcp&&workspace.nextElementSibling!==mcp)shell.insertBefore(workspace,mcp);
-  else if(prefs.layout==='classic'&&workspace.nextElementSibling!==originalMainNext)shell.insertBefore(workspace,originalMainNext);
   if(keysHelp)keysHelp.textContent=labelFor(prefs.shortcuts.find)+' · Find   '+labelFor(prefs.shortcuts.full)+' · Full view   '+labelFor(prefs.shortcuts.quick)+' · Quick actions   Esc · Exit   Ctrl + Z · Undo   Ctrl + Shift + Z · Redo';
   applyPanelOrder();
   if(oldLayout!==nextLayout)view.resize();
@@ -586,7 +584,7 @@ export function mountWorkspacePreferences(view,{mode,panels,layout,notify,locate
    guide.close();
    const command=commandCatalog().find(c=>c.id===step.id||c.id==='global:'+step.id);
    if(command)locate(command);
-   else {const target=el(step.id);target?.scrollIntoView({block:'center'});target?.focus({preventScroll:true});}
+   else {const target=el(step.id);reveal(target);target?.scrollIntoView({block:'center'});target?.focus({preventScroll:true});}
   };
   guide.append(go);
   const nav=node('div','',{class:'gap17-guide-nav'});

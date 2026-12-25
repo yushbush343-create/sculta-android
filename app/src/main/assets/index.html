@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#101417">
+  <meta name="theme-color" content="#1b1a22">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'">
   <title>Sculta Mobile</title>
   <link rel="stylesheet" href="./styles.css">
@@ -16,35 +16,65 @@
   <link rel="stylesheet" href="./gap19.css">
   <link rel="stylesheet" href="./media-sequence.css">
   <link rel="stylesheet" href="./ai-studio.css">
+  <link rel="stylesheet" href="./shell.css">
 </head>
 <body>
   <div class="app-shell">
-    <header class="topbar">
-      <div class="brand-lockup">
-        <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div>
-        <div>
-          <div class="brand-name">SCULTA <span>MOBILE</span></div>
-          <div class="brand-subtitle">Parametric modeling studio</div>
-        </div>
-      </div>
-      <div class="connection-state"><i id="status-dot" class="status-dot"></i><span id="engine-status" role="status">Starting local engine…</span></div>
-    </header>
 
-    <nav class="actionbar" aria-label="Model actions">
-      <div class="action-group">
-        <button id="run-button" class="button button-primary" disabled><span class="button-icon">▶</span> Build</button>
-        <button id="undo-button" class="button button-quiet" disabled>Undo</button>
-        <button id="redo-button" class="button button-quiet" disabled>Redo</button>
-        <button id="reset-button" class="button button-quiet" disabled>Reset</button>
-      </div>
-      <div class="action-group action-group-secondary">
-        <button id="import-button" class="button button-quiet" disabled>Import file</button>
-        <button id="gap15-import-cancel" class="button button-quiet" hidden>Cancel validation</button>
-        <progress id="gap15-import-progress" aria-label="Import validation progress" max="100" value="0" hidden></progress>
-        <label class="select-wrap">
-          <span class="sr-only">Export format</span>
-          <input id="project-name" class="project-name-input" type="text" maxlength="120" value="Untitled Project" aria-label="Project name" placeholder="Project name">
-          <select id="export-format" aria-label="Export format">
+
+
+
+    <header id="bench-bar">
+      <i id="status-dot" class="status-dot"></i><span id="engine-status" class="sr-only" role="status">Starting local engine…</span>
+      <input id="project-name" class="project-name-input" type="text" maxlength="120" value="Untitled Project" aria-label="Project name" placeholder="Project name">
+      <button id="undo-button" class="icon-button" disabled aria-label="Undo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6"/></svg></button>
+      <button id="redo-button" class="icon-button" disabled aria-label="Redo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 7 5 5-5 5M20 12H10a6 6 0 0 0-6 6"/></svg></button>
+      <button type="button" id="project-toggle" class="icon-button" aria-label="Project menu" aria-expanded="false" aria-controls="project-page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v.01M12 12v.01M12 19v.01"/></svg></button>
+    </header>
+        <div class="viewport" id="viewport">
+          <div class="viewport-grid" aria-hidden="true"></div>
+          <canvas id="viewport-canvas" tabindex="0" aria-label="Interactive three-dimensional model viewport"></canvas>
+          <div class="preview-placeholder" id="preview-placeholder">
+            <div class="placeholder-cube"><span></span><span></span><span></span></div>
+            <strong>Your model appears here</strong>
+            <p>Build a model, then drag to orbit, pinch to zoom, and use two fingers to pan.</p>
+          </div>
+          <img id="preview-image" alt="Static fallback render of the current 3D model" hidden>
+          <div class="viewport-toolbar" aria-label="Camera views">
+            <button type="button" data-view="fit">Fit</button>
+            <button type="button" data-view="front">Front</button>
+            <button type="button" data-view="right">Right</button>
+            <button type="button" data-view="top">Top</button>
+            <button type="button" data-view="iso">Iso</button>
+          </div>
+          <div class="viewport-caption"></div>
+        </div>
+    <section id="bench-sheet" aria-label="Tools">
+      <button type="button" id="sheet-handle" aria-expanded="false" aria-controls="sheet-scroll"><span>Pull up for tools</span></button>
+        <nav class="workbar" aria-label="Workspace controls">
+          <button id="run-button" class="button button-primary" disabled>Build</button>
+          <select id="workspace" aria-label="Workspace">
+            <option value="all">All tools</option><option value="model">Model</option>
+            <option value="sculpt">Sculpt</option><option value="uv">UV</option>
+            <option value="paint">Paint</option><option value="rig">Rigging</option>
+            <option value="animate">Animate</option><option value="render">Effects</option>
+          </select>
+          <button id="fold-tools">Hide tools</button><button id="commands" aria-haspopup="dialog" aria-controls="command-box">Find</button>
+          <button id="focus-view">Full</button>
+        </nav>
+        <dialog id="command-box" aria-label="Find tools and help">
+          <form method="dialog"><strong>Find a tool</strong><button>Close</button></form>
+          <input type="search" placeholder="Search tools or workspaces" aria-label="Search tools" id="command-query">
+          <p id="workspace-help"></p>
+          <div id="command-results"></div>
+          <p>Ctrl K · Find &nbsp; F · Full view &nbsp; Esc · Exit<br>Ctrl Z · Undo &nbsp; Ctrl Shift Z · Redo</p>
+          <p>Tap a mesh to select. Drag to orbit, pinch to zoom and drag two fingers to pan. Lock prevents selection. Assign the same group name to organize meshes. Assign a blank name to remove a mesh.</p>
+        </dialog>
+      <div id="sheet-scroll">
+      <section id="project-page" aria-labelledby="project-title">
+        <h2 id="project-title">Project</h2>
+        <div class="action-group"><button id="import-button" class="button button-quiet" disabled>Import file</button><button id="gap15-import-cancel" class="button button-quiet" hidden>Cancel validation</button><progress id="gap15-import-progress" aria-label="Import validation progress" max="100" value="0" hidden></progress></div>
+        <div class="action-group"><label class="select-wrap"><span class="sr-only">Export format</span><select id="export-format" aria-label="Export format">
             <option value="glb">GLB</option>
             <option value="roblox">Roblox Studio checks · GLB</option>
             <option value="binaryfbx">Binary FBX · rigs</option>
@@ -58,29 +88,14 @@
             <option value="png">PNG preview</option>
             <option value="sculta">Sculta script (.sculta)</option>
             <option value="scultaproject">Sculta project (.scultaproject)</option>
-          </select>
-        </label>
-        <button id="export-button" class="button button-outline" disabled>Export</button>
-      </div>
-    </nav>
-    <details id="guide">
-      <summary>Quick start · Build, edit and save</summary>
-      <ol>
-        <li>Tap Build to run the model script. Drag to orbit, pinch to zoom and tap a mesh to select it.
-          <button data-target="viewport-canvas">Go to model</button></li>
-        <li>Choose a workspace to narrow the tools. Use Find to locate a command without running it.
-          <button data-target="workspace">Choose workspace</button></li>
-        <li>Choose Sculta project and tap Export to save an editable copy. Use Import file to reopen it. For a 3D viewer, export GLB.
-          <button data-target="export-format">Go to export format</button></li>
-      </ol>
-    </details>
+          </select></label><button id="export-button" class="button button-outline" disabled>Export</button></div>
     <div class="level-tools checkpoint-bar">
       <output id="level-save" role="status">No checkpoint yet</output>
       <button type="button" id="checkpoint-save">Save local</button>
       <button type="button" id="level-recover" disabled>Recover</button>
     </div>
-
-
+        <div class="action-group"><button id="reset-button" class="button button-danger" disabled>Reset scene</button></div>
+        <p class="project-status"><span id="message-text">The geometry engine runs on this device. No account or server required.</span></p>
     <details class="sculpt-panel" id="preflight">
       <summary>Export checks</summary>
       <label id="studio-clip-row" hidden>Animation clip <select id="studio-clip"></select></label>
@@ -93,11 +108,21 @@
       <button id="check-export">Check current scene</button>
       <pre id="export-report" role="status">Choose GLB, Studio checks or FBX to review the scene.</pre>
     </details>
+    <details id="guide">
+      <summary>Quick start · Build, edit and save</summary>
+      <ol>
+        <li>Tap Build to run the model script. Drag to orbit, pinch to zoom and tap a mesh to select it.
+          <button data-target="viewport-canvas">Go to model</button></li>
+        <li>Choose a workspace to narrow the tools. Use Find to locate a command without running it.
+          <button data-target="workspace">Choose workspace</button></li>
+        <li>Choose Sculta project and tap Export to save an editable copy. Use Import file to reopen it. For a 3D viewer, export GLB.
+          <button data-target="export-format">Go to export format</button></li>
+      </ol>
+    </details>
     <section class="mcp-connect panel" aria-labelledby="mcp-heading">
       <div class="panel-heading mcp-heading">
         <div>
-          <div class="eyebrow">03 / AI INTEGRATION</div>
-          <h2 id="mcp-heading">Sculta MCP connection</h2>
+          <h2 id="mcp-heading">Connect an AI</h2>
         </div>
         <span id="mcp-state-pill" class="preview-state">OFFLINE</span>
       </div>
@@ -130,12 +155,12 @@
           <button id="mcp-start" class="button button-primary">Start tunnel</button>
           <button id="mcp-stop" class="button button-quiet" disabled>Stop</button>
         </div>
-        <div class="mcp-endpoint-label">PERMANENT MCP ENDPOINT</div>
+        <div class="mcp-endpoint-label">Permanent address</div>
         <div class="mcp-endpoint-row">
           <code id="mcp-endpoint">Deploy the relay and enter its Vercel URL.</code>
           <button id="mcp-copy" class="button button-outline" disabled>Copy URL</button>
         </div>
-        <div class="mcp-endpoint-label">PRIVATE CONNECT CODE · SHARE ONLY WITH YOUR AI</div>
+        <div class="mcp-endpoint-label">Private connect code. Share it only with your AI</div>
         <div class="mcp-endpoint-row">
           <code id="mcp-connect-code">Generated on this device.</code>
           <button id="mcp-copy-code" class="button button-outline" disabled>Copy code</button>
@@ -147,12 +172,11 @@
         <p class="mcp-note">Keep Sculta open while connected. A persistent endpoint still requires the phone tunnel to be online.</p>
       </div>
     </section>
-
+      </section>
     <main class="workspace">
       <section class="panel editor-panel" aria-labelledby="editor-heading">
         <div class="panel-heading">
           <div>
-            <div class="eyebrow">01 / DESIGN</div>
             <h1 id="editor-heading">Model script</h1>
           </div>
           <span class="file-chip">.sculta</span>
@@ -166,7 +190,7 @@
           <button id="spec-button" class="text-button" disabled>Language reference</button>
         </div>
         <div class="examples-row">
-          <span class="eyebrow">QUICK START</span>
+          <span>Try a sample</span>
           <button id="example-flange" class="example-chip">Flange</button>
           <button id="example-enclosure" class="example-chip">Enclosure</button>
           <button id="example-gear" class="example-chip">Gear pair</button>
@@ -176,47 +200,11 @@
       <section class="panel preview-panel" aria-labelledby="preview-heading">
         <div class="panel-heading preview-heading">
           <div>
-            <div class="eyebrow">02 / STUDIO</div>
             <h2 id="preview-heading">Preview</h2>
           </div>
           <span id="preview-state" class="preview-state">AWAITING BUILD</span>
         </div>
-        <nav class="workbar" aria-label="Workspace controls">
-          <select id="workspace" aria-label="Workspace">
-            <option value="all">All tools</option><option value="model">Modeling</option>
-            <option value="sculpt">Sculpt</option><option value="uv">UV</option>
-            <option value="paint">Paint</option><option value="rig">Rigging</option>
-            <option value="animate">Animation</option><option value="render">Rendering</option>
-          </select>
-          <button id="fold-tools">Hide tools</button><button id="commands" aria-haspopup="dialog" aria-controls="command-box">Find</button>
-          <button id="focus-view">Full</button>
-        </nav>
-        <dialog id="command-box" aria-label="Find tools and help">
-          <form method="dialog"><strong>Find a tool</strong><button>Close</button></form>
-          <input type="search" placeholder="Search tools or workspaces" aria-label="Search tools" id="command-query">
-          <p id="workspace-help"></p>
-          <div id="command-results"></div>
-          <p>Ctrl K · Find &nbsp; F · Full view &nbsp; Esc · Exit<br>Ctrl Z · Undo &nbsp; Ctrl Shift Z · Redo</p>
-          <p>Tap a mesh to select. Drag to orbit, pinch to zoom and drag two fingers to pan. Lock prevents selection. Assign the same group name to organize meshes. Assign a blank name to remove a mesh.</p>
-        </dialog>
-        <div class="viewport" id="viewport">
-          <div class="viewport-grid" aria-hidden="true"></div>
-          <canvas id="viewport-canvas" tabindex="0" aria-label="Interactive three-dimensional model viewport"></canvas>
-          <div class="preview-placeholder" id="preview-placeholder">
-            <div class="placeholder-cube"><span></span><span></span><span></span></div>
-            <strong>Your model appears here</strong>
-            <p>Build a model, then drag to orbit, pinch to zoom, and use two fingers to pan.</p>
-          </div>
-          <img id="preview-image" alt="Static fallback render of the current 3D model" hidden>
-          <div class="viewport-toolbar" aria-label="Camera views">
-            <button type="button" data-view="fit">Fit</button>
-            <button type="button" data-view="front">Front</button>
-            <button type="button" data-view="right">Right</button>
-            <button type="button" data-view="top">Top</button>
-            <button type="button" data-view="iso">Iso</button>
-          </div>
-          <div class="viewport-caption"><span>SCULTA · REAL-TIME VIEWPORT</span><span>TOUCH ORBIT / PAN / ZOOM</span></div>
-        </div>
+        <p id="select-first">Tap a part of the model to see its tools.</p>
         <details class="sculpt-panel" id="performance" hidden>
           <summary>Settings · Mobile Performance</summary>
           <p>Adjust the viewport on this device. Exports keep their original quality.</p>
@@ -248,7 +236,7 @@
           <p id="fx-status" role="status"></p>
           <img id="fx-image" hidden alt="Effects playback">
         </details>
-        <details class="sculpt-panel" id="vfx">
+        <details class="sculpt-panel" id="vfx" data-workspaces="render">
           <summary>Particles &amp; VFX</summary>
           <div class="sculpt-actions">
             <button type="button" id="vfx-roblox">Export for Roblox</button>
@@ -303,7 +291,7 @@
           <details id="media-sequencer"><summary>Video &amp; audio sequencer</summary><div id="media-sequencer-root"></div></details>
         </details>
         <section class="sculpt-panel" id="uv-tools" aria-label="UV tools">
-          <div class="sculpt-heading"><span>UV TOOLS</span></div>
+          <div class="sculpt-heading"><span>UV tools</span></div>
           <small>Unwrap models, rigged monsters and R15 characters in one tap. Colors are baked into a texture that Roblox can use. Undo restores the old surface.</small>
           <label>Map size <select id="atlas-size"><option>256</option><option>512</option><option selected>1024</option></select></label>
           <div class="sculpt-actions">
@@ -325,7 +313,7 @@
           <small>Unwrap first, then select the skin. This bakes a normal map and tints the color map. Undo it before trying another style.</small>
         </section>
         <section class="sculpt-panel" aria-label="UV and texture paint">
-          <div class="sculpt-heading"><span>UV / PBR PAINT</span><button id="uv-open">Edit texture</button></div>
+          <div class="sculpt-heading"><span>Uv / pbr paint</span><button id="uv-open">Edit texture</button></div>
           <button id="uv-capture">Capture bake source</button>
           <button id="uv-capture-cage">Capture projection cage</button>
           <small id="uv-cage-status" role="status">Optional outer mesh with matching triangle order</small>
@@ -500,7 +488,7 @@
           </div>
         </section>
         <section class="sculpt-panel" aria-label="Retopology">
-          <div class="sculpt-heading"><span>RETOPOLOGY</span><button id="cage-toggle">Build cage</button></div>
+          <div class="sculpt-heading"><span>Retopology</span><button id="cage-toggle">Build cage</button></div>
           <button id="cage-rest-copy" type="button" hidden title="Copy the bind pose without changing the character or its animation">Make rest-pose copy</button>
           <div id="cage-panel" hidden>
             <p>Tap the surface to add points. Tap a point to select or release it. Pick corners in perimeter order, then make a face. Drag to orbit.</p>
@@ -573,7 +561,7 @@
           </div>
         </section>
         <section class="sculpt-panel" aria-label="Sculpting tools">
-          <div class="sculpt-heading"><span>SCULPT MODE</span><span id="sculpt-status">SELECT A MESH</span></div>
+          <div class="sculpt-heading"><span>Sculpt mode</span><span id="sculpt-status">SELECT A MESH</span></div>
           <div class="sculpt-actions">
             <button id="sculpt-mode-toggle" type="button" disabled>Enter Sculpt Mode</button>
             <button id="sculpt-undo" type="button" disabled>Undo stroke</button>
@@ -638,7 +626,7 @@
             <canvas id="stamp-map" width="32" height="32" aria-label="Draw brush alpha"></canvas>
             <button class="button button-quiet" id="stamp-clear">Clear stamp</button>
           </div>
-          <div class="sculpt-heading"><span>SCULPT LAYERS</span><span id="layer-count"></span></div>
+          <div class="sculpt-heading"><span>Sculpt layers</span><span id="layer-count"></span></div>
           <div class="model-tools">
             <label>Active layer<select id="layer-index"></select></label>
             <label>Layer name<input id="layer-name" type="text" maxlength="32"></label>
@@ -711,7 +699,7 @@
             <label><input id="sculpt-symmetry-z" type="checkbox" disabled> Z</label>
           </div>
           <div class="levels-panel">
-            <div class="sculpt-heading"><span>SCULPT LEVELS</span><output id="level-stats">Select a mesh</output></div>
+            <div class="sculpt-heading"><span>Sculpt levels</span><output id="level-stats">Select a mesh</output></div>
             <div class="level-tools">
               <select id="level-select" aria-label="Active sculpt level" disabled><option value="0">Base</option></select>
               <select id="level-method" aria-label="Subdivision method" disabled>
@@ -852,7 +840,7 @@
           </details>
         </details>
         <section class="mesh-edit-panel" aria-label="Mesh component editing">
-          <div class="mesh-edit-heading"><span>EDIT MODE</span><span id="mesh-edit-status">No component selected</span></div>
+          <div class="mesh-edit-heading"><span>Edit mode</span><span id="mesh-edit-status">No component selected</span></div>
           <div class="mesh-mode-row" role="group" aria-label="Component selection mode">
             <button type="button" data-component-mode="object" class="active">Object</button>
             <button type="button" data-component-mode="vertex">Vertex</button>
@@ -915,7 +903,7 @@
           <p id="mesh-edit-hint">Choose Object, Vertex, Edge, or Face, then tap the model to select.</p>
         </section>
         <section class="modifier-panel" aria-label="Modifier stack">
-          <div class="modifier-heading"><span>MODIFIER STACK</span><span id="modifier-count">0 MODIFIERS</span></div>
+          <div class="modifier-heading"><span>Modifier stack</span><span id="modifier-count">0 MODIFIERS</span></div>
           <div class="modifier-add-row">
             <button id="add-bevel-modifier" type="button" disabled>+ Bevel</button>
             <button id="add-mirror-modifier" type="button" disabled>+ Mirror</button>
@@ -938,7 +926,7 @@
           <p class="modifier-hint">Modifiers stay adjustable until applied to the mesh. Stack order is evaluated from top to bottom.</p>
         </section>
         <section class="material-panel" aria-label="Material inspector">
-          <div class="material-heading"><span>MATERIAL INSPECTOR</span><span id="material-state">NO MESH SELECTED</span></div>
+          <div class="material-heading"><span>Material inspector</span><span id="material-state">NO MESH SELECTED</span></div>
           <div class="material-presets">
             <label>Preset
               <select id="material-preset" disabled>
@@ -988,7 +976,7 @@
           <p class="material-hint">PBR settings and image textures are included in GLB exports. Image limit: 12 MB.</p>
         </section>
         <section class="rigging-panel" aria-label="Rigging and skeletal animation">
-          <div class="rigging-heading"><span>RIGGING / SKELETAL ANIMATION</span><span id="rigging-status">NO RIG</span></div>
+          <div class="rigging-heading"><span>Rigging / skeletal animation</span><span id="rigging-status">NO RIG</span></div>
           <details id="r15">
             <summary>Roblox R15 starters &amp; checks</summary>
             <p>Start with a rigid I-pose. Select LowerTorso_Geo to animate the shared skeleton. Save a project before replacing your scene.</p>
@@ -1280,7 +1268,7 @@
             <p id="joint-scan-info" role="status"></p>
           </details>
           <details id="gap5-rig-panel">
-            <summary>Advanced rigging (Gap 5)</summary>
+            <summary>Advanced rigging</summary>
             <div id="gap5-rig-skeleton-root"></div>
             <div id="gap5-rig-binding-root"></div>
             <div id="gap5-rig-deform-root"></div>
@@ -1290,8 +1278,8 @@
           <summary>AI studio</summary>
           <div id="gap14-root"></div>
         </details>
-        <details class="sculpt-panel" id="gap7-physics-panel">
-          <summary>Physics &amp; simulation (Gap 7)</summary>
+        <details class="sculpt-panel" id="gap7-physics-panel" data-workspaces="animate render">
+          <summary>Physics and simulation</summary>
           <div id="gap7-physics-root"></div>
         </details>
         <details class="sculpt-panel" id="facial">
@@ -1354,7 +1342,7 @@
           <p id="face-status" role="status"></p>
         </details>
         <section class="animation-panel" aria-label="Animation timeline">
-          <div class="animation-heading"><span>ANIMATION TIMELINE</span><span id="animation-status" role="status" aria-live="polite">ADD TWO KEYFRAMES</span></div>
+          <div class="animation-heading"><span>Animation timeline</span><span id="animation-status" role="status" aria-live="polite">ADD TWO KEYFRAMES</span></div>
           <label class="imported-playback" hidden>Imported clip
             <select id="imported-clip" aria-label="Imported clip"></select>
             <small>Switching clips stops playback and returns to the start. Open Dope sheet to edit linear or stepped keys.</small>
@@ -1424,7 +1412,7 @@
           <p class="animation-hint">Select an object, set its transform, move the playhead, then add keyframes. Playback interpolates transforms between keys.</p>
         </section>
         <section class="scene-outliner" aria-label="Scene hierarchy">
-          <div class="scene-outliner-heading"><span>SCENE HIERARCHY</span><span id="scene-count">0 OBJECTS</span></div>
+          <div class="scene-outliner-heading"><span>Scene hierarchy</span><span id="scene-count">0 OBJECTS</span></div>
           <div class="workbar"><input id="collection" maxlength="40" placeholder="Group name" aria-label="Group name"><button id="assign-group" disabled>Assign group</button></div>
           <div id="scene-list" class="scene-list"><p class="scene-empty">Build a model to populate the scene.</p></div>
         </section>
@@ -1433,16 +1421,21 @@
           <span id="build-time" class="build-time">No build yet</span>
         </div>
         <div class="inspector" id="inspector" hidden>
-          <div class="inspector-title"><span>GEOMETRY REPORT</span><button id="close-inspector" class="close-button" aria-label="Close report">×</button></div>
+          <div class="inspector-title"><span>Geometry report</span><button id="close-inspector" class="close-button" aria-label="Close report">×</button></div>
           <pre id="inspector-output"></pre>
         </div>
       </section>
     </main>
+      </div>
+    </section>
+    <nav id="mode-bar" aria-label="Modes">
+      <button type="button" data-mode="model"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg><span>Model</span></button>
+      <button type="button" data-mode="sculpt"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19c0-4 2-5 5-5l8-8a2 2 0 0 0-3-3l-8 8c0 3-1 5-5 5M10 14l-3-3"/></svg><span>Sculpt</span></button>
+      <button type="button" data-mode="paint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.500 6-11 6-11z"/></svg><span>Paint</span></button>
+      <button type="button" data-mode="animate"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v16M5 5l14 7-14 7"/></svg><span>Animate</span></button>
+      <button type="button" data-mode="render"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v5M12 16v5M3 12h5M16 12h5M6 6l3 3M15 15l3 3M18 6l-3 3M9 15l-3 3"/></svg><span>Effects</span></button>
+    </nav>
 
-    <footer class="statusbar">
-      <div><span class="status-led"></span><span id="message-text">The geometry engine runs on this device. No account or server required.</span></div>
-      <span class="version-tag">ANDROID · OFFLINE</span>
-    </footer>
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <dialog id="level-dialog" aria-labelledby="level-title">
@@ -1493,6 +1486,7 @@
       <button id="remesh-apply" type="button" hidden>Apply remesh</button>
     </div>
   </dialog>
+  <script type="module" src="./js/shell.mjs"></script>
   <script type="module" src="./js/app.mjs"></script>
   <script type="module" src="./js/mcp-ui.mjs"></script>
   <dialog id="render-progress"><p role="status"></p><button>Cancel render</button></dialog>

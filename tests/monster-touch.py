@@ -16,7 +16,7 @@ with sync_playwright() as p:
     page.set_default_timeout(60000)
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
-    page.goto(f'http://127.0.0.1:{server.server_port}/index.html')
+    page.goto(f'http://127.0.0.1:{server.server_port}/index.html?workspace=all')
     page.wait_for_selector('.scene-item')
     page.wait_for_selector('#run-button:enabled')
     page.evaluate("window.NativeBridge={saveExport:(n,m,b)=>window.bytes=b,completeMcpRequest:(id,r)=>window.mcp=r}")

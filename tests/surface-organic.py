@@ -14,7 +14,7 @@ threading.Thread(target=server.serve_forever,daemon=True).start()
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path=shutil.which('chromium'),args=['--enable-unsafe-swiftshader','--use-angle=swiftshader'])
     page=b.new_page()
-    page.goto(f'http://127.0.0.1:{server.server_port}/index.html')
+    page.goto(f'http://127.0.0.1:{server.server_port}/index.html?workspace=all')
     samples=page.evaluate("""async()=>{
       const {SurfaceRenderer}=await import('./js/surface-renderer.mjs');
       const {SampleLight}=await import('./js/surface-light.mjs');

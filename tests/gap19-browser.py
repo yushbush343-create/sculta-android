@@ -15,7 +15,7 @@ with sync_playwright() as p:
     page.set_default_timeout(30000);errors=[]
     page.on('pageerror',lambda e:(errors.append(str(e)),print('PAGEERROR',e,flush=True)))
     page.on('dialog',lambda d:d.accept())
-    page.goto('http://127.0.0.1:%d/index.html'%server.server_port)
+    page.goto('http://127.0.0.1:%d/index.html?workspace=all'%server.server_port)
     page.wait_for_selector('#gap19-panel');page.wait_for_selector('#run-button:enabled');page.wait_for_selector('.scene-item')
     page.evaluate('window.NativeBridge={completeMcpRequest:(id,data)=>window.reply=JSON.parse(data),saveExport:(name,mime,data)=>window.exported={name,mime,data},chooseImport:()=>window.importRequests=(window.importRequests||0)+1}')
     def export():

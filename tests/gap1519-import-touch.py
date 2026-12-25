@@ -10,7 +10,7 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self,*args): pass
 server=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Quiet,directory=str(assets)))
 threading.Thread(target=server.serve_forever,daemon=True).start()
-url=f'http://127.0.0.1:{server.server_port}/index.html'
+url=f'http://127.0.0.1:{server.server_port}/index.html?workspace=all'
 data=base64.b64encode(Path(sys.argv[1]).read_bytes()).decode('ascii')
 out=Path(os.environ.get('SCULTA_OUT','/tmp/gap1519-qa'))
 out.mkdir(exist_ok=True,parents=True)

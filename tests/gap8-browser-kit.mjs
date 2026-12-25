@@ -12,6 +12,6 @@ export async function open(){
  const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
  const errors=[];page.on('pageerror',e=>errors.push('pageerror: '+e));page.on('console',m=>{if(m.type()==='error'&&!/favicon|404|ReadPixels/.test(m.text()))errors.push(m.text())});
  page.on('dialog',d=>d.accept());
- await page.goto('http://127.0.0.1:'+server.address().port+'/index.html');
+ await page.goto('http://127.0.0.1:'+server.address().port+'/index.html?workspace=all');
  return {page,errors,close:async()=>{await browser.close();server.close()}};
 }

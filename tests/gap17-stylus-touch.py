@@ -13,7 +13,7 @@ with sync_playwright() as p:
  errors=[]
  page.on('pageerror',lambda e:(errors.append(str(e)),print('ERROR',e,flush=True)))
  page.on('dialog',lambda d:d.accept())
- page.goto(f'http://127.0.0.1:{server.server_port}/index.html')
+ page.goto(f'http://127.0.0.1:{server.server_port}/index.html?workspace=all')
  page.wait_for_selector('.scene-item')
  # Capture actual viewport only as QA reference via wrapping the real instance method.
  page.evaluate("""async()=>{

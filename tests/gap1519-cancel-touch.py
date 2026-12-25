@@ -14,7 +14,7 @@ with sync_playwright() as p:
     page=browser.new_page(has_touch=True,viewport={'width':390,'height':844})
     page.set_default_timeout(120000);errors=[]
     page.on('pageerror',lambda e:errors.append(str(e)));page.on('dialog',lambda d:d.accept())
-    page.goto(f'http://127.0.0.1:{server.server_port}/index.html')
+    page.goto(f'http://127.0.0.1:{server.server_port}/index.html?workspace=all')
     page.wait_for_selector('.scene-item');page.wait_for_selector('#run-button:enabled')
     before=page.input_value('#code-editor')
     original=page.locator('.scene-item').all_inner_texts()

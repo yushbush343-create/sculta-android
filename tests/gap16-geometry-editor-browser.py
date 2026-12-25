@@ -27,7 +27,7 @@ with sync_playwright() as p:
  a,c=ctx.new_page(),ctx.new_page();err=[]
  for page in (a,c):
   page.set_default_timeout(60000);page.on('pageerror',lambda e:err.append(str(e)));page.on('dialog',lambda d:d.accept())
-  page.bring_to_front();page.goto(f'http://127.0.0.1:{server.server_port}/index.html');page.wait_for_selector('#run-button:enabled');page.wait_for_selector('.scene-item')
+  page.bring_to_front();page.goto(f'http://127.0.0.1:{server.server_port}/index.html?workspace=all');page.wait_for_selector('#run-button:enabled');page.wait_for_selector('.scene-item')
  a.bring_to_front();a.tap('#reset-button');a.fill('#code-editor','block = box(2,2,2)');a.tap('#run-button');a.wait_for_selector('#run-button:enabled')
  a.evaluate("window.NativeBridge={saveExport:(n,m,d)=>window.saved=d}")
  a.select_option('#export-format','scultaproject');a.tap('#export-button');a.wait_for_function('()=>!!window.saved')

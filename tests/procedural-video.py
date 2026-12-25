@@ -34,7 +34,7 @@ with sync_playwright() as p:
         page.set_default_timeout(600000)
         errors = []
         page.on('pageerror', lambda e: errors.append(str(e)))
-        page.goto(f'http://127.0.0.1:{server.server_port}/index.html')
+        page.goto(f'http://127.0.0.1:{server.server_port}/index.html?workspace=all')
         page.wait_for_selector('#run-button:enabled')
         page.evaluate("""async()=>{const {ScultaViewport}=await import('./js/viewport.mjs'),original=ScultaViewport.prototype.setSelection;
           ScultaViewport.prototype.setSelection=function(...a){window.testView=this;return original.apply(this,a);};}""")

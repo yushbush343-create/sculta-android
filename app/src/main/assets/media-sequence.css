@@ -4,10 +4,10 @@
 .media-sequence-workspace button,.media-sequence-workspace input,.media-sequence-workspace select{min-height:44px;max-width:100%;box-sizing:border-box}
 .media-sequence-workspace label{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
 .media-sequence-workspace label input{width:92px}
-.media-sequence-workspace canvas{background:#111;border-radius:7px;object-fit:contain}
+.media-sequence-workspace canvas{background:#15141c;border-radius:7px;object-fit:contain}
 .media-lanes{overflow-x:auto;touch-action:pan-x;max-width:100%;display:grid;gap:5px}
 .media-track{display:grid;gap:4px;min-height:56px;position:relative}
-.media-strip{height:54px;position:relative;background:#192727;border-radius:7px}
-.media-clip{position:absolute;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:5px;background:#426b84;color:white;border:1px solid #7ca5bc;touch-action:manipulation}
-.media-clip[aria-pressed=true]{outline:2px solid #80f3cf}
+.media-strip{height:54px;position:relative;background:#24222f;border-radius:7px}
+.media-clip{position:absolute;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:5px;background:#544f77;color:white;border:1px solid #a7a3c2;touch-action:manipulation}
+.media-clip[aria-pressed=true]{outline:2px solid var(--accent)}
 .media-sequence-workspace [aria-label="Clip inspector"]{display:grid;gap:5px}

@@ -17,7 +17,7 @@ with sync_playwright() as p:
     page.on('pageerror',lambda e: (print('ERROR',e),errors.append(str(e))))
     page.on('console',lambda m: print(m.text[:200]) if m.type=='error' else None)
     page.add_init_script("window.NativeBridge={rotateMcpCredentials:()=>{window.rotated=true;window.onMcpStatus({state:'rotated'})},copyMcpUrl:value=>window.copied=value,getMcpSettings:()=>JSON.stringify({connectCode:window.rotated?'new-secret':'test-secret'})}")
-    page.goto(f'http://127.0.0.1:{s.server_port}/index.html')
+    page.goto(f'http://127.0.0.1:{s.server_port}/index.html?workspace=all')
     page.wait_for_selector('.scene-item')
     page.wait_for_selector('#run-button:enabled')
     assert 'test-secret' not in page.inner_text('body')

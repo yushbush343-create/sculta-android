@@ -13,7 +13,7 @@ try:
     page=browser.new_page(viewport={'width':390,'height':844},has_touch=True)
     page.set_default_timeout(20000);errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
     page.add_init_script("window.NativeBridge={completeMcpRequest:(id,result)=>window.mcpReply=JSON.parse(result)}")
-    page.goto(f'http://127.0.0.1:{server.server_port}/index.html')
+    page.goto(f'http://127.0.0.1:{server.server_port}/index.html?workspace=all')
     page.wait_for_selector('.scene-item');page.wait_for_selector('#run-button:enabled')
     # Use actual current app viewport, not a second test viewport.
     page.evaluate("""async()=>{const {ScultaViewport}=await import('/js/viewport.mjs');const T=await import('/vendor/three/build/three.module.js');

@@ -30,7 +30,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(Quiet, directory=assets)) as 
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.on('dialog', lambda d: d.accept(d.default_value) if d.type == 'prompt' else d.accept())
-        page.goto(f'http://127.0.0.1:{server.server_port}/index.html')
+        page.goto(f'http://127.0.0.1:{server.server_port}/index.html?workspace=all')
         page.wait_for_selector('.scene-item')
         data = base64.b64encode((Path(__file__).parent / 'fixtures/gap6-hinge.bvh').read_bytes()).decode()
         page.evaluate("b=>window.onNativeImport('hinge.bvh','',b)", data)

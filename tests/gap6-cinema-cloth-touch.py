@@ -11,7 +11,7 @@ threading.Thread(target=srv.serve_forever,daemon=True).start()
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_EXECUTABLE_PATH') or shutil.which('chromium'),args=['--no-sandbox','--enable-unsafe-swiftshader','--use-angle=swiftshader'])
     page=b.new_page(viewport={'width':390,'height':844});page.set_default_timeout(400000);errs=[];page.on('pageerror',lambda e:errs.append(str(e)))
-    page.goto(f'http://127.0.0.1:{srv.server_port}/index.html');page.wait_for_selector('#run-button:enabled')
+    page.goto(f'http://127.0.0.1:{srv.server_port}/index.html?workspace=all');page.wait_for_selector('#run-button:enabled')
     page.evaluate("""async()=>{const {ScultaViewport}=await import('./js/viewport.mjs'),o=ScultaViewport.prototype.setSelection;ScultaViewport.prototype.setSelection=function(...a){window.testView=this;return o.apply(this,a);};}""")
     page.select_option('#workspace','animate');page.click('#original-character summary')
     page.evaluate("""()=>{const s=[...document.querySelectorAll('select')].find(s=>[...s.options].some(o=>o.value==='Student'));s.value='Student';s.dispatchEvent(new Event('input',{bubbles:true}));s.dispatchEvent(new Event('change',{bubbles:true}));return s.id;}""")
