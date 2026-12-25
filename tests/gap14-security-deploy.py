@@ -153,7 +153,9 @@ class Deployment(unittest.TestCase):
         try:
             for _ in range(20):peers.append(socket.create_connection(('127.0.0.1',self.pport)));time.sleep(.05)
             start=time.monotonic()
-            with self.assertRaises((OSError,http.client.HTTPException)):self.call('GET','/v1/health')
+            # Either a TLS 503 or a dropped connection, depending on how far the handshake got.
+            try:self.assertEqual(self.call('GET','/v1/health')[0],503)
+            except (OSError,http.client.HTTPException):pass
             self.assertLess(time.monotonic()-start,4)
         finally:
             for p in peers:p.close()
