@@ -70,3 +70,16 @@ test('revoking access during a sequence cancels remaining transforms and restore
  assert.equal(calls,1);
  assert.equal(restored,true);
 });
+
+test('always allow edits without review and stops when access is lowered',async()=>{
+ const {state,call,revoke}=setup();
+ state.mode='always';
+ await call('sculta_transform',args);
+ assert.equal(state.count,1);
+ await call('sculta_rollback',{});
+ assert.equal(state.restored,1);
+ const pending=call('sculta_transform',args);
+ state.mode='read';revoke();
+ await assert.rejects(pending,/changed/);
+ assert.equal(state.count,1);
+});

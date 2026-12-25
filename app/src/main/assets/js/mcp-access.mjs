@@ -20,6 +20,7 @@ function validate(tool,args){
 export function createAccess(api){
   let busy=false,backup=null,generation=0;
   const available=()=>backup!==null;
+  const canEdit=local=>local||['review','always'].includes(api.mode());
   async function call(name,input={},local=false){
     const tool=SCULTA_TOOLS.find(t=>t.name===name);
     if(!tool) throw Error('Unknown Sculta tool.');
@@ -28,6 +29,7 @@ export function createAccess(api){
     if(!local&&api.mode()==='off') throw Error('MCP access disabled.');
     if(busy) throw Error('MCP busy. Wait for the pending request.');
     busy=true;
+    let edited=false;
     try{
       const {previewOnly,...args}=input;
       if(tool.annotations.readOnlyHint){
@@ -52,12 +54,12 @@ export function createAccess(api){
       const target=api.target(),epoch=generation;
       const summary={name,description:tool.description,target,args};
       if(previewOnly) return {...summary,previewOnly:true};
-      if(!local&&api.mode()!=='review') throw Error('MCP is read-only. Enable review on the phone.');
+      if(!canEdit(local)) throw Error('MCP is read-only. Enable review or always allow on the phone.');
       const rollback=name==='sculta_rollback';
       if(rollback&&!available()) throw Error('No rollback available.');
-      if(!await api.review(summary)) throw Error('Request declined or expired.');
+      if((local||api.mode()!=='always')&&!await api.review(summary)) throw Error('Request declined or expired.');
       function granted(){
-        if(epoch!==generation||(!local&&api.mode()!=='review'))throw Error('Access changed. Request cancelled.');
+        if(epoch!==generation||!canEdit(local))throw Error('Access changed. Request cancelled.');
       }
       function verify(){
         granted();
@@ -65,6 +67,7 @@ export function createAccess(api){
           throw Error('Access or selection changed. Request cancelled.');
       }
       verify();
+      edited=true;
       if(rollback){
         await api.restore(backup);
         backup=null;
@@ -77,7 +80,7 @@ export function createAccess(api){
         try{
           for(const step of steps){
             await api.run('sculta_transform',step);
-            if(epoch!==generation||(!local&&api.mode()!=='review')) throw Error('Access changed. Sequence cancelled.');
+            if(epoch!==generation||!canEdit(local)) throw Error('Access changed. Sequence cancelled.');
           }
           result={applied:steps.length};
         }catch(error){
@@ -89,7 +92,7 @@ export function createAccess(api){
       return result;
     }finally{
       busy=false;
-      api.changed(available());
+      api.changed(available(),edited);
     }
   }
   return {call,revoke(){generation++;}};

@@ -68,6 +68,14 @@ with sync_playwright() as p:
  result=call('ai_procedural_bake_apply',{'token':draft['token']},'approve');baked=get_meshes();assert len(baked)==len(before_bake)+1 and result['triangles']==12,baked
  page.tap('#undo-button');assert get_meshes()==before_bake
  page.tap('#redo-button');assert get_meshes()==baked
+ # Always allow edits with no dialog, survives a reconnect and ends when the connection stops.
+ page.select_option('#mcp-access','always');always=call('ai_scene_query')['items'];target=[x for x in always if x['type']=='Mesh'][0]['id']
+ def move():
+  s=json.dumps([{'id':target,'operation':'move','x':1,'y':0,'z':0}]);return {'steps':s,'token':call('ai_batch_plan',{'steps':s})['token']}
+ state=lambda name:page.evaluate("s=>window.onMcpStatus({state:s})",name)
+ was=get_meshes();call('ai_batch_apply',move());assert get_meshes()!=was and not page.is_visible('#mcp-review')
+ state('reconnecting');assert page.input_value('#mcp-access')=='always';call('ai_batch_apply',move())
+ state('stopped');assert page.input_value('#mcp-access')=='read';call('ai_batch_apply',move(),ok=False)
  assert not errors,errors
  out=os.getenv('AI_MCP_QA_SCREENSHOT');
  if out:page.screenshot(path=out)
