@@ -2,6 +2,18 @@
 
 Real inference with the pinned SDXL base 1.0 weights on CPU (device=cpu, float32). No GPU, no CUDA run, no phone.
 
+## Update after review (80b36bc9)
+The first images below, drawn at 512 px, had grey bricks and a black grid. The provider now draws at 1024 px and scales down to the 512 px contract size, and the prompt prefix no longer asks for a squared swatch. Same prompts and seeds, through the worker and sandbox:
+
+| prompt | seed | time | PNG SHA-256 |
+|---|---|---|---|
+| brick | 7 | 1115 s | 89b327a4... |
+| wood | 11 | 1024 s | d202cc6d... |
+
+`brick-1024-seed7.png` and `wood-1024-seed11.png` match their prompts with no grid. Not repeated on this version: same-seed repeat, seam metrics and mesh renders. In the real editor (Chromium), Apply, undo, redo, save and reopen worked on a UV atlas cube with the local brick recipe. Applying one of these neural images there was not finished: work was stopped at the owner's request.
+
+The sections below describe the earlier 512 px version.
+
 ## Change
 - `SCULTA_AI_ALLOW_CPU=1` lets the texture provider run without CUDA. Without it, behaviour is as before. CUDA path unchanged apart from `device`/`dtype` in settings.
 - CPU loads one large stage at a time (text encoders, then UNet, then VAE).
