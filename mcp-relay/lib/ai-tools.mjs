@@ -121,13 +121,16 @@ export const AI_TOOL_DEFINITIONS=[
    "type": "object",
    "properties": {
     "views": {
-     "type": "string"
+     "type": "string",
+     "maxLength": 65536
     },
     "bounds": {
-     "type": "string"
+     "type": "string",
+     "maxLength": 65536
     },
     "files": {
-     "type": "string"
+     "type": "string",
+     "maxLength": 65536
     },
     "provider": {
      "type": "string",
@@ -171,16 +174,20 @@ export const AI_TOOL_DEFINITIONS=[
    "type": "object",
    "properties": {
     "stereo": {
-     "type": "string"
+     "type": "string",
+     "maxLength": 65536
     },
     "groups": {
-     "type": "string"
+     "type": "string",
+     "maxLength": 65536
     },
     "depthViews": {
-     "type": "string"
+     "type": "string",
+     "maxLength": 65536
     },
     "volume": {
-     "type": "string"
+     "type": "string",
+     "maxLength": 65536
     },
     "voxelSize": {
      "type": "number",
@@ -188,7 +195,8 @@ export const AI_TOOL_DEFINITIONS=[
      "maximum": 1000
     },
     "files": {
-     "type": "string"
+     "type": "string",
+     "maxLength": 65536
     },
     "seed": {
      "type": "integer",
@@ -454,7 +462,8 @@ export const AI_TOOL_DEFINITIONS=[
    "type": "object",
    "properties": {
     "guideEdges": {
-     "type": "string"
+     "type": "string",
+     "maxLength": 65536
     },
     "autoFlowAxis": {
      "type": "integer",
@@ -503,7 +512,8 @@ export const AI_TOOL_DEFINITIONS=[
      "maximum": 2147483647
     },
     "controls": {
-     "type": "string"
+     "type": "string",
+     "maxLength": 65536
     },
     "motion": {
      "type": "string",
@@ -541,7 +551,8 @@ export const AI_TOOL_DEFINITIONS=[
      "maximum": 2147483647
     },
     "controls": {
-     "type": "string"
+     "type": "string",
+     "maxLength": 65536
     },
     "motion": {
      "type": "string",
@@ -587,7 +598,8 @@ export const AI_TOOL_DEFINITIONS=[
      "type": "string"
     },
     "landmarks": {
-     "type": "string"
+     "type": "string",
+     "maxLength": 65536
     }
    },
    "required": [],
@@ -619,7 +631,8 @@ export const AI_TOOL_DEFINITIONS=[
      "type": "string"
     },
     "landmarks": {
-     "type": "string"
+     "type": "string",
+     "maxLength": 65536
     },
     "reviewed": {
      "type": "boolean"
@@ -639,7 +652,8 @@ export const AI_TOOL_DEFINITIONS=[
    "type": "object",
    "properties": {
     "prompt": {
-     "type": "string"
+     "type": "string",
+     "maxLength": 300
     }
    },
    "required": [
@@ -656,7 +670,8 @@ export const AI_TOOL_DEFINITIONS=[
    "type": "object",
    "properties": {
     "prompt": {
-     "type": "string"
+     "type": "string",
+     "maxLength": 300
     },
     "root": {
      "type": "string",
@@ -707,7 +722,8 @@ export const AI_TOOL_DEFINITIONS=[
    "type": "object",
    "properties": {
     "prompt": {
-     "type": "string"
+     "type": "string",
+     "maxLength": 300
     },
     "root": {
      "type": "string",

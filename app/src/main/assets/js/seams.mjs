@@ -21,6 +21,13 @@ export function firstCopies(positions,normals=null){
   return found?first:null;
 }
 
+// Every vertex that shares a place with the given ones, and the centre of those places counted once each.
+export function withCopies(positions,vertexIds){
+  const first=firstCopies(positions),places=new Set(vertexIds.map(v=>first?first[v]:v)),pivot=[0,0,0];
+  for(const v of places) for(let axis=0;axis<3;axis++) pivot[axis]+=positions[3*v+axis]/places.size;
+  return {pivot,vertexIds:first?Array.from(first.keys()).filter(v=>places.has(first[v])):vertexIds};
+}
+
 const plain=a=>a&&!a.isInterleavedBufferAttribute&&!a.normalized&&a.itemSize===3;
 // Copies that share one normal. Decided once for a topology, while its normals are the authored ones.
 export function softCopies(geometry){
@@ -39,12 +46,13 @@ export function setSoftCopies({index,attributes:{position}},first){
 export function copyLists(geometry){
   const first=softCopies(geometry);
   if(!first) return null;
-  return known.get(geometry.index).lists??=(()=>{
-    const lists=new Map();
-    first.forEach((f,i)=>{if(f!==i){if(!lists.has(f)) lists.set(f,[f]);lists.get(f).push(i);}});
-    for(const ids of [...lists.values()]) for(const i of ids) lists.set(i,ids);
-    return lists;
-  })();
+  return known.get(geometry.index).lists??=groupCopies(first);
+}
+export function groupCopies(first){
+  const lists=new Map();
+  first.forEach((f,i)=>{if(f!==i){if(!lists.has(f)) lists.set(f,[f]);lists.get(f).push(i);}});
+  for(const ids of [...lists.values()]) for(const i of ids) lists.set(i,ids);
+  return lists;
 }
 
 // Triangles around every vertex, or null for a mesh with broken triangles.

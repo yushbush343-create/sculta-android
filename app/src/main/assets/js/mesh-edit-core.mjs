@@ -337,7 +337,7 @@ export function insetSelectedFaces(positionInput, indexInput, faceSelection, dis
 /**
  * Chamfers selected manifold edges on indexed triangle meshes. The selected
  * edge's two adjacent triangles are trimmed along face-local offset lines;
- * a new two-triangle bevel strip bridges those lines. To keep topology valid,
+ * a new two-triangle bevel strip bridges those lines and its ends are closed. To keep topology valid,
  * selected edges must be non-coplanar and must not share a source triangle.
  */
 export function bevelSelectedEdges(positionInput, indexInput, edgeSelection, width, uv) {
@@ -414,40 +414,104 @@ export function bevelSelectedEdges(positionInput, indexInput, edgeSelection, wid
   }
 
   const positionValues = Array.from(positionInput, Number);
-  const replacements = new Map();
-  const bevelTriangles = [];
-  for (const plan of edgePlans) {
-    const sideIds = [];
-    for (const side of plan.sidePlans) {
-      const mapping = new Map();
-      for (const vertex of [plan.edge.a, plan.edge.b]) {
-        const base = vertex * 3;
-        const createdId = positionValues.length / 3;
-        coords?.push(uv[vertex*2],uv[vertex*2+1]);
-        positionValues.push(
-          Number(positionInput[base]) + side.inward[0] * amount,
-          Number(positionInput[base + 1]) + side.inward[1] * amount,
-          Number(positionInput[base + 2]) + side.inward[2] * amount
-        );
-        mapping.set(vertex, createdId);
-      }
-      replacements.set(side.faceId, mapping);
-      sideIds.push(mapping);
+  const point = (id) => positionValues.slice(id * 3, id * 3 + 3);
+  const edgeKey = (u, v) => (u < v ? `${u}:${v}` : `${v}:${u}`);
+  // New corners that land on an existing edge. Every polygon along that edge has to pass through them, or a crack opens.
+  const nodesByEdge = new Map();
+  const nodeEdge = new Map();
+  const corner = (vertex, side) => {
+    const base = point(vertex);
+    const target = base.map((value, axis) => value + side.inward[axis] * amount);
+    const along = point(side.opposite).map((value, axis) => value - base[axis]);
+    const length = Math.hypot(...along);
+    const reach = side.inward.reduce((sum, value, axis) => sum + value * along[axis], 0) / length;
+    const key = edgeKey(vertex, side.opposite);
+    const onEdge = 1 - reach < 1e-9;
+    const nodes = nodesByEdge.get(key) ?? [];
+    if (onEdge) {
+      const same = nodes.find((id) => Math.hypot(...point(id).map((value, axis) => value - target[axis])) < amount * 1e-6);
+      if (same !== undefined) return { id: same, onEdge };
     }
-    const first = sideIds[0], second = sideIds[1];
-    const a1 = first.get(plan.edge.a), b1 = first.get(plan.edge.b);
-    const a2 = second.get(plan.edge.a), b2 = second.get(plan.edge.b);
-    bevelTriangles.push([a1, b1, b2], [a1, b2, a2]);
+    const id = positionValues.length / 3;
+    coords?.push(uv[vertex * 2], uv[vertex * 2 + 1]);
+    positionValues.push(...target);
+    if (onEdge) {
+      nodesByEdge.set(key, [...nodes, id]);
+      nodeEdge.set(id, key);
+    }
+    return { id, onEdge };
+  };
+
+  const replacements = new Map();
+  const strips = [];
+  const fillers = [];
+  for (const { edge, sidePlans } of edgePlans) {
+    const faceA = topology.faces[sidePlans[0].faceId];
+    const forward = faceA[(faceA.indexOf(edge.a) + 1) % 3] === edge.b;
+    const [p, q] = forward ? [edge.a, edge.b] : [edge.b, edge.a];
+    const [first, second] = sidePlans.map((side) => {
+      const ends = { [p]: corner(p, side), [q]: corner(q, side) };
+      replacements.set(side.faceId, new Map([[p, ends[p].id], [q, ends[q].id]]));
+      return { p: ends[p], q: ends[q], opposite: side.opposite };
+    });
+    strips.push([first.q.id, first.p.id, second.p.id], [first.q.id, second.p.id, second.q.id]);
+    // Close both ends of the strip, and the slivers beside faces that were not trimmed along their own edge.
+    fillers.push([q, first.q.id, second.q.id], [first.p.id, p, second.p.id]);
+    if (!first.q.onEdge) fillers.push([q, first.opposite, first.q.id]);
+    if (!first.p.onEdge) fillers.push([first.opposite, p, first.p.id]);
+    if (!second.p.onEdge) fillers.push([p, second.opposite, second.p.id]);
+    if (!second.q.onEdge) fillers.push([second.opposite, q, second.q.id]);
   }
 
+  const between = (x, y) => {
+    const key = nodeEdge.get(x) ?? nodeEdge.get(y) ?? edgeKey(x, y);
+    const nodes = nodesByEdge.get(key);
+    const ends = key.split(':').map(Number);
+    if (!nodes || ![x, y].every((id) => nodes.includes(id) || ends.includes(id))) return [];
+    const from = point(x);
+    const span = point(y).map((value, axis) => value - from[axis]);
+    const size = span.reduce((sum, value) => sum + value * value, 0);
+    return nodes
+      .filter((id) => id !== x && id !== y)
+      .map((id) => ({ id, t: point(id).reduce((sum, value, axis) => sum + (value - from[axis]) * span[axis], 0) / size }))
+      .filter(({ t }) => t > 0 && t < 1)
+      .sort((left, right) => left.t - right.t)
+      .map(({ id }) => id);
+  };
+  const flat = (triangle) => {
+    const [a, b, c] = triangle.map(point);
+    const ab = b.map((value, axis) => value - a[axis]);
+    const ac = c.map((value, axis) => value - a[axis]);
+    const area = Math.hypot(ab[1] * ac[2] - ab[2] * ac[1], ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0]);
+    return area < 1e-9 * (Math.hypot(...ab) * Math.hypot(...ac));
+  };
+  // The polygons are convex and tiny, so the first split without a zero-area triangle will do.
+  const triangulate = (polygon) => {
+    if (polygon.length === 3) return flat(polygon) ? null : [polygon];
+    for (let i = 0; i < polygon.length; i += 1) {
+      const ear = [polygon.at(i - 1), polygon[i], polygon[(i + 1) % polygon.length]];
+      if (flat(ear)) continue;
+      const rest = triangulate(polygon.filter((_, at) => at !== i));
+      if (rest) return [ear, ...rest];
+    }
+    return null;
+  };
+  const cover = (triangle) => {
+    const polygon = triangle.flatMap((id, i) => [id, ...between(id, triangle[(i + 1) % 3])]);
+    return polygon.length === 3 ? [triangle] : triangulate(polygon) ?? [triangle];
+  };
+
+  // Source faces keep their slots and strips follow, so face IDs stay valid; every extra triangle goes last.
   const indexValues = [];
+  const extra = [];
   for (let faceId = 0; faceId < topology.faceCount; faceId += 1) {
-    const face = topology.faces[faceId];
     const mapping = replacements.get(faceId);
-    const replacement = mapping ? face.map((vertex) => mapping.get(vertex) ?? vertex) : face;
-    indexValues.push(...replacement);
+    const face = topology.faces[faceId];
+    const [kept, ...more] = cover(mapping ? face.map((vertex) => mapping.get(vertex) ?? vertex) : [...face]);
+    indexValues.push(...kept);
+    extra.push(...more);
   }
-  for (const triangle of bevelTriangles) indexValues.push(...triangle);
+  for (const triangle of [...strips, ...extra, ...fillers.flatMap(cover)]) indexValues.push(...triangle);
 
   return {
     ...(coords ? {uv:new Float32Array(coords)} : {}),

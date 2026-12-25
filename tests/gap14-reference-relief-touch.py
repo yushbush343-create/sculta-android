@@ -11,6 +11,7 @@ server=http.server.ThreadingHTTPServer(("127.0.0.1",0),functools.partial(Quiet,d
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path=os.environ.get("CHROMIUM_EXECUTABLE_PATH") or shutil.which("chromium"),args=["--no-sandbox","--enable-unsafe-swiftshader","--use-angle=swiftshader"])
  page=b.new_page(is_mobile=True,has_touch=True,viewport={"width":390,"height":844});page.set_default_timeout(60000)
+ page.on('dialog',lambda dialog:dialog.accept())
  page.goto(f"http://127.0.0.1:{server.server_port}/index.html");page.wait_for_selector(".scene-item")
  page.evaluate('window.NativeBridge={...window.NativeBridge,saveExport:(n,m,b)=>window.snapshot=b}')
  page.select_option("#workspace","model");page.locator(".scene-item").last.tap()

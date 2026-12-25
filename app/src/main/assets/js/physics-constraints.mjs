@@ -107,6 +107,9 @@ function fail(issues, code, msg, field, id) {
   issues.push(makePhysicsIssue(code, 'error', msg, { field, id }));
 }
 
+// Scenes saved before the solver used joints hold limits as [min, max].
+const limitRange = (l) => (Array.isArray(l) && l.length === 2 ? { min: l[0], max: l[1] } : l);
+
 export function validateConstraintSpec(spec, bodyIds = null) {
   const issues = [];
   if (!isObj(spec)) return failResult([makePhysicsIssue('CON_NOT_OBJECT', 'error', 'Constraint must be an object.')]);
@@ -143,7 +146,7 @@ export function validateConstraintSpec(spec, bodyIds = null) {
   }
   if (isNum(spec.minLength) && isNum(spec.maxLength) && spec.minLength > spec.maxLength) fail(issues, 'CON_LIMIT_ORDER', 'minLength must be <= maxLength.', 'minLength', id);
   if (spec.limits !== undefined && spec.limits !== null) {
-    const l = spec.limits;
+    const l = limitRange(spec.limits);
     if (!isObj(l) || !isNum(l.min) || !isNum(l.max) || l.min > l.max) fail(issues, 'CON_LIMIT_INVALID', 'limits needs finite min <= max.', 'limits', id);
     else if (spec.kind === 'hinge' && (l.min < -Math.PI || l.max > Math.PI)) fail(issues, 'CON_LIMIT_RANGE', 'Hinge limits must be within [-PI, PI].', 'limits', id);
   }
@@ -178,7 +181,7 @@ export function normalizeConstraint(spec, bodyIds = null) {
     anchorA: [...(spec.anchorA ?? [0, 0, 0])], anchorB: [...(spec.anchorB ?? [0, 0, 0])],
     axisA: M.norm(spec.axisA ?? [1, 0, 0]), axisB: M.norm(spec.axisB ?? spec.axisA ?? [1, 0, 0]),
     refRotation: M.qnorm(spec.refRotation ?? [0, 0, 0, 1]),
-    limits: spec.limits ? { min: spec.limits.min, max: spec.limits.max } : null,
+    limits: spec.limits ? { min: limitRange(spec.limits).min, max: limitRange(spec.limits).max } : null,
     twist: spec.twist ? { min: spec.twist.min, max: spec.twist.max } : null,
     coneAngle: spec.coneAngle ?? Math.PI,
     length: spec.length ?? null, minLength: spec.minLength ?? null, maxLength: spec.maxLength ?? null,
@@ -497,6 +500,53 @@ export function constraintState(world, id) {
   return { length: M.len(d) };
 }
 
+/** Solver rows for every working joint. Call solve() per iteration, then finish() to read loads and break joints. */
+export function prepareJoints(constraints, bodyOf, dt) {
+  const rows = [];
+  const live = [];
+  const cur = { lin: 0, ang: 0, limit: 0 };
+  const ends = (c) => [c.bodyA ? bodyOf(c.bodyA) : WORLD_BODY, c.bodyB ? bodyOf(c.bodyB) : WORLD_BODY];
+  constraints.forEach((c, i) => {
+    if (!c.enabled || c.broken) return;
+    const [A, B] = ends(c);
+    live.push(i);
+    buildRows(rows, i, c, A, B, dt, cur);
+  });
+  const pairs = rows.map((r) => ends(constraints[r.ci]));
+  rows.forEach((r, i) => prepRow(r, pairs[i][0], pairs[i][1]));
+  return {
+    rowCount: rows.length,
+    solve() {
+      for (let i = 0; i < rows.length; i++) solveRow(rows[i], pairs[i][0], pairs[i][1]);
+    },
+    // reaction accounting and breakage
+    finish({ step, time }) {
+      const loads = new Map();
+      for (const r of rows) {
+        const l = loads.get(r.ci) ?? { f: [0, 0, 0], t: [0, 0, 0] };
+        if (r.torque) l.t = M.add(l.t, M.scale(r.a, r.lambda));
+        else l.f = M.add(l.f, M.scale(r.n, r.lambda));
+        loads.set(r.ci, l);
+      }
+      const newlyBroken = [];
+      const forces = [];
+      for (const i of live) {
+        const c = constraints[i];
+        const l = loads.get(i) ?? { f: [0, 0, 0], t: [0, 0, 0] };
+        const force = M.len(l.f) / dt;
+        const torque = M.len(l.t) / dt;
+        forces.push({ id: c.id, force, torque });
+        if ((c.breakForce !== null && force > c.breakForce) || (c.breakTorque !== null && torque > c.breakTorque)) {
+          c.broken = true;
+          c.enabled = false;
+          newlyBroken.push({ id: c.id, step, time, force, torque });
+        }
+      }
+      return { forces, newlyBroken };
+    }
+  };
+}
+
 /** Step the world by dt. Mutates `world`; returns diagnostics. */
 export function stepConstraintWorld(world, dt = 1 / 60) {
   if (!isNum(dt) || dt <= 0 || dt > 0.1) throw new RangeError('dt must be finite in (0, 0.1].');
@@ -507,49 +557,10 @@ export function stepConstraintWorld(world, dt = 1 / 60) {
     b.linearVelocity = M.scale(b.linearVelocity, Math.max(0, 1 - b.linearDamping * dt));
     b.angularVelocity = M.scale(b.angularVelocity, Math.max(0, 1 - b.angularDamping * dt));
   }
-  const rows = [];
-  const live = [];
-  const cur = { lin: 0, ang: 0, limit: 0 };
-  world.constraints.forEach((c, i) => {
-    if (!c.enabled || c.broken) return;
-    const A = c.bodyA ? map.get(c.bodyA) : WORLD_BODY;
-    const B = c.bodyB ? map.get(c.bodyB) : WORLD_BODY;
-    live.push(i);
-    buildRows(rows, i, c, A, B, dt, cur);
-  });
-  const pair = (r) => {
-    const c = world.constraints[r.ci];
-    return [c.bodyA ? map.get(c.bodyA) : WORLD_BODY, c.bodyB ? map.get(c.bodyB) : WORLD_BODY];
-  };
-  const pairs = rows.map(pair);
-  rows.forEach((r, i) => prepRow(r, pairs[i][0], pairs[i][1]));
-  for (let it = 0; it < world.iterations; it++) {
-    for (let i = 0; i < rows.length; i++) solveRow(rows[i], pairs[i][0], pairs[i][1]);
-  }
-  // reaction accounting and breakage
-  const loads = new Map();
-  for (const r of rows) {
-    const l = loads.get(r.ci) ?? { f: [0, 0, 0], t: [0, 0, 0] };
-    if (r.torque) l.t = M.add(l.t, M.scale(r.a, r.lambda));
-    else l.f = M.add(l.f, M.scale(r.n, r.lambda));
-    loads.set(r.ci, l);
-  }
-  const newlyBroken = [];
-  const forces = [];
-  for (const i of live) {
-    const c = world.constraints[i];
-    const l = loads.get(i) ?? { f: [0, 0, 0], t: [0, 0, 0] };
-    const force = M.len(l.f) / dt;
-    const torque = M.len(l.t) / dt;
-    forces.push({ id: c.id, force, torque });
-    if ((c.breakForce !== null && force > c.breakForce) || (c.breakTorque !== null && torque > c.breakTorque)) {
-      c.broken = true;
-      c.enabled = false;
-      const ev = { id: c.id, step: world.stepCount, time: world.time, force, torque };
-      newlyBroken.push(ev);
-      world.brokenLog.push(ev);
-    }
-  }
+  const joints = prepareJoints(world.constraints, (id) => map.get(id), dt);
+  for (let it = 0; it < world.iterations; it++) joints.solve();
+  const { forces, newlyBroken } = joints.finish({ step: world.stepCount, time: world.time });
+  world.brokenLog.push(...newlyBroken);
   for (const b of world.bodies) {
     if (b.mode === 'static') continue;
     b.position = M.add(b.position, M.scale(b.linearVelocity, dt));
@@ -559,7 +570,7 @@ export function stepConstraintWorld(world, dt = 1 / 60) {
   world.stepCount += 1;
   const residual = measureConstraints(world).filter((m) => !m.broken);
   return {
-    step: world.stepCount, rows: rows.length, iterations: world.iterations,
+    step: world.stepCount, rows: joints.rowCount, iterations: world.iterations,
     residual: {
       linear: residual.reduce((m, x) => Math.max(m, x.linear), 0),
       angular: residual.reduce((m, x) => Math.max(m, x.angular), 0),

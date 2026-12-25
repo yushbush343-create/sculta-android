@@ -111,6 +111,27 @@ function syncViewportBodies(getViewport, scene) {
 
 let activeCtx = null;
 
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+/** Replay the edit from `before` to `after` on the authored start state, so Reset keeps it without keeping simulated motion. */
+function carryEdit(start, before, after) {
+  if (same(before, after)) return start;
+  if (Array.isArray(after) && after.every((item) => item?.id)) {
+    const find = (list, id) => (Array.isArray(list) ? list.find((item) => item?.id === id) : undefined);
+    return after.map((item) => {
+      const old = find(before, item.id), first = find(start, item.id);
+      if (!old || !first) return item;
+      const merged = { ...first };
+      for (const key of new Set([...Object.keys(old), ...Object.keys(item)])) {
+        if (same(old[key], item[key])) continue;
+        if (key in item) merged[key] = item[key];
+        else delete merged[key];
+      }
+      return merged;
+    });
+  }
+  return after;
+}
+
 export function createGap7PhysicsHost(getViewport = () => null, onChanged = null, rootEl = null, options = {}) {
   let scene = createStarterScene();
   let initialSnapshot = snapshotScene(scene);
@@ -203,11 +224,15 @@ export function createGap7PhysicsHost(getViewport = () => null, onChanged = null
         if (undoStack.length > 64) undoStack.shift();
         redoStack.length = 0;
       }
+      const before = scene;
       scene = restoreScene(nextScene);
       world = createWorldFromPhysicsScene(scene);
       if (stepCount === 0 || opts?.updateInitial === true) {
         initialSnapshot = snapshotScene(scene);
         stepCount = 0;
+      } else {
+        initialSnapshot = snapshotScene(Object.fromEntries(
+          Object.keys(scene).map((key) => [key, carryEdit(initialSnapshot[key], before[key], scene[key])])));
       }
       syncViewportBodies(getViewport, scene);
       if (!opts?.silent && typeof onChanged === 'function') onChanged();

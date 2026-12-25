@@ -127,7 +127,7 @@ test('rejects empty, zero-distance, and excessive face operations', () => {
 });
 
 
-test('bevels one real 90-degree crease by trimming both faces and adding a strip', () => {
+test('bevels one real 90-degree crease by trimming both faces, adding a strip and closing its ends', () => {
   const positions = new Float32Array([
     0, 0, 0,
     1, 0, 0,
@@ -140,7 +140,7 @@ test('bevels one real 90-degree crease by trimming both faces and adding a strip
   const result = bevelSelectedEdges(positions, indices, [edgeId], 0.1);
 
   assert.equal(result.positions.length / 3, 8);
-  assert.equal(result.indices.length / 3, 4);
+  assert.equal(result.indices.length / 3, 8);
   assert.deepEqual(result.bevelFaceIndices, [2]);
   assert.ok(Math.abs(result.positions[13] - 0.1) < 1e-6);
   assert.ok(Math.abs(result.positions[20] - 0.1) < 1e-6);

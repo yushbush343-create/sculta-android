@@ -11,6 +11,7 @@ threading.Thread(target=s.serve_forever,daemon=True).start()
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path=shutil.which('chromium'),args=['--enable-unsafe-swiftshader','--use-angle=swiftshader'])
     page=b.new_page(has_touch=True,viewport={'width':390,'height':844})
+    page.on('dialog',lambda dialog:dialog.accept())
     page.set_default_timeout(40000)
     errors=[]
     page.on('pageerror',lambda e: (print('ERROR',e),errors.append(str(e))))

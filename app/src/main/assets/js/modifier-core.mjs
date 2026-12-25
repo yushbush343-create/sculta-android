@@ -76,22 +76,13 @@ function mirrorMesh(mesh, modifier) {
   const coords=mesh.uv ? Array.from(mesh.uv) : null;
   const mirroredIds = new Map();
   const originalVertexCount = positions.length / 3;
-  const keyFor = (x, y, z) => `${x.toFixed(7)}:${y.toFixed(7)}:${z.toFixed(7)}`;
-  const seam = new Map();
-  if (modifier.merge) {
-    for (let vertex = 0; vertex < originalVertexCount; vertex += 1) {
-      const offset = vertex * 3;
-      if (Math.abs(positions[offset + axisOffset]) <= threshold) {
-        seam.set(keyFor(positions[offset], positions[offset + 1], positions[offset + 2]), vertex);
-      }
-    }
-  }
   for (let vertex = 0; vertex < originalVertexCount; vertex += 1) {
     const offset = vertex * 3;
     const point = [positions[offset], positions[offset + 1], positions[offset + 2]];
     point[axisIndex] = -point[axisIndex];
     if (modifier.merge && Math.abs(positions[offset + axisOffset]) <= threshold) {
-      mirroredIds.set(vertex, seam.get(keyFor(...point)) ?? vertex);
+      // Copies split by a UV seam share a position, so matching by position would hand over the wrong UV.
+      mirroredIds.set(vertex, vertex);
       continue;
     }
     const id = positions.length / 3;

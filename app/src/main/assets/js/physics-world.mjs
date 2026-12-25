@@ -2,6 +2,7 @@
 // This is the headless fallback/reference; Jolt (physics-core.mjs) remains the primary backend.
 // Collision shapes: sphere and box (box contacts use the rotated-box world bounds, so boxes are best
 // kept axis-aligned; sphere contacts are exact and spin through friction). Edit ops are pure.
+import { createConstraint, prepareJoints } from './physics-constraints.mjs';
 import { advanceFixedSteps, createSeededRng, okResult, failResult, makePhysicsIssue, PHYSICS_CONVENTIONS } from './physics-contract.mjs';
 import { hasConcaveCollider, canCollide, rotateVec } from './physics-colliders.mjs';
 
@@ -195,6 +196,10 @@ export function createRigidWorld(config = {}) {
     return res.value.id;
   };
   for (const b of config.bodies ?? []) addBody(b);
+  const bodyIds = new Set(bodies.map((b) => b.id));
+  let joints = (config.constraints ?? []).map((c) => createConstraint(c, bodyIds));
+  const initialJoints = structuredClone(joints);
+  const working = () => joints.filter((c) => c.enabled && !c.broken);
 
   function wake(b) { b.sleeping = false; b.sleepTime = 0; }
 
@@ -207,6 +212,7 @@ export function createRigidWorld(config = {}) {
       for (let i = 0; i < 3; i++) { b.linearVelocity[i] *= ld; b.angularVelocity[i] *= ad; }
     }
     // 2. broadphase (sorted by id => deterministic) + narrowphase
+    const linked = new Set(working().filter((c) => !c.collideConnected).map((c) => [c.bodyA, c.bodyB].sort().join('|')));
     const order = [...bodies].sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
     const boxes = new Map(order.map((b) => [b.id, bounds(b)]));
     const found = [];
@@ -218,6 +224,7 @@ export function createRigidWorld(config = {}) {
         if (a.sleeping && b.mode !== 'dynamic') continue;
         if (b.sleeping && a.mode !== 'dynamic') continue;
         if (!canCollide({ layer: a.group, mask: a.mask }, { layer: b.group, mask: b.mask })) continue;
+        if (linked.has(`${a.id}|${b.id}`)) continue;
         const A = boxes.get(a.id), B = boxes.get(b.id);
         if (![0, 1, 2].every((k) => A.min[k] <= B.max[k] && B.min[k] <= A.max[k])) continue;
         const c = collide(a, b);
@@ -231,6 +238,17 @@ export function createRigidWorld(config = {}) {
       const moving = (x) => !x.sleeping && Math.hypot(...x.linearVelocity) > SLEEP.linear * 4;
       if (c.a.sleeping && moving(c.b)) wake(c.a);
       if (c.b.sleeping && moving(c.a)) wake(c.b);
+    }
+    // A joint carries motion too, so a chain wakes link by link.
+    const stirring = (b) => b && !b.sleeping && (b.mode === 'dynamic' || Math.hypot(...b.linearVelocity, ...b.angularVelocity) > 0);
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const c of working()) {
+        const a = find(c.bodyA), b = find(c.bodyB);
+        for (const [from, to] of [[a, b], [b, a]]) {
+          if (to?.sleeping && stirring(from)) { wake(to); changed = true; }
+        }
+      }
     }
     const active = found.filter((c) => !(c.a.sleeping && c.b.sleeping));
     // 3. sequential impulses with warm starting
@@ -248,10 +266,13 @@ export function createRigidWorld(config = {}) {
         c.jn = 0;
       }
     }
+    const jointSolver = prepareJoints(joints.filter((c) => ![c.bodyA, c.bodyB].some((id) => find(id)?.sleeping)), find, dt);
     for (let it = 0; it < iterations; it++) {
+      jointSolver.solve();
       for (const c of active) solveContact(c, dt);
       for (let q = active.length - 1; q >= 0; q--) solveContact(active[q], dt);
     }
+    jointSolver.finish({ step: stepCount, time: stepCount * fixedDt });
     const nextImpulses = new Map();
     for (const c of active) if (c.jn > 0) nextImpulses.set(c.key, c.jn);
     prevImpulses = nextImpulses;
@@ -285,6 +306,9 @@ export function createRigidWorld(config = {}) {
     const unite = (x, y) => { const rx = findRoot(x), ry = findRoot(y); if (rx !== ry) parent[rx] = ry; };
     for (const c of found) {
       if (c.a.mode === 'dynamic' && c.b.mode === 'dynamic') unite(dynIndex.get(c.a.id), dynIndex.get(c.b.id));
+    }
+    for (const c of working()) {
+      if (dynIndex.has(c.bodyA) && dynIndex.has(c.bodyB)) unite(dynIndex.get(c.bodyA), dynIndex.get(c.bodyB));
     }
     const islands = new Map();
     for (let i = 0; i < dynamicBodies.length; i++) {
@@ -376,10 +400,11 @@ export function createRigidWorld(config = {}) {
     get seed() { return seed; },
     fixedDt, gravity: [...gravity],
     addBody,
-    removeBody(id) { const i = bodies.findIndex((b) => b.id === id); if (i < 0) return false; bodies.splice(i, 1); return true; },
+    removeBody(id) { const i = bodies.findIndex((b) => b.id === id); if (i < 0) return false; bodies.splice(i, 1); joints = joints.filter((c) => c.bodyA !== id && c.bodyB !== id); return true; },
     getBody(id) { const b = find(id); return b ? view(b) : null; },
     ids() { return bodies.map((b) => b.id); },
     bodies() { return bodies.map(view); },
+    constraints() { return structuredClone(joints); },
     contacts() { return structuredClone(contacts); },
     isSleeping(id) { return Boolean(find(id)?.sleeping); },
     wake(id) { const b = find(id); if (b) wake(b); },
@@ -419,7 +444,7 @@ export function createRigidWorld(config = {}) {
       return e;
     },
     snapshot() {
-      return structuredClone({ schema: 'sculta.rigid-world-snapshot', version: 1, seed, draws, accumulator, stepCount, bodies, prevImpulses: [...prevImpulses.entries()] });
+      return structuredClone({ schema: 'sculta.rigid-world-snapshot', version: 1, seed, draws, accumulator, stepCount, bodies, constraints: joints, prevImpulses: [...prevImpulses.entries()] });
     },
     restore(snap) {
       if (!snap || snap.schema !== 'sculta.rigid-world-snapshot' || snap.version !== 1 || !Array.isArray(snap.bodies)) throw new RangeError('Invalid world snapshot.');
@@ -430,8 +455,10 @@ export function createRigidWorld(config = {}) {
         res.value.sleeping = Boolean(raw.sleeping); res.value.sleepTime = isNum(raw.sleepTime) ? raw.sleepTime : 0;
         next.push(res.value);
       }
+      const nextJoints = Array.isArray(snap.constraints)
+        ? snap.constraints.map((c) => createConstraint(c, new Set(next.map((b) => b.id)))) : joints;
       if (snap.seed !== seed) throw new RangeError('Snapshot seed does not match this world.');
-      bodies = next; stepCount = snap.stepCount; accumulator = snap.accumulator; contacts = [];
+      bodies = next; joints = nextJoints; stepCount = snap.stepCount; accumulator = snap.accumulator; contacts = [];
       prevImpulses = new Map(Array.isArray(snap.prevImpulses) ? snap.prevImpulses : []);
       rng = createSeededRng(seed); draws = 0;
       for (let i = 0; i < snap.draws; i++) { rng(); draws++; }
@@ -439,6 +466,7 @@ export function createRigidWorld(config = {}) {
     /** Return to the authored state with no hidden velocity, accumulator or RNG progress. */
     reset() {
       bodies = initial.map((b) => structuredClone(b));
+      joints = structuredClone(initialJoints);
       accumulator = 0; stepCount = 0; contacts = []; prevImpulses = new Map(); rng = createSeededRng(seed); draws = 0;
     }
   };

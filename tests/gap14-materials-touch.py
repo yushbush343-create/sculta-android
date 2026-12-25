@@ -13,6 +13,7 @@ errors=[]
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path=os.environ.get("CHROMIUM_EXECUTABLE_PATH") or shutil.which("chromium"),args=["--no-sandbox","--enable-unsafe-swiftshader","--use-angle=swiftshader"])
     page=b.new_page(is_mobile=True,has_touch=True,viewport={"width":390,"height":844})
+    page.on('dialog',lambda dialog:dialog.accept())
     page.on("pageerror",lambda e:errors.append(str(e)))
     page.set_default_timeout(120000)
     page.goto(f"http://127.0.0.1:{server.server_port}/index.html")

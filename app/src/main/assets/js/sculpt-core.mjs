@@ -1,3 +1,4 @@
+import {firstCopies,groupCopies} from './seams.mjs';
 import {sculptBrushDefinition} from './sculpt-brush-library.mjs';
 
 function vector3(value, label) {
@@ -402,8 +403,10 @@ export function applySculptBrushSample({
       const tangent = toward.map((value, axis) => value - best.normal[axis] * alongNormal);
       delta = tangent.map((value) => value * amount * scale);
     } else if (kind==='normal') {
+      // Hard edges keep one normal per face; moving each copy along its own would tear the edge open.
+      if(stroke.copies===undefined){const first=firstCopies(original);stroke.copies=first&&groupCopies(first);}
       const candidate = vertexNormals
-        ? Array.from(vertexNormals.subarray(offset, offset + 3))
+        ? [0,1,2].map(axis=>(stroke.copies?.get(vertex)??[vertex]).reduce((sum,id)=>sum+vertexNormals[id*3+axis],0))
         : point.map((value, axis) => value - best.center[axis]);
       const vertexNormal = Math.hypot(...candidate) < 1e-8
         ? best.normal : normalizedVector(candidate, `Vertex ${vertex} normal`);

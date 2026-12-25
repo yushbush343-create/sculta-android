@@ -25,7 +25,8 @@ export function parseWav(bytes) {
   for (let o = 12; o + 8 <= bytes.length;) {
     const size = v.getUint32(o + 4, true), body = o + 8;
     if (body + size > bytes.length || (tag(o) === 'fmt ' && size < 16)) throw Error('Truncated WAV chunk.');
-    if (tag(o) === 'fmt ') fmt = { format: v.getUint16(body, true), channels: v.getUint16(body + 2, true), rate: v.getUint32(body + 4, true), bits: v.getUint16(body + 14, true) };
+    // WAVE_FORMAT_EXTENSIBLE keeps the real format in the first bytes of its sub-format field.
+    if (tag(o) === 'fmt ') fmt = { format: v.getUint16(body, true) === 0xfffe && size >= 40 ? v.getUint16(body + 24, true) : v.getUint16(body, true), channels: v.getUint16(body + 2, true), rate: v.getUint32(body + 4, true), bits: v.getUint16(body + 14, true) };
     if (tag(o) === 'data') data = [body, size];
     o = body + size + (size & 1);
   }

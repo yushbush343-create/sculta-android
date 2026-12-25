@@ -63,6 +63,11 @@ function requireDoc(ctx) {
 
 function commitDoc(ctx, res) {
   if (!res.ok) return res;
+  // A live host takes rig and weights in one edit, so one undo restores both.
+  if (ctx?.applyDoc) {
+    ctx.applyDoc(res.value);
+    return res;
+  }
   if (ctx?.setRig && res.value.rig) ctx.setRig(res.value.rig);
   if (ctx?.setBinding && res.value.binding) ctx.setBinding(res.value.binding);
   if (ctx?.setExtension && res.value.extension) ctx.setExtension(res.value.extension);

@@ -628,7 +628,13 @@ async function evaluateScene(code) {
     session.tx('reset');
     result = { text: 'GLB scene · ' + scene[1] };
   } else {
-    result = session.eval(code, { strict: true });
+    try { result = session.eval(code, { strict: true }); }
+    catch (error) {
+      if (!(error instanceof WebAssembly.RuntimeError || error instanceof RangeError)) throw error;
+      // A crashed WASM instance fails every later call, so replace it before the next build.
+      await loadEngine();
+      throw Error('This script was too heavy for the engine. The engine restarted. Use fewer parts, then build again.');
+    }
     await renderCurrent();
   }
   return {result,scene};
@@ -700,6 +706,8 @@ async function resetModel() {
     try { localStorage.removeItem(DRAFT_KEY); } catch { /* Reset still succeeds without storage. */ }
     updateLineCount();
     clearPreview();
+    productionHost?.restoreProject();productionRender?.setSettings?.({});productionSequence?.refresh();
+    pgDraft=null;pgEditor?.loadGraph(pgPresets[0].graph);
     currentRevision += 1;
     inspector.hidden = true;
     notify('Scene reset. Your script editor is clear.');
@@ -726,6 +734,9 @@ function showInspector() {
   }
 }
 
+const sceneHasWork=()=>!!viewport?.modelRoot && !!(viewport.hasEdits || viewport.organizationChanged || viewport.riggedMeshes.size || viewport.allAnimationTracks().some(t=>t.keyframes.length));
+const confirmReplace=action=>!(sceneHasWork() || (editor.value.trim() && editor.value!==DEFAULT_FLANGE)) ||
+  window.confirm(action+'\nThis replaces the current scene and script. Work you have not saved as a project will be lost. Continue?');
 let mcpCalls=0; // MCP keeps its own rollback backup, so an empty script must not block its edits.
 async function protectScene(interactive=true) {
   const root=viewport?.modelRoot;
@@ -733,7 +744,7 @@ async function protectScene(interactive=true) {
   if(viewport.fileScenePage){if(viewport.hasEdits||viewport.organizationChanged)throw Error('Commit the open archive page before replacing the scene.');return;}
   if (viewport.sculptStroke || viewport.paint?.drawing || viewport.weights?.drawing)
     throw Error('Finish the stroke first.');
-  if (!viewport.hasEdits && !viewport.organizationChanged && !viewport.riggedMeshes.size && !viewport.allAnimationTracks().some(t=>t.keyframes.length)) return;
+  if (!sceneHasWork()) return;
   const selected=viewport.selectedObject;
   try {
     await snapshotProject(true,true,mcpCalls>0);
@@ -1228,6 +1239,7 @@ window.onNativeImport = async (name, mime, encoded) => {
     }
     if (ext === 'scultaproject') {
       const {project,bytes} = unpackProject(base64ToBytes(encoded));
+      if (!confirmReplace('Open '+safeName+'?')) return;
       await openProject(project, bytes);
       return;
     }
@@ -1748,6 +1760,7 @@ for (const direction of ['undo','redo']) {
   el(direction+'-button').onclick = () => changeHistory(direction).catch(error => notify(error.message,true));
 }
 el('reset-button').addEventListener('click', () => {
+  if (!session || appBusy || !confirmReplace('Reset?')) return;
   pendingReset=resetModel().finally(()=>{ pendingReset=null; });
 });
 el('import-button').addEventListener('click', importMesh);
@@ -1975,13 +1988,17 @@ el('code-editor').addEventListener('keydown', (event) => {
   }
 });
 
+async function loadEngine() {
+  const response = await fetch('./engine/sculta.wasm');
+  if (!response.ok) throw new Error(`WASM asset unavailable (${response.status}). Run scripts/prepare-engine.sh before building.`);
+  engine = await loadSculta(response);
+  session = engine.createSession();
+  return restoreMeshes();
+}
+
 async function startEngine() {
   try {
-    const response = await fetch('./engine/sculta.wasm');
-    if (!response.ok) throw new Error(`WASM asset unavailable (${response.status}). Run scripts/prepare-engine.sh before building.`);
-    engine = await loadSculta(response);
-    session = engine.createSession();
-    const restoredMeshes = await restoreMeshes();
+    const restoredMeshes = await loadEngine();
     await ensureViewport();
     setStatus('ready', 'Local engine ready');
     setBusy(false);

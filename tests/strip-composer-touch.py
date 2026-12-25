@@ -19,6 +19,7 @@ try:
         browser = p.chromium.launch(executable_path=os.environ.get('CHROMIUM_EXECUTABLE_PATH') or which('chromium'), args=[
             '--no-sandbox', '--enable-unsafe-swiftshader', '--use-angle=swiftshader'])
         page = browser.new_page(is_mobile=True, has_touch=True, viewport={'width': 390, 'height': 844})
+        page.on('dialog',lambda dialog:dialog.accept())
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.goto(f'http://127.0.0.1:{server.server_port}/index.html')

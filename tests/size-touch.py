@@ -50,5 +50,6 @@ with sync_playwright() as p:
     assert len(dialogs)==1 and page.input_value('#code-editor')==draft and scene.count()
     page.tap('#reset-button')
     page.wait_for_selector('#reset-button:enabled')
-    assert len(dialogs)==2 and not page.input_value('#code-editor') and not errors
+    # Reset asks, then warns again because this scene is too large to save as a project.
+    assert len(dialogs)==3 and not page.input_value('#code-editor') and not errors
     print('Project size and replacement checks passed')

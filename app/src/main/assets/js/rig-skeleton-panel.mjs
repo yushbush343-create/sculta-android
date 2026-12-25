@@ -494,7 +494,9 @@ export function registerSkeletonPanel(host) {
       btn.textContent = label;
       btn.setAttribute('aria-label', label);
       styleTouchTarget(btn);
-      btn.addEventListener('click', onClick);
+      btn.addEventListener('click', () => {
+        try { onClick(); } catch (error) { setStatus(error.message); }
+      });
       appendNode(container, btn);
       return btn;
     };

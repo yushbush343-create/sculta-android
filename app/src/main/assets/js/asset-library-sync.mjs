@@ -86,8 +86,9 @@ export function createAssetSyncSession({library,journal,client,chunkSize=256*102
    const info=await client.get(a.assetId);
    for(const rev of info.conflicts??[]){await collect(a.assetId,rev);addConflict(s,a.assetId,rev,'remote divergence')}
    if(local&&local.headRevisionId!==a.head){
-    const target=await library.getRevision(a.head)??entries.find(e=>e.manifest.revisionId===a.head)?.manifest;
-    if(target?.parentRevisionId!==local.headRevisionId)addConflict(s,a.assetId,a.head,'local divergence')
+    // One head being an ancestor of the other is plain ahead or behind, not a conflict.
+    const reaches=async(from,to)=>{for(let id=from,n=0;id&&n<1024;n++){if(id===to)return true;id=(await library.getRevision(id)??entries.find(e=>e.manifest.revisionId===id)?.manifest)?.parentRevisionId}return false};
+    if(!await reaches(a.head,local.headRevisionId)&&!await reaches(local.headRevisionId,a.head))addConflict(s,a.assetId,a.head,'local divergence')
    }
   }
   if(entries.length)await library.importRevisions(entries,{repairBlobs:true});

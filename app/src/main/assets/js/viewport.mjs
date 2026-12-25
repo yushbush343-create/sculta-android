@@ -24,7 +24,7 @@ import {outfit,rebindOutfit,isFabric,fit as fitOutfit,advance as simulateOutfit,
 import {pickLandmark} from './acting.mjs';
 import {driveVolume,validVolumeAxis,validVolumeSpread,validAutoVolume} from './limb.mjs';
 import {keepFilePictures,keepPictures,sparseMorphs,rootlessSkins} from './sparse-morphs.mjs';
-import {firstCopies,joinedNormals} from './seams.mjs';
+import {firstCopies,joinedNormals,withCopies} from './seams.mjs';
 import {canMoveOnBones,faceToBones} from './person-face.mjs';
 import {transferSkinWeights} from './region-transfer.mjs';
 import {baseBinding} from './bases.mjs';
@@ -46,6 +46,7 @@ import {ImportPreflight} from './gap15-import-async.mjs';
 import {rejectUnsupportedSkinSets} from './import-skin-limits.mjs';
 import {sceneMetadataFor,restoreSceneMetadata,validateSceneManagement,sceneGraphFromObjects,updateSceneMetadata,validateLinkedProject} from './gap16-scene.mjs';
 import {undoManagedSceneEdit} from './gap16-panel.mjs';
+import {swapRigDocHistory} from './gap5-rig-host.mjs';
 import {undoBatch,swapReviewedRigHistory,swapReviewedWeightHistory} from './ai-mcp-automation.mjs';
 import {swapAddonHistory,swapAddonAnimationHistory,retireAddonHistory} from './gap19-host.mjs';
 import {swapAddonEffectsHistory} from './effects.mjs';
@@ -59,6 +60,8 @@ import {cages, inspect, retargetCageClips} from './retopo.mjs';
 import {safeStep,bindSeams,regions,changeRegion,lockedVertices,saveRegions,restoreRegions,captureRegionHistory,restoreRegionHistory,clearRegions,filterMask,containsPoint,faceAllowed,renderRegion} from './regions.mjs';
 import {refreshGeometry, levelsFor, startLevels, subdivide, commitDetail, rebaseCoarseLayers, packLevels, unpackLevels, renderCoarse} from './multires.mjs';
 import * as THREE from '../vendor/three/build/three.module.js';
+// Interleaved and normalized buffers hold more than plain coordinates, so read them item by item.
+const plainValues=(attribute,size)=>Array.from({length:attribute.count*size},(_,i)=>attribute.getComponent(Math.floor(i/size),i%size));
 import { OrbitControls } from '../vendor/three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from '../vendor/three/examples/jsm/loaders/GLTFLoader.js';
 import { collectSceneItems, toArrayBuffer } from './scene-tree.mjs';
@@ -2976,13 +2979,14 @@ export class ScultaViewport {
       const topology = this.getEditableTopology(mesh);
       const selection = this.componentSelections[this.componentMode];
       if (!topology || !selection.size) throw new Error(`Select at least one ${this.componentMode} before transforming.`);
-      const vertexIds = selectedVerticesForComponents(topology, this.componentMode, selection);
+      const attribute = mesh.geometry.getAttribute('position');
+      const {vertexIds,pivot} = withCopies(attribute.array,
+        selectedVerticesForComponents(topology, this.componentMode, selection));
       this.recordEditHistory(mesh, 'components');
       const transform = operation === 'move' ? { translate: values }
         : operation === 'rotate' ? { rotate: values }
           : { scale: values };
-      const attribute = mesh.geometry.getAttribute('position');
-      const changed = transformMeshVertices(attribute.array, vertexIds, transform);
+      const changed = transformMeshVertices(attribute.array, vertexIds, {...transform,pivot});
       attribute.array.set(changed);
       attribute.needsUpdate = true;
       joinedNormals(mesh.geometry);
@@ -4090,6 +4094,7 @@ export class ScultaViewport {
     const entry = last;
     if(entry.kind==='gap16-management')return undoManagedSceneEdit(this,entry,source,destination);
     if(entry.kind==='ai-motion'){const inverse=swapAiMotionHistory(this,entry);source.pop();destination.push(stamp(inverse,entry));this.hasEdits=Boolean(entry.hadEdits||this.editHistory.length||this.sculptUndoHistory.length);this.onAnimationChange(this.describeAnimation());this.onEditChange(this.describeEditState());return true;}
+    if(entry.kind==='gap5-rig'){const inverse=swapRigDocHistory(this,entry);source.pop();destination.push(stamp(inverse,entry));this.hasEdits=Boolean(entry.hadEdits||this.editHistory.length||this.sculptUndoHistory.length);this.onAnimationChange(this.describeAnimation());this.onEditChange(this.describeEditState());return true;}
     if(entry.kind==='ai-weight-brush'){const inverse=swapReviewedWeightHistory(this,entry);source.pop();destination.push(stamp(inverse,entry));this.hasEdits=Boolean(entry.hadEdits||this.editHistory.length||this.sculptUndoHistory.length);this.onEditChange(this.describeEditState());return true;}
     if(entry.kind==='ai-rig-key'||entry.kind==='ai-rig-pose'||entry.kind==='ai-rig-ik'){const inverse=swapReviewedRigHistory(this,entry);source.pop();destination.push(stamp(inverse,entry));this.hasEdits=Boolean(entry.hadEdits||this.editHistory.length||this.sculptUndoHistory.length);this.onAnimationChange(this.describeAnimation());this.onEditChange(this.describeEditState());return true;}
     if(entry.kind==='ai-batch')return undoBatch(this,entry,source,destination);
@@ -4237,9 +4242,9 @@ export class ScultaViewport {
     return {rig,bones:boneObjects,skeleton,helper,tracks,activeBoneId:rig.rootId,followers:bindFollowers(skinned)};
   }
 
-  createAutoRig(boneCount = 3,kind='chain',draft=null) {
+  createAutoRig(boneCount = 3,kind='chain',draft=null,prepared=null) {
     const mesh = this.riggableMesh();
-    let custom;
+    let custom=prepared;
     if (draft) {
       const positions = rigPositions(mesh.geometry.getAttribute('position'));
       if (kind !== 'human' || draft.mesh !== mesh || positions.length !== draft.session.positions.length
@@ -4715,13 +4720,14 @@ export class ScultaViewport {
       const index = geometry.index?.array || Array.from({ length: position.count }, (_, i) => i);
       if (index.length % 3 !== 0) throw new Error(`Mesh "${object.name || 'Mesh'}" is not triangulated and cannot be exported to FBX yet.`);
       object.matrixWorld.decompose(worldPosition, worldQuaternion, worldScale);
-      worldEuler.setFromQuaternion(worldQuaternion, 'XYZ');
+      // FBX applies X, then Y, then Z, which Three.js calls ZYX.
+      worldEuler.setFromQuaternion(worldQuaternion, 'ZYX');
       const sourceMaterial = (Array.isArray(object.material) ? object.material[0] : object.material);
       const color = sourceMaterial?.color?.toArray?.() || [0.8, 0.8, 0.8];
       meshes.push({
         name: object.name || `Mesh_${meshes.length + 1}`,
-        uv:geometry.attributes.uv?.array,
-        positions: Array.from(position.array),
+        uv:geometry.attributes.uv&&plainValues(geometry.attributes.uv,2),
+        positions: plainValues(position,3),
         indices: Array.from(index),
         translation: worldPosition.toArray(),
         rotation: [worldEuler.x, worldEuler.y, worldEuler.z].map((value) => THREE.MathUtils.radToDeg(value)),
