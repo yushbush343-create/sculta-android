@@ -1,5 +1,6 @@
 """Opt-in local SDXL tile generation. No model downloads or custom code."""
 from __future__ import annotations
+import gc
 import hashlib
 import importlib.metadata
 import os
@@ -110,13 +111,18 @@ def _effective_prompts(prompt,negative,tokenizers):
                 raise ValueError("SDXL "+label+" prompt exceeds its CLIP token budget; shorten the prompt.")
     return positive,negative
 
+def _device(torch):
+    if torch.cuda.is_available():return "cuda"
+    # CPU needs an explicit operator opt-in: minutes per image and about 12 GB of RAM.
+    return "cpu" if os.environ.get("SCULTA_AI_ALLOW_CPU")=="1" else None
+
 class SDXLTextureProvider:
     id="sdxl-material"
     operations=["texture"]
     model=MODEL
     revision=REVISION
     license="CreativeML Open RAIL++-M (separate use restrictions)"
-    hardware="CUDA workstation; >6.9 GB local fp16 snapshot; no mobile inference"
+    hardware="CUDA workstation, or CPU with operator opt-in and about 12 GB free RAM; >6.9 GB local fp16 snapshot; no mobile inference"
 
     def available(self):
         if os.environ.get("SCULTA_SDXL_LICENSE_ACCEPTED")!="1":
@@ -130,8 +136,8 @@ class SDXLTextureProvider:
             except importlib.metadata.PackageNotFoundError:return False,f"Missing {dep}=={version}."
         try:
             import torch
-            if not torch.cuda.is_available():return False,"CUDA unavailable."
-        except Exception:return False,"CUDA runtime failed."
+            if _device(torch) is None:return False,"CUDA unavailable."
+        except Exception:return False,"Torch runtime failed."
         return True,"Local pinned snapshot located; hashes checked before loading."
 
     def run(self,op,input,files,seed,out,progress,cancelled):
@@ -146,8 +152,11 @@ class SDXLTextureProvider:
         import torch
         from diffusers import StableDiffusionXLPipeline,AutoencoderKL,UNet2DConditionModel,EulerDiscreteScheduler
         from transformers import CLIPTokenizer,CLIPTextModel,CLIPTextModelWithProjection
-        safe=dict(local_files_only=True,use_safetensors=True,variant="fp16",torch_dtype=torch.float16)
-        tsafe=dict(local_files_only=True,use_safetensors=True,variant="fp16",torch_dtype=torch.float16)
+        device=_device(torch);cpu=device=="cpu"
+        # CPU loads the same fp16 files as float32 and holds one large stage at a time.
+        dtype=torch.float32 if cpu else torch.float16
+        safe=dict(local_files_only=True,use_safetensors=True,variant="fp16",torch_dtype=dtype)
+        tsafe=safe
         # Explicit classes, no arbitrary remote pipeline code or pickle.
         tok1=CLIPTokenizer.from_pretrained(path/"tokenizer",local_files_only=True)
         tok2=CLIPTokenizer.from_pretrained(path/"tokenizer_2",local_files_only=True)
@@ -155,25 +164,41 @@ class SDXLTextureProvider:
         if cancelled():raise RuntimeError("Cancelled.")
         enc1=CLIPTextModel.from_pretrained(path/"text_encoder",**tsafe)
         enc2=CLIPTextModelWithProjection.from_pretrained(path/"text_encoder_2",**tsafe)
-        vae=AutoencoderKL.from_pretrained(path/"vae",**safe)
-        unet=UNet2DConditionModel.from_pretrained(path/"unet",**safe)
         scheduler=EulerDiscreteScheduler.from_pretrained(path/"scheduler",local_files_only=True)
-        pipe=StableDiffusionXLPipeline(vae=vae,text_encoder=enc1,text_encoder_2=enc2,tokenizer=tok1,tokenizer_2=tok2,unet=unet,scheduler=scheduler).to("cuda")
+        parts=dict(tokenizer=tok1,tokenizer_2=tok2,scheduler=scheduler)
+        text=dict(prompt=positive,negative_prompt=effective_negative)
+        if cpu:
+            encoder=StableDiffusionXLPipeline(vae=None,unet=None,text_encoder=enc1,text_encoder_2=enc2,**parts)
+            with torch.inference_mode():
+                text=dict(zip(("prompt_embeds","negative_prompt_embeds","pooled_prompt_embeds","negative_pooled_prompt_embeds"),
+                    encoder.encode_prompt(positive,negative_prompt=effective_negative,device=device)))
+            del encoder,enc1,enc2;gc.collect()
+            enc1=enc2=vae=None
+        else:vae=AutoencoderKL.from_pretrained(path/"vae",**safe)
+        unet=UNet2DConditionModel.from_pretrained(path/"unet",**safe)
+        pipe=StableDiffusionXLPipeline(vae=vae,unet=unet,text_encoder=enc1,text_encoder_2=enc2,**parts).to(device)
         def update(pipeline,index,timestep,callback_kwargs):
             if cancelled():raise RuntimeError("Cancelled.")
             progress(.15+.75*(index+1)/steps,"Generating diffuse texture")
             return callback_kwargs
         with torch.inference_mode():
-            result=pipe(positive,negative_prompt=effective_negative,
-                width=512,height=512,num_inference_steps=steps,generator=torch.Generator(device="cuda").manual_seed(seed),
-                callback_on_step_end=update)
+            result=pipe(**text,width=512,height=512,num_inference_steps=steps,generator=torch.Generator(device=device).manual_seed(seed),
+                callback_on_step_end=update,output_type="latent" if cpu else "pil")
+            if cpu:
+                latents=result.images
+                processor=pipe.image_processor
+                del pipe,unet;gc.collect()
+                vae=AutoencoderKL.from_pretrained(path/"vae",**safe)
+                image=processor.postprocess(vae.decode(latents/vae.config.scaling_factor,return_dict=False)[0])[0]
+            else:
+                image=result.images[0]
+                del pipe
         if cancelled():raise RuntimeError("Cancelled.")
-        result.images[0].convert("RGB").save(out/"basecolor.png")
-        del pipe
-        torch.cuda.empty_cache()
+        image.convert("RGB").save(out/"basecolor.png")
+        if not cpu:torch.cuda.empty_cache()
         return {"assets":[{"name":"basecolor.png","kind":"image","mime":"image/png"}],
             "metrics":{"width":512,"height":512},
             "warnings":["Neural diffuse texture candidate; not calibrated BRDF or measured roughness/normal. Editor can estimate other channels."],
-            "settings":{"prompt":prompt,"negativePrompt":negative,"steps":steps,"seed":seed}}
+            "settings":{"prompt":prompt,"negativePrompt":negative,"steps":steps,"seed":seed,"device":device,"dtype":str(dtype).removeprefix("torch.")}}
 
 PROVIDERS=[SDXLTextureProvider()]

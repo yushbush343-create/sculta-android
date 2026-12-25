@@ -14,6 +14,13 @@ class TextureProviderTests(unittest.TestCase):
         with patch.dict(os.environ,{"SCULTA_SDXL_LICENSE_ACCEPTED":"0"}):
             available,reason=mod.SDXLTextureProvider().available()
             self.assertFalse(available);self.assertIn("terms",reason)
+    def test_cpu_requires_operator_opt_in(self):
+        from types import SimpleNamespace as N
+        no=N(cuda=N(is_available=lambda:False));yes=N(cuda=N(is_available=lambda:True))
+        with patch.dict(os.environ,{"SCULTA_AI_ALLOW_CPU":"0"}):
+            self.assertIsNone(mod._device(no));self.assertEqual(mod._device(yes),"cuda")
+        with patch.dict(os.environ,{"SCULTA_AI_ALLOW_CPU":"1"}):
+            self.assertEqual(mod._device(no),"cpu");self.assertEqual(mod._device(yes),"cuda")
     def test_missing_weights(self):
         with tempfile.TemporaryDirectory() as tmp:
             with patch.dict(os.environ,{"SCULTA_SDXL_LICENSE_ACCEPTED":"1","SCULTA_SDXL_SNAPSHOT":tmp}):
