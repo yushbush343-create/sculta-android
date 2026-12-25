@@ -76,7 +76,7 @@ class TextureProviderTests(unittest.TestCase):
                 return SimpleNamespace(input_ids=[0]*self.lengths[len(self.inputs)-1])
         a,b=Tokenizer(77,76),Tokenizer(76,77)
         positive,negative=mod._effective_prompts("nacre","logo",(a,b))
-        self.assertIn("swatch",positive);self.assertTrue(positive.endswith("nacre"))
+        self.assertIn("evenly lit",positive);self.assertTrue(positive.endswith("nacre"))
         self.assertIn("watermark",negative);self.assertTrue(negative.endswith("logo"))
         for tokenizer in (a,b):
             self.assertEqual([v[0] for v in tokenizer.inputs],[positive,negative])

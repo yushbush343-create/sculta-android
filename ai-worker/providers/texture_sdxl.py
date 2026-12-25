@@ -98,7 +98,7 @@ def _verify(path,cancelled):
         if h.hexdigest()!=digest:raise ValueError("Pinned model weight SHA-256 mismatch: "+rel)
 
 def _effective_prompts(prompt,negative,tokenizers):
-    positive="Flat surface photo, orthographic squared material swatch, evenly lit: "+prompt
+    positive="Seamless texture, close-up photo, top-down view, evenly lit: "+prompt
     negative="objects, cast shadow, perspective, scene, letters, watermark, "+negative
     # SDXL encodes both positive and negative text through two CLIP
     # tokenizers. The pipeline itself truncates to its model length and
@@ -150,6 +150,7 @@ class SDXLTextureProvider:
         _verify(path,cancelled)
         if cancelled():raise RuntimeError("Cancelled.")
         import torch
+        from PIL import Image
         from diffusers import StableDiffusionXLPipeline,AutoencoderKL,UNet2DConditionModel,EulerDiscreteScheduler
         from transformers import CLIPTokenizer,CLIPTextModel,CLIPTextModelWithProjection
         device=_device(torch);cpu=device=="cpu"
@@ -182,7 +183,8 @@ class SDXLTextureProvider:
             progress(.15+.75*(index+1)/steps,"Generating diffuse texture")
             return callback_kwargs
         with torch.inference_mode():
-            result=pipe(**text,width=512,height=512,num_inference_steps=steps,generator=torch.Generator(device=device).manual_seed(seed),
+            # SDXL is trained near 1024 px; a native 512 render draws grid artifacts.
+            result=pipe(**text,width=1024,height=1024,num_inference_steps=steps,generator=torch.Generator(device=device).manual_seed(seed),
                 callback_on_step_end=update,output_type="latent" if cpu else "pil")
             if cpu:
                 latents=result.images
@@ -194,11 +196,11 @@ class SDXLTextureProvider:
                 image=result.images[0]
                 del pipe
         if cancelled():raise RuntimeError("Cancelled.")
-        image.convert("RGB").save(out/"basecolor.png")
+        image.convert("RGB").resize((512,512),Image.LANCZOS).save(out/"basecolor.png")
         if not cpu:torch.cuda.empty_cache()
         return {"assets":[{"name":"basecolor.png","kind":"image","mime":"image/png"}],
             "metrics":{"width":512,"height":512},
             "warnings":["Neural diffuse texture candidate; not calibrated BRDF or measured roughness/normal. Editor can estimate other channels."],
-            "settings":{"prompt":prompt,"negativePrompt":negative,"steps":steps,"seed":seed,"device":device,"dtype":str(dtype).removeprefix("torch.")}}
+            "settings":{"prompt":prompt,"negativePrompt":negative,"steps":steps,"seed":seed,"renderSize":1024,"device":device,"dtype":str(dtype).removeprefix("torch.")}}
 
 PROVIDERS=[SDXLTextureProvider()]

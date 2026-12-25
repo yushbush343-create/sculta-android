@@ -70,7 +70,7 @@ The namespace self-test compares host/child user, PID, mount and network namespa
 
 Run the worker as a non-root user: the sandbox's process limit is not enforced for the host root user. Positive containment (real bubblewrap, hostile probe provider, no model) is `python tests/gap14-sandbox-live.py`; abuse tests against a real TLS deployment are `python tests/gap14-security-deploy.py`.
 
-On a machine without CUDA, `SCULTA_AI_ALLOW_CPU=1` opts the SDXL adapter into slow CPU inference (about 12 GB free RAM, minutes per image) and raises the limits to 14400 CPU seconds and 3600 s wall.
+On a machine without CUDA, `SCULTA_AI_ALLOW_CPU=1` opts the SDXL adapter into slow CPU inference (about 12 GB free RAM, about 20 minutes per image on 4 cores) and raises the limits to 14400 CPU seconds and 3600 s wall.
 
 Reproduce: `python tests/gap14-sandbox.py`. On the current CI/cloud host bubblewrap refuses NETLINK_ROUTE with Operation not permitted: fail-closed behavior is verified, successful namespace containment and GPU inference are **not** verified here. On a capable workstation run the same test until the actual namespace probe succeeds before installing licensed weights.
 
