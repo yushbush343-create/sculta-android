@@ -14,6 +14,13 @@ class TextureProviderTests(unittest.TestCase):
         with patch.dict(os.environ,{"SCULTA_SDXL_LICENSE_ACCEPTED":"0"}):
             available,reason=mod.SDXLTextureProvider().available()
             self.assertFalse(available);self.assertIn("terms",reason)
+    def test_cpu_requires_operator_opt_in(self):
+        from types import SimpleNamespace as N
+        no=N(cuda=N(is_available=lambda:False));yes=N(cuda=N(is_available=lambda:True))
+        with patch.dict(os.environ,{"SCULTA_AI_ALLOW_CPU":"0"}):
+            self.assertIsNone(mod._device(no));self.assertEqual(mod._device(yes),"cuda")
+        with patch.dict(os.environ,{"SCULTA_AI_ALLOW_CPU":"1"}):
+            self.assertEqual(mod._device(no),"cpu");self.assertEqual(mod._device(yes),"cuda")
     def test_missing_weights(self):
         with tempfile.TemporaryDirectory() as tmp:
             with patch.dict(os.environ,{"SCULTA_SDXL_LICENSE_ACCEPTED":"1","SCULTA_SDXL_SNAPSHOT":tmp}):
@@ -69,7 +76,7 @@ class TextureProviderTests(unittest.TestCase):
                 return SimpleNamespace(input_ids=[0]*self.lengths[len(self.inputs)-1])
         a,b=Tokenizer(77,76),Tokenizer(76,77)
         positive,negative=mod._effective_prompts("nacre","logo",(a,b))
-        self.assertIn("swatch",positive);self.assertTrue(positive.endswith("nacre"))
+        self.assertIn("evenly lit",positive);self.assertTrue(positive.endswith("nacre"))
         self.assertIn("watermark",negative);self.assertTrue(negative.endswith("logo"))
         for tokenizer in (a,b):
             self.assertEqual([v[0] for v in tokenizer.inputs],[positive,negative])

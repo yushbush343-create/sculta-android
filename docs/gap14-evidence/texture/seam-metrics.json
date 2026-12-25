@@ -1,0 +1,236 @@
+{
+ "brick": {
+  "box": {
+   "surface": {
+    "seams": 12,
+    "samples": 96,
+    "color": {
+     "maxDelta": 16.666932380758226,
+     "meanDelta": 3.9864346306227763
+    },
+    "height": {
+     "maxDelta": 4.000059964135289,
+     "meanDelta": 0.447691198954999
+    }
+   },
+   "raw": {
+    "seams": 12,
+    "samples": 96,
+    "color": {
+     "maxDelta": 147.0746246620814,
+     "meanDelta": 41.25461176483811
+    },
+    "height": {
+     "maxDelta": 155.47645427301154,
+     "meanDelta": 27.656703475746568
+    }
+   },
+   "tiled": {
+    "seams": 12,
+    "samples": 96,
+    "color": {
+     "maxDelta": 103.15721076769796,
+     "meanDelta": 26.141256110403173
+    },
+    "height": {
+     "maxDelta": 155.47645427301154,
+     "meanDelta": 27.656703475746568
+    }
+   }
+  },
+  "cylinder": {
+   "surface": {
+    "seams": 1,
+    "samples": 8,
+    "color": {
+     "maxDelta": 0,
+     "meanDelta": 0
+    },
+    "height": {
+     "maxDelta": 0,
+     "meanDelta": 0
+    }
+   },
+   "raw": {
+    "seams": 1,
+    "samples": 8,
+    "color": {
+     "maxDelta": 70.875,
+     "meanDelta": 28.231770833333336
+    },
+    "height": {
+     "maxDelta": 0,
+     "meanDelta": 0
+    }
+   },
+   "tiled": {
+    "seams": 1,
+    "samples": 8,
+    "color": {
+     "maxDelta": 0,
+     "meanDelta": 0
+    },
+    "height": {
+     "maxDelta": 0,
+     "meanDelta": 0
+    }
+   }
+  }
+ },
+ "wood": {
+  "box": {
+   "surface": {
+    "seams": 12,
+    "samples": 96,
+    "color": {
+     "maxDelta": 25.778170347213745,
+     "meanDelta": 3.4895098039034758
+    },
+    "height": {
+     "maxDelta": 13.059335429221392,
+     "meanDelta": 2.718541022739373
+    }
+   },
+   "raw": {
+    "seams": 12,
+    "samples": 96,
+    "color": {
+     "maxDelta": 72.9575568206572,
+     "meanDelta": 19.43127097577111
+    },
+    "height": {
+     "maxDelta": 79.67707877256908,
+     "meanDelta": 28.828290588636523
+    }
+   },
+   "tiled": {
+    "seams": 12,
+    "samples": 96,
+    "color": {
+     "maxDelta": 93.82451080818288,
+     "meanDelta": 14.823242496908433
+    },
+    "height": {
+     "maxDelta": 79.67707877256908,
+     "meanDelta": 28.828290588636523
+    }
+   }
+  },
+  "cylinder": {
+   "surface": {
+    "seams": 1,
+    "samples": 8,
+    "color": {
+     "maxDelta": 0,
+     "meanDelta": 0
+    },
+    "height": {
+     "maxDelta": 0,
+     "meanDelta": 0
+    }
+   },
+   "raw": {
+    "seams": 1,
+    "samples": 8,
+    "color": {
+     "maxDelta": 103.41666666666667,
+     "meanDelta": 87.4296875
+    },
+    "height": {
+     "maxDelta": 0,
+     "meanDelta": 0
+    }
+   },
+   "tiled": {
+    "seams": 1,
+    "samples": 8,
+    "color": {
+     "maxDelta": 0,
+     "meanDelta": 0
+    },
+    "height": {
+     "maxDelta": 0,
+     "meanDelta": 0
+    }
+   }
+  }
+ },
+ "reference": {
+  "box": {
+   "surface": {
+    "seams": 12,
+    "samples": 96,
+    "color": {
+     "maxDelta": 23.020072903484106,
+     "meanDelta": 4.352410796947271
+    },
+    "height": {
+     "maxDelta": 8.892081837402657,
+     "meanDelta": 3.1700399386293916
+    }
+   },
+   "raw": {
+    "seams": 12,
+    "samples": 96,
+    "color": {
+     "maxDelta": 129,
+     "meanDelta": 60.00343517871132
+    },
+    "height": {
+     "maxDelta": 83.69381404761444,
+     "meanDelta": 13.735964968717619
+    }
+   },
+   "tiled": {
+    "seams": 12,
+    "samples": 96,
+    "color": {
+     "maxDelta": 104.686253044211,
+     "meanDelta": 51.40792864720652
+    },
+    "height": {
+     "maxDelta": 83.69381404761444,
+     "meanDelta": 13.735964968717619
+    }
+   }
+  },
+  "cylinder": {
+   "surface": {
+    "seams": 1,
+    "samples": 8,
+    "color": {
+     "maxDelta": 0,
+     "meanDelta": 0
+    },
+    "height": {
+     "maxDelta": 0,
+     "meanDelta": 0
+    }
+   },
+   "raw": {
+    "seams": 1,
+    "samples": 8,
+    "color": {
+     "maxDelta": 129,
+     "meanDelta": 70.02864583333334
+    },
+    "height": {
+     "maxDelta": 0,
+     "meanDelta": 0
+    }
+   },
+   "tiled": {
+    "seams": 1,
+    "samples": 8,
+    "color": {
+     "maxDelta": 0,
+     "meanDelta": 0
+    },
+    "height": {
+     "maxDelta": 0,
+     "meanDelta": 0
+    }
+   }
+  }
+ }
+}
