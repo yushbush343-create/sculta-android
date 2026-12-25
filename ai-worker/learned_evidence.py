@@ -25,7 +25,7 @@ def inspect(directory):
     require(isinstance(origin,dict) and origin.get('provider')=='shap-e' and origin.get('model')=='openai/shap-e' and origin.get('revision')==REVISION and origin.get('license')=='MIT (model card)','Unexpected model provenance.')
     require(type(origin.get('seed')) is int and 0<=origin['seed']<=2147483647 and isinstance(origin.get('prompt'),str) and 0<len(origin['prompt'])<=2000,'Invalid seed or prompt.')
     settings=origin.get('settings')
-    require(isinstance(settings,dict) and settings.get('weights')==REVISION and settings.get('device')=='cuda' and settings.get('steps')==64 and settings.get('guidance')==15,'Unexpected inference settings.')
+    require(isinstance(settings,dict) and settings.get('weights')==REVISION and settings.get('device') in ('cuda','cpu') and settings.get('steps')==64 and settings.get('guidance')==15,'Unexpected inference settings.')
     size=settings.get('size')
     require(isinstance(size,list) and len(size)==3 and all(type(x) in (int,float) and .001<=x<=1000 for x in size),'Invalid target dimensions.')
     assets=manifest.get('assets')

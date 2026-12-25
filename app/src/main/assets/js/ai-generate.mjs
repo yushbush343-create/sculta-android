@@ -144,7 +144,7 @@ function verifyGenerationReply(status,jobId,request){
   fail(origin.model==='openai/shap-e'&&origin.revision===revision&&origin.license==='MIT (model card)','Unexpected learned model provenance.');
   const style={'realistic':'realistic','stylized':'stylized','low-poly':'low-poly style'}[request.style];
   const size=[request.width,request.height,request.depth];
-  fail(settings?.weights===revision&&settings.device==='cuda'&&settings.steps===64&&settings.guidance===15&&
+  fail(settings?.weights===revision&&['cuda','cpu'].includes(settings.device)&&settings.steps===64&&settings.guidance===15&&
        settings.effectivePrompt===request.prompt+', '+style&&Array.isArray(settings.size)&&
        settings.size.length===3&&settings.size.every((v,i)=>v===size[i]),'Learned job settings do not match the requested generation.');
  }
