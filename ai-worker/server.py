@@ -469,7 +469,7 @@ class LimitedHttpServer(ThreadingHTTPServer):
         self.slots=threading.BoundedSemaphore(MAX_CONNECTIONS);super().__init__(*args)
     def process_request(self,request,address):
         if not self.slots.acquire(blocking=False):
-            try:request.sendall(b'HTTP/1.0 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
+            try:request.settimeout(0);request.sendall(b'HTTP/1.0 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
             except OSError:pass
             self.shutdown_request(request);return
         try:super().process_request(request,address)

@@ -116,7 +116,8 @@ def make_proxy(assets,worker_port,host,port,cert,key):
     class TlsServer(LimitedHttpServer):
         def get_request(self):
             sock,address=super().get_request();sock.settimeout(5)
-            try:return context.wrap_socket(sock,server_side=True),address
+            # Handshake in the handler thread: a silent peer must not stall accept().
+            try:return context.wrap_socket(sock,server_side=True,do_handshake_on_connect=False),address
             except BaseException:sock.close();raise
     server=TlsServer((host,port),ProxyHandler);server.assets=root;server.worker_port=int(worker_port);return server
 

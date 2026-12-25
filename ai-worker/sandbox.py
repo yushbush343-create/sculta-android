@@ -69,6 +69,8 @@ class Sandbox:
         for path in sorted(pathlib.Path('/dev').glob('nvidia*')):
             if path.is_char_device() or (path.name=='nvidia-caps' and path.is_dir()):cmd+=['--dev-bind',str(path),str(path)]
         for key,value in env.items():cmd+=['--setenv',key,value]
+        # The root and /dev tmpfs mounts are otherwise writable and unbounded host RAM.
+        cmd+=['--size',str(512*1024**2),'--tmpfs','/dev/shm','--remount-ro','/dev','--remount-ro','/']
         return cmd+['--chdir','/worker','--',sys.executable,'-I','/worker/sandbox_child.py',provider,mode]
     @staticmethod
     def namespace_signature():
