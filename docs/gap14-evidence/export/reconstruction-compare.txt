@@ -1,0 +1,12 @@
+sphere-single same sha256 bytes 207025 207025 tris 6448
+sphere-multi same sha256 bytes 209135 209135 tris 3984
+arch-single same sha256 bytes 325639 325639 tris 10264
+arch-multi same sha256 bytes 231811 231811 tris 4664
+stepped-single same sha256 bytes 254691 254691 tris 7824
+stepped-multi same sha256 bytes 241989 241989 tris 4616
+vase-single same sha256 bytes 223129 223129 tris 6960
+vase-multi same sha256 bytes 198805 198805 tris 3792
+stereo-depth not in matrix 4925 9387 dff97f72dfb6
+stereo-registered-depth not in matrix 4685 8913 91e09465aaef
+measured-depth-closed not in matrix 8018 16032 16e0fb65ed68
+measured-depth-partial not in matrix 2035 3826 8f6d4d5ab32b

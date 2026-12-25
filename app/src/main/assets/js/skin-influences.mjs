@@ -1,7 +1,9 @@
 // FBX can represent a second weight set with ordinary bone clusters.
 // Validate and sum both sets together; do not normalize either set alone.
 export function collectSkinInfluences(geometry,boneCount){
- const {position,skinIndex,skinWeight,JOINTS_1,WEIGHTS_1}=geometry.attributes;
+ const {position,skinIndex,skinWeight}=geometry.attributes;
+ // GLTFLoader lowercases the second set (joints_1); authored geometry uses the glTF spelling.
+ const JOINTS_1=geometry.attributes.JOINTS_1||geometry.attributes.joints_1,WEIGHTS_1=geometry.attributes.WEIGHTS_1||geometry.attributes.weights_1;
  const sets=[[skinIndex,skinWeight],[JOINTS_1,WEIGHTS_1]];
  if(!position||!Number.isInteger(boneCount)||boneCount<1||boneCount>256||
     sets.some(([j,w],index)=>(index===0||j||w)&&

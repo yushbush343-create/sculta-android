@@ -251,7 +251,7 @@ function writeFbx(root,clips,{axis='Y',scale=1,selected='',rename=''}={}){
     const bind=basis.matrix.clone().multiply(obj.bindMatrix);
     const pose=[poseNode(id,bind)];
     if(obj.children.some(child=>child.isBone)) pose.push(poseNode(parent,bind));
-    const extra=g.attributes.JOINTS_1||g.attributes.WEIGHTS_1;
+    const extra=g.attributes.JOINTS_1||g.attributes.WEIGHTS_1||g.attributes.joints_1||g.attributes.weights_1;
     const groups=extra?collectSkinInfluences(g,bones.length):bones.map(()=>({vertices:[],weights:[]}));
     if(!extra)for(let i=0;i<skinIndex.count;i++){
       let sum=0;

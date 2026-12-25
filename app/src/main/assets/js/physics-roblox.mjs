@@ -10,7 +10,7 @@ export const ROBLOX_PHYSICS_LIMITS = Object.freeze({
   maxBoneNameLength: ROBLOX_LIMITS.maxBoneNameLength,
   maxFlipbookFps: 30, // ParticleEmitter.FlipbookFramerate max
   flipbookLayouts: Object.freeze({ Grid2x2: [2, 2], Grid4x4: [4, 4], Grid8x8: [8, 8] }),
-  maxTextureSize: ROBLOX_LIMITS.maxTextureSize,
+  maxTextureSize: 1024, // flipbook sheets, not mesh textures
   singleAnimationTrackPerFbx: true,
   maxFragmentsPerPack: 256,
   maxCollisionProxiesPerBody: 32
