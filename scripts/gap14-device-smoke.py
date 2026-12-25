@@ -119,9 +119,10 @@ def interact():
     if ratio<0.01: raise RuntimeError(f'Top view button did not change the screen ({ratio:.4f})')
     mark('touch-tool-button',button='Top',changedPixelRatio=round(ratio,4))
     marker=f'qa{int(time.time())}'
-    tap('code-editor');adb('shell','input','keyevent','KEYCODE_MOVE_END');adb('shell','input','text','//'+marker);time.sleep(2)
+    tap('Script');tap('code-editor');adb('shell','input','keyevent','KEYCODE_MOVE_END');adb('shell','input','text','//'+marker);time.sleep(2)
     if 'mInputShown=true' in adb('shell','dumpsys','input_method'): adb('shell','input','keyevent','KEYCODE_BACK');time.sleep(2)
-    has_marker=lambda: marker in find('code-editor').get('text','')
+    # The script panel may be closed after a relaunch; the hidden textarea still reports its text.
+    has_marker=lambda: any(n.get('resource-id')=='code-editor' and marker in n.get('text','') for n in nodes())
     if not has_marker(): raise RuntimeError('Typed text did not reach the model code editor')
     screen('edited');tap('checkpoint-save');mark('edit-typed-and-saved',marker=marker)
     pid=adb('shell','pidof',pkg)
@@ -215,7 +216,7 @@ except Exception as exc:
     report['error']=str(exc)
     print(report['error'], file=sys.stderr)
     if args.interact and report.get('device'):
-        try: screen('failure');nodes('failure');(out/'logcat.txt').write_text(adb('logcat','-d',timeout=180))
+        try: screen('failure');nodes('failure');(out/'logcat.txt').write_text(adb('logcat','-d',timeout=180));(out/'last-anr.txt').write_text(adb('shell','dumpsys','activity','lastanr',timeout=120))
         except Exception as more: report['errorCapture']=str(more)
 finally:
     (out/'report.json').write_text(json.dumps(report,indent=2)+'\n')
