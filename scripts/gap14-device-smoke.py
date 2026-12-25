@@ -74,18 +74,22 @@ def match(rows,key):
         if key in (n.get('resource-id'),n.get('text'),n.get('content-desc')):
             l,t,r,b=box(n)
             if r-l>2 and b-t>2: return n
-def find(key,scrolls=14):
-    # Scroll the page until the node is on screen. Swipes use the right edge, away from the canvas.
+def fling(dy,duration):
+    # Swipes use the right edge, away from the canvas.
     w,h=raw_screen()[:2]
-    for direction in (1,-1):
-        for _ in range(scrolls if direction==1 else scrolls*2):
-            node=match(nodes(),key)
-            if node:
-                l,t,r,b=box(node)
-                if t>h*0.08 and b<h*0.94: return node
-                delta=max(min((t+b)//2-h//2,h//3),-h//3)
-            else: delta=direction*h//3
-            adb('shell','input','swipe',str(w-12),str(h//2),str(w-12),str(h//2-delta),'600');time.sleep(1)
+    adb('shell','input','swipe',str(w-12),str(h//2),str(w-12),str(h//2+dy*h//3),str(duration))
+def find(key,scrolls=50):
+    # Use it where it is, else fling to the top of the long page and walk down.
+    h=raw_screen()[1]
+    for attempt in range(scrolls+1):
+        node=match(nodes(),key)
+        if node:
+            l,t,r,b=box(node)
+            if t>h*0.08 and b<h*0.94: return node
+        if attempt==0:
+            for _ in range(15): fling(1,80)
+        else: fling(1 if node and box(node)[1]<=h*0.08 else -1,600)
+        time.sleep(1)
     raise RuntimeError('UI node not found on screen: '+key)
 def center(node):
     l,t,r,b=box(node); return (l+r)//2,(t+b)//2
@@ -217,6 +221,11 @@ except Exception as exc:
     print(report['error'], file=sys.stderr)
     if args.interact and report.get('device'):
         try: screen('failure');nodes('failure');(out/'logcat.txt').write_text(adb('logcat','-d',timeout=180));(out/'last-anr.txt').write_text(adb('shell','dumpsys','activity','lastanr',timeout=120))
+        except Exception as more: report['errorCapture']=str(more)
+        try:
+            # ANR thread stacks need root, which only an emulator image offers.
+            if report['device']['type']=='emulator':
+                adb('root');adb('wait-for-device');(out/'anr-traces.txt').write_text(adb('shell','cat /data/anr/* 2>/dev/null || true',timeout=120))
         except Exception as more: report['errorCapture']=str(more)
 finally:
     (out/'report.json').write_text(json.dumps(report,indent=2)+'\n')
