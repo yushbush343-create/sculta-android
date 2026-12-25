@@ -1,12 +1,11 @@
-// Keep the raw payload available to programmatic clients. Send previews as
-// MCP image content so a model need not interpret base64 as ordinary text.
+// Send every PNG as MCP image content, once, so a model sees the picture and
+// does not read its base64 as text. Other files keep the raw payload.
 export function surfaceResult(name,structuredContent){
-  if(name!=='sculta_surface_preview'&&name!=='sculta_surface_roblox')return;
   const {data,...metadata}=structuredContent;
   if(typeof data!=='string'||metadata.encoding!=='base64')return;
+  const png=metadata.mimeType==='image/png';
+  if(!png&&name!=='sculta_surface_roblox')return;
   const content=[{type:'text',text:JSON.stringify(metadata)}];
-  if(name==='sculta_surface_preview'&&metadata.mimeType==='image/png'){
-    content.push({type:'image',mimeType:'image/png',data});
-  }
-  return {content,structuredContent,isError:false};
+  if(png)content.push({type:'image',mimeType:'image/png',data});
+  return {content,structuredContent:png?metadata:structuredContent,isError:false};
 }
