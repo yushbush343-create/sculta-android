@@ -24,11 +24,28 @@ These are emulator results (x86_64, API 34, software GPU swiftshader, GitHub-hos
 
 Screens: `docs/gap14-evidence/android/emulator-screens.png`. Data: `report.json`, `samples.json` beside it. Memory rose about 5 to 7 MB in the first two minutes and was flat after; four minutes cannot rule out a slow leak.
 
-## Open risk: ANR while scrolling
+## "App isn't responding" while scrolling: diagnosed, partly ours
 
-Three earlier runs showed "Sculta Gap 14 QA isn't responding" (input dispatch timeout over 5 s) while the harness repeatedly scrolled the very long editor page and dumped the accessibility tree after each swipe. No thread stacks were captured. After the harness was changed to fling to the top with fewer dumps, no app ANR appeared in three runs. The cause is not established: software rendering, accessibility tree cost on a large page, or a real app stall. Scroll the whole page on the phone, also with TalkBack on if you use it.
+Diagnostic runs 51785442188 and 51788072669 (temporary workflow, since removed; artifacts kept 7 days) scrolled the editor page up to 126 times, then pulled `/data/anr` with `adb root`.
 
-Frame stats (`gfxinfo`, median about 93 to 117 ms) come from the software GPU and say nothing about phone performance.
+Where it was blocked (emulator GPU pipe, `qemu_pipe_read` under the GLES encoder):
+
+- Run with UI dumps: main thread in `ThreadedRenderer.syncAndDrawFrame`, waiting on `RenderThread`, which sat in `glBufferDataSyncAEMU_enc` -> `qemu_pipe_read` from WebView drawing.
+- Run with plain swipes: ANR at swipe 19. Load 15 on 2 vCPUs, 61% kernel; `RenderThread` waiting in ART and `Chrome_InProcGpuThread` runnable. The main thread had waited 12 s in total for a CPU.
+- Unchanged app, plain swipes: `Chrome_InProcGpuThread` again in `qemu_pipe_read`.
+
+So it is not caused by uiautomator: a user who only scrolls can hit it on this emulator. No stack showed our Java code (bridge methods or file writes) on the main thread.
+
+What was ours: the 3D view kept drawing every frame after it had scrolled off screen, using 31 to 54% of a core on the WebGL thread. It now skips the draw while off screen (`viewport.mjs`, test `tests/gap14-offscreen-draw.test.mjs`), which measures 0%.
+
+| Plain scroll, valid runs | ANR |
+|---|---|
+| Without the skip | 3 of 5 |
+| With the skip | 0 of 3 |
+
+The CPU saving is measured. The ANR difference rests on few runs and does not prove the skip ends it. Whether a real GPU can stall this way is unknown: scroll the whole page on the phone. Two further runs were discarded because Android killed the app during boot when the Google fonts provider it used restarted; that can also fail a normal CI run.
+
+Frame stats (`gfxinfo`, median about 80 to 130 ms) come from the software GPU and say nothing about phone performance.
 
 ## Gradle build (cloud sandbox)
 
