@@ -1,0 +1,99 @@
+{
+  "status": "passed-adb-launch-lifecycle",
+  "serial": "emulator-5554",
+  "apkSha256": "5f91fe22f76664b3c9c8301ebde5c22fdfaa946d28b3af4145ca147af1c2af7f",
+  "checks": [
+    {
+      "check": "signed-isolated-apk"
+    },
+    {
+      "check": "installed"
+    },
+    {
+      "check": "cold-launch",
+      "elapsedMs": 5302,
+      "pid": "2723",
+      "amStart": "Starting: Intent { cmp=dev.sculta.mobile.gap14qa/dev.sculta.mobile.MainActivity }\nStatus: ok\nLaunchState: COLD\nActivity: dev.sculta.mobile.gap14qa/dev.sculta.mobile.MainActivity\nTotalTime: 4641\nWaitTime: 4645\nComplete"
+    },
+    {
+      "check": "backgrounded"
+    },
+    {
+      "check": "resume",
+      "elapsedMs": 1435,
+      "pid": "2723",
+      "amStart": "Starting: Intent { cmp=dev.sculta.mobile.gap14qa/dev.sculta.mobile.MainActivity }\nWarning: Activity not started, its current task has been brought to the front\nStatus: ok\nLaunchState: UNKNOWN (0)\nActivity: dev.sculta.mobile.gap14qa/dev.sculta.mobile.MainActivity\nWaitTime: 647\nComplete"
+    },
+    {
+      "check": "process-survived-resume"
+    },
+    {
+      "check": "editor-interactive"
+    },
+    {
+      "check": "touch-orbit",
+      "changedPixelRatio": 0.3129
+    },
+    {
+      "check": "touch-tap-viewport"
+    },
+    {
+      "check": "touch-tool-button",
+      "button": "Top",
+      "changedPixelRatio": 0.1373
+    },
+    {
+      "check": "edit-typed-and-saved",
+      "marker": "qa1798200118"
+    },
+    {
+      "check": "rotation-kept-process-and-edit"
+    },
+    {
+      "check": "home-resume-kept-edit",
+      "samePid": true
+    },
+    {
+      "check": "process-death-recovery",
+      "oldPid": "2723",
+      "newPid": "7159"
+    },
+    {
+      "check": "sustained-use",
+      "samples": 10,
+      "first": {
+        "seconds": 21,
+        "appPssKb": 87292,
+        "webviewRendererPssKb": 109647,
+        "batteryTempC": 25.0,
+        "thermalStatus": 0
+      },
+      "last": {
+        "seconds": 256,
+        "appPssKb": 92652,
+        "webviewRendererPssKb": 116962,
+        "batteryTempC": 25.0,
+        "thermalStatus": 0
+      }
+    },
+    {
+      "check": "logcat-clean"
+    }
+  ],
+  "scope": "ADB lifecycle plus scripted touch, rotation, process death and memory",
+  "package": "dev.sculta.mobile.gap14qa",
+  "activity": "dev.sculta.mobile.MainActivity",
+  "device": {
+    "type": "emulator",
+    "model": "sdk_gphone64_x86_64",
+    "api": "34",
+    "abi": "x86_64"
+  },
+  "notVerified": [
+    "Full modeling/animation editor workflow",
+    "Physical GPU performance or thermals",
+    "Stylus and multitouch",
+    "File-picker save/reopen",
+    "Roblox Studio interoperability"
+  ]
+}

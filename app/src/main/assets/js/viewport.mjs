@@ -455,6 +455,11 @@ export class ScultaViewport {
       ? new ResizeObserver(() => this.resize())
       : null;
     this.resizeObserver?.observe(container);
+    // Drawing a view that is scrolled away only costs battery and starves the rest of the page.
+    this.screenObserver = 'IntersectionObserver' in window
+      ? new IntersectionObserver(entries => { this.offScreen = !entries.at(-1).isIntersecting; })
+      : null;
+    this.screenObserver?.observe(canvas);
     this.handleResize = () => this.resize();
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('blur',this.handleSculptInterrupted);
@@ -2041,6 +2046,7 @@ export class ScultaViewport {
   }
 
   renderInteractiveScene() {
+    if(this.offScreen)return;
     if(this.fileScenePage&&this.archiveContext&&!this.renderingFilm&&!this.sculptMode&&!this.paint&&!this.weights&&!this.retopo)
       return this.archiveContext.render(this.scene,()=>this.studio.render());
     return this.studio.render();
@@ -4947,6 +4953,7 @@ export class ScultaViewport {
     this.poseMarks?.dispose();
     this.limbHandles?.dispose();
     this.resizeObserver?.disconnect();
+    this.screenObserver?.disconnect();
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('blur',this.handleSculptInterrupted);
     window.removeEventListener('sculta-native-pause',this.handleSculptInterrupted);

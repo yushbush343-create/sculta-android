@@ -1,0 +1,72 @@
+[
+  {
+    "seconds": 21,
+    "appPssKb": 87292,
+    "webviewRendererPssKb": 109647,
+    "batteryTempC": 25.0,
+    "thermalStatus": 0
+  },
+  {
+    "seconds": 48,
+    "appPssKb": 88372,
+    "webviewRendererPssKb": 109063,
+    "batteryTempC": 25.0,
+    "thermalStatus": 0
+  },
+  {
+    "seconds": 75,
+    "appPssKb": 91408,
+    "webviewRendererPssKb": 113798,
+    "batteryTempC": 25.0,
+    "thermalStatus": 0
+  },
+  {
+    "seconds": 98,
+    "appPssKb": 92655,
+    "webviewRendererPssKb": 114666,
+    "batteryTempC": 25.0,
+    "thermalStatus": 0
+  },
+  {
+    "seconds": 124,
+    "appPssKb": 93748,
+    "webviewRendererPssKb": 116002,
+    "batteryTempC": 25.0,
+    "thermalStatus": 0
+  },
+  {
+    "seconds": 148,
+    "appPssKb": 91712,
+    "webviewRendererPssKb": 117710,
+    "batteryTempC": 25.0,
+    "thermalStatus": 0
+  },
+  {
+    "seconds": 173,
+    "appPssKb": 92792,
+    "webviewRendererPssKb": 119482,
+    "batteryTempC": 25.0,
+    "thermalStatus": 0
+  },
+  {
+    "seconds": 199,
+    "appPssKb": 93836,
+    "webviewRendererPssKb": 115126,
+    "batteryTempC": 25.0,
+    "thermalStatus": 0
+  },
+  {
+    "seconds": 227,
+    "appPssKb": 91464,
+    "webviewRendererPssKb": 116206,
+    "batteryTempC": 25.0,
+    "thermalStatus": 0
+  },
+  {
+    "seconds": 256,
+    "appPssKb": 92652,
+    "webviewRendererPssKb": 116962,
+    "batteryTempC": 25.0,
+    "thermalStatus": 0
+  }
+]
