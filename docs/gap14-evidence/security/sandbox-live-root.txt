@@ -1,0 +1,9 @@
+test_benign_job_succeeds (__main__.LiveSandbox.test_benign_job_succeeds) ... ok
+test_cancel_and_timeout_kill_every_child (__main__.LiveSandbox.test_cancel_and_timeout_kill_every_child) ... ok
+test_escapes_blocked (__main__.LiveSandbox.test_escapes_blocked) ... NOT PROVEN as root: RLIMIT_NPROC is exempt for the host root user
+ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 14.855s
+
+OK
