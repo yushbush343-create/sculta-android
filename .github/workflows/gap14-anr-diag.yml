@@ -21,8 +21,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [plain, dump]
-        attempt: [1, 2]
+        variant: [base, skip]
+        attempt: [1, 2, 3]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -48,6 +48,11 @@ jobs:
         env:
           SCULTA_RUST_DIR: ${{ github.workspace }}/sculta-androidrust
         run: ./scripts/prepare-engine.sh
+      - name: Experiment - do not draw the 3D view while it is scrolled off screen
+        if: matrix.variant == 'skip'
+        run: |
+          sed -i 's/^  renderInteractiveScene() {$/&\n    const seen=this.canvas.getBoundingClientRect();if(seen.bottom<=0||seen.top>=innerHeight)return;/' app/src/main/assets/js/viewport.mjs
+          grep -c 'const seen=' app/src/main/assets/js/viewport.mjs
       - name: Build QA APK
         run: |
           export QA_KEYSTORE="$RUNNER_TEMP/qa.jks" QA_KEY_ALIAS=qa QA_KEY_PASSWORD=gap14-throwaway QA_APK="$GITHUB_WORKSPACE/sculta-gap14qa.apk"
@@ -70,10 +75,10 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: python3 scripts/gap14-anr-diag.py ${{ matrix.mode }} sculta-gap14qa.apk anr-evidence
+          script: python3 scripts/gap14-anr-diag.py plain sculta-gap14qa.apk anr-evidence
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: anr-${{ matrix.mode }}-${{ matrix.attempt }}
+          name: anr-${{ matrix.variant }}-${{ matrix.attempt }}
           path: anr-evidence
           retention-days: 7

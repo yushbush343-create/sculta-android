@@ -16,6 +16,12 @@ assert 'Success' in adb('install', '-r', apk)
 shell(f'am start -W -n {pkg}/dev.sculta.mobile.MainActivity')
 time.sleep(120)
 pid = shell(f'pidof {pkg}').strip()
+for _ in range(3):
+    # The emulator restarts Google services after boot, which takes dependent apps with it.
+    time.sleep(60)
+    if pid and shell(f'pidof {pkg}').strip() == pid: break
+    shell(f'am start -W -n {pkg}/dev.sculta.mobile.MainActivity'); time.sleep(60)
+    pid = shell(f'pidof {pkg}').strip()
 save('stack-idle.txt', shell(f'debuggerd -b {pid}'))
 save('top-idle.txt', shell('top -b -H -n 1 -m 25'))
 def anr(): return pkg in shell('logcat -d -b events -s am_anr')
@@ -33,6 +39,8 @@ for i in range(126):
     times.append(f'{i} swipe={swiped:.1f}s total={time.monotonic()-start:.1f}s')
     if i in (10, 30): save(f'stack-swipe{i}.txt', shell(f'debuggerd -b {pid}')); save(f'top-swipe{i}.txt', shell('top -b -H -n 1 -m 25'))
     if anr(): hit = i; break
+    if shell(f'pidof {pkg}').strip() != pid: hit = f'INVALID app process gone at {i}'; break
+    if i == 7: time.sleep(10); save('top-offscreen-idle.txt', shell(f'top -b -H -n 1 -p {pid}'))
 save('timing.txt', '\n'.join(times))
 save('result.txt', f'mode={mode} anr_at_swipe={hit} swipes={len(times)}\n')
 time.sleep(30)
