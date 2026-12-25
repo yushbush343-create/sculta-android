@@ -13,6 +13,17 @@ Run adb devices -l, then:
 
 The command verifies APK signature/package identity before opt-in installation/update, then captures cold-launch and home/resume screenshots, resumed activity/PID evidence, process-scoped logcat, and process memory. A missing/unavailable device must fail, never be treated as a successful test. It does not clear app data or system logs and does not change rotation or device-wide settings. The JSON result's passed-adb-launch-lifecycle means exactly that, not completion of the checklist below.
 
+### Scripted phone run (one sequence)
+
+Enable Developer options and USB debugging, unlock the phone, keep it portrait and on the home screen. Download the `gap14-emulator-evidence` artifact of the latest passing "Gap14 emulator smoke" run (it holds `sculta-gap14qa.apk`), then from this repo with platform-tools and build-tools 35 on PATH:
+
+    adb devices -l
+    python3 scripts/gap14-device-smoke.py --apk sculta-gap14qa.apk --serial YOUR_SERIAL --allow-install --interact --minutes 15 --output gap14-phone-evidence
+
+`--interact` drives real touch input, types a comment into the QA app's model script, rotates the screen (your rotation settings are restored), kills the backgrounded app and checks the draft returns, then samples memory, battery temperature and thermal status for the given minutes. Do not touch the phone while it runs. Send back the whole `gap14-phone-evidence` folder. Each CI run signs with a new throwaway key, so if an older CI-built QA app is installed the install fails; uninstall only that `gap14qa` app after saving anything in it.
+
+Still by hand on the phone: pinch and two-finger pan, stylus, sculpt feel, file picker export, frame smoothness, heat in the hand.
+
 ## Device acceptance (execute and record on actual Android)
 
 Record APK hash, package/version code, Android/WebView version, physical/emulator distinction, device/SoC/GPU/ABI, start battery and device temperature where available, test start/end times, screenshots and screen recording. Do not infer GPU performance from JavaScript timings or an emulator's host GPU.
