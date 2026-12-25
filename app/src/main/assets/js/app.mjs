@@ -726,6 +726,7 @@ function showInspector() {
   }
 }
 
+let mcpCalls=0; // MCP keeps its own rollback backup, so an empty script must not block its edits.
 async function protectScene(interactive=true) {
   const root=viewport?.modelRoot;
   if (!root) return;
@@ -735,7 +736,7 @@ async function protectScene(interactive=true) {
   if (!viewport.hasEdits && !viewport.organizationChanged && !viewport.riggedMeshes.size && !viewport.allAnimationTracks().some(t=>t.keyframes.length)) return;
   const selected=viewport.selectedObject;
   try {
-    await snapshotProject(true,true);
+    await snapshotProject(true,true,mcpCalls>0);
   } catch(error) {
     if (root!==viewport?.modelRoot || !interactive) throw error;
     if (!window.confirm(error.message+'\nThe current scene cannot be saved as a project. Continue and risk losing edits?'))
@@ -744,14 +745,14 @@ async function protectScene(interactive=true) {
   if(root!==viewport?.modelRoot || selected!==viewport.selectedObject) throw Error('Scene changed. Try again.');
 }
 
-async function projectFile() {
-  const {project,packageBytes}=await snapshotProject();
+async function projectFile(allowBlank=false) {
+  const {project,packageBytes}=await snapshotProject(false,false,allowBlank);
   const bytes=packageBytes ?? new TextEncoder().encode(serializeProject(project));
   if(bytes.length>FILE_LIMIT) throw Error('Project exceeds 25 MiB.');
   return bytes;
 }
 
-async function snapshotProject(checkpoint = false, measureOnly = false) {
+async function snapshotProject(checkpoint = false, measureOnly = false, allowBlank = false) {
   if(viewport?.fileScenePage)throw Error('Archive page only. Commit and restore the full archive before saving a project.');
   if(viewport?.sculptStroke) throw Error('Finish the stroke before saving.');
   const root = viewport?.modelRoot, sculptBrush=carriedBrush;
@@ -769,7 +770,7 @@ async function snapshotProject(checkpoint = false, measureOnly = false) {
   const sceneSnapshot = scene && !packed ? {format:'glb',data:bytesToBase64(scene)} : null;
   const project = createProject({
     name: el('project-name').value || 'Untitled Project',
-    script: editor.value,
+    script: allowBlank && !editor.value.trim() ? '# empty' : editor.value,
     sceneSnapshot,
     animationTracks: scene ? animation.tracks : [],
     workspace: scene ? {
@@ -1126,10 +1127,12 @@ const dispatchMcp=bindMcpEditor({
   view:()=>viewport,context:mcpContext,busy:()=>appBusy,
   project:()=>({name:el('project-name').value,workspace:el('workspace').value,
     selected:viewport?.selectedObject?.uuid??null,time:viewport?.animationCurrentTime??0}),
-  snapshot:projectFile,proceduralGraph:()=>pgEditor?.getGraph()??pgDraft,
-  restore:async data=>{
+  snapshot:async()=>{const script=editor.value;return {script,data:await projectFile(true)};},
+  proceduralGraph:()=>pgEditor?.getGraph()??pgDraft,
+  restore:async({script,data})=>{
     const {project,bytes}=unpackProject(data);
-    await openProject(project,bytes);
+    mcpCalls++;
+    try{await openProject({...project,script},bytes);}finally{mcpCalls--;}
     currentRevision++;
   },
   refresh:()=>{
@@ -1137,6 +1140,7 @@ const dispatchMcp=bindMcpEditor({
   }
 });
 window.__scultaMcpDispatch = async (toolName, args, requestId) => {
+  mcpCalls++;
   try {
     const result = await dispatchMcp(toolName, args ?? {});
     NativeBridge.completeMcpRequest(String(requestId), JSON.stringify({ ok: true, result }));
@@ -1146,7 +1150,7 @@ window.__scultaMcpDispatch = async (toolName, args, requestId) => {
       error: error instanceof Error ? error.message : String(error),
       code: typeof error?.code==='string'?error.code:'EDITOR_ERROR'
     }));
-  }
+  } finally { mcpCalls--; }
 };
 
 function applyExample(name) {
