@@ -2,6 +2,7 @@
 // Keeps shared-file edits to app.mjs, index.html, and mcp-editor.mjs minimal.
 
 import { breakModel } from './model-break.mjs';
+import { dropRagdoll } from './ragdoll-sim.mjs';
 import { createModelSim } from './model-sim.mjs';
 import { createPhysicsScene, snapshotScene, restoreScene } from './physics-contract.mjs';
 import {
@@ -289,6 +290,13 @@ export function createGap7PhysicsHost(getViewport = () => null, onChanged = null
       if (host.hasModel) host.endModel(false);
       stopLoop();
       return sim.start(kind, args);
+    },
+    playModel: () => getViewport().playAnimation(false),
+    ragdoll: (args = {}) => {
+      stopLoop();
+      sim.stop();
+      if (host.hasModel) host.endModel(false);
+      return dropRagdoll(getViewport(), () => false, args);
     },
     breakModel: async (args = {}) => {
       sim.stop();

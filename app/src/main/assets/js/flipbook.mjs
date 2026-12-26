@@ -3,7 +3,8 @@ import {ready} from './library.mjs';
 import {placeBeside} from './starter-models.mjs';
 import {encodeGif} from './gif.mjs';
 import {encodeMedia,probeMediaCodecs} from './media-codecs.mjs';
-import {FLIP_LIMITS,LAYERS,PAGES,between,camera,drawingMesh,erase,frameOf,isEmpty,limit,newFlipbook,normalizeFlipbook,paintStrokes,showKeys,straight,timeline} from './flipbook-core.mjs';
+import {AUDIO_PRESETS} from './vfx-audio-library.mjs';
+import {FLIP_LIMITS,LAYERS,PAGES,between,camera,drawingMesh,erase,frameOf,isEmpty,limit,newFlipbook,normalizeFlipbook,paintStrokes,showKeys,soundtrack,straight,taper,timeline} from './flipbook-core.mjs';
 
 let book=newFlipbook(),undo=[],redo=[],changed=()=>{},mcp=null;
 export const flipbookData=()=>isEmpty(book)?undefined:book;
@@ -11,7 +12,7 @@ export function loadFlipbook(input) { book=input?normalizeFlipbook(input):newFli
 /** sculta_flipbook_get, _edit, _render and _to_scene. */
 export const runFlipbookTool=(name,args)=>{ if(!mcp) throw Error('The flipbook is not ready.'); return mcp(name,args); };
 
-const TOOLS=[['pen','Pen'],['fill','Fill shape'],['rubber','Eraser'],['move','Move'],['turn','Turn view']];
+const TOOLS=[['pen','Pen'],['fill','Fill shape'],['line','Line'],['box','Box'],['round','Circle'],['rubber','Eraser'],['move','Move'],['turn','Turn view']];
 const COLORS=['#222222','#ffffff','#e5383b','#ff8c1a','#ffd23f','#3fa34d','#2f80ed','#8e44ad','#f4b6a0','#7a4b2a'];
 const PANEL=`
 <header><button data-do="close" aria-label="Close flipbook">Close</button><button data-do="undo" aria-label="Undo">↶</button><button data-do="redo" aria-label="Redo">↷</button><span id="flip-count" role="status"></span><button data-do="play" id="flip-play">▶ Play</button></header>
@@ -23,6 +24,8 @@ const PANEL=`
 <div class="flip-row" id="flip-frames" role="group" aria-label="Frames"></div>
 <div class="flip-row"><button data-do="add">+ Frame</button><button data-do="copy">Copy frame</button><button data-do="remove">Delete</button><button data-do="left">◀ Earlier</button><button data-do="right">Later ▶</button></div>
 <details><summary>More</summary><div class="flip-grid">
+<label>Sound on this frame<select id="flip-sound"><option value="">None</option></select></label>
+<label><input id="flip-taper" type="checkbox"> Thin line ends, like ink</label>
 <label>Hold this frame<input id="flip-hold" type="number" min="1" max="60"></label>
 <label>Frames per second<input id="flip-fps" type="number" min="1" max="30"></label>
 <label><input id="flip-onion" type="checkbox" checked> See the frames before and after</label>
@@ -63,7 +66,7 @@ export function bindFlipbook({view,busy,checkpoint,refresh,save,render}) {
     book.frames.forEach((f,i)=>{
       let b=box.children[i];
       if(!b) { b=document.createElement('button'); b.append(document.createElement('canvas'),document.createElement('span')); b.addEventListener('click',()=>{ stop(); at=i; draw(); }); box.append(b); }
-      b.setAttribute('aria-label','Frame '+(i+1)); b.setAttribute('aria-pressed',i===at); b.lastChild.textContent=(i+1)+(f.hold>1?' ×'+f.hold:'');
+      b.setAttribute('aria-label','Frame '+(i+1)); b.setAttribute('aria-pressed',i===at); b.lastChild.textContent=(i+1)+(f.hold>1?' ×'+f.hold:'')+(f.sound?' ♪':'');
       const key=book.paper+book.page+turn+':'+tilt,old=thumbs.get(b); if(old?.f===f&&old.key===key) return;
       const c=b.firstChild; c.height=48; c.width=Math.round(48*wide()); paint(c.getContext('2d'),c.width,48,i); thumbs.set(b,{f,key});
     });
@@ -79,7 +82,7 @@ export function bindFlipbook({view,busy,checkpoint,refresh,save,render}) {
     drawPage(); strip();
     el('count').textContent=`${at+1} / ${book.frames.length}`;
     const put=(id,value)=>{ if(document.activeElement!==el(id)) el(id).value=value; };
-    put('hold',now().hold); put('fps',book.fps); put('paper-shape',book.page); put('paper',book.paper); el('turn').value=turn;
+    put('hold',now().hold); put('sound',now().sound??''); put('fps',book.fps); put('paper-shape',book.page); put('paper',book.paper); el('turn').value=turn;
     dialog.querySelector('[data-do=undo]').disabled=!undo.length; dialog.querySelector('[data-do=redo]').disabled=!redo.length;
     dialog.querySelector('[data-do=remove]').disabled=book.frames.length===1; dialog.querySelector('[data-do=left]').disabled=!at; dialog.querySelector('[data-do=right]').disabled=dialog.querySelector('[data-do=between]').disabled=at===book.frames.length-1;
     for(const b of el('tools').children) b.setAttribute('aria-pressed',b.dataset.tool===tool);
@@ -97,10 +100,13 @@ export function bindFlipbook({view,busy,checkpoint,refresh,save,render}) {
     } catch(error) { still=null; say(error?.message||'Could not show the scene.'); }
   }
 
-  function stop() { if(!player) return; cancelAnimationFrame(player); player=0; el('play').textContent='▶ Play'; draw(); }
+  let speaker=null,playing=null;
+  function stop() { if(!player) return; cancelAnimationFrame(player); player=0; playing?.stop(); playing=null; el('play').textContent='▶ Play'; draw(); }
   function play() {
     if(player) return stop();
     const ticks=timeline(book),start=performance.now(); el('play').textContent='■ Stop';
+    const track=soundtrack(book);
+    if(track) { speaker??=new AudioContext(); speaker.resume(); const buffer=speaker.createBuffer(1,track.left.length,track.rate); buffer.copyToChannel(track.left,0); playing=speaker.createBufferSource(); playing.buffer=buffer; playing.loop=true; playing.connect(speaker.destination); playing.start(); }
     const tick=time=>{
       const n=Math.max(0,(time-start)*book.fps/1000),i=Math.floor(n)%ticks.length;
       paint(ctx,page.width,page.height,ticks[i],{angle:el('spin').checked?360*(n%ticks.length)/ticks.length:0});
@@ -111,13 +117,14 @@ export function bindFlipbook({view,busy,checkpoint,refresh,save,render}) {
 
   // Drawing
   const where=e=>{ const r=page.getBoundingClientRect(); return [((e.clientX-r.left)/r.width-.5)*wide(),.5-(e.clientY-r.top)/r.height]; };
+  const press=e=>e.pointerType==='pen'&&e.pressure>0?[Math.round((.15+.85*Math.min(1,e.pressure))*100)/100]:[],flat=new Set(['line','box','round']);
   const lay=([x,y])=>look().place(x,y,el('depth').valueAsNumber/100).map(n=>Math.round(n*1e4)/1e4),size=()=>el('width').valueAsNumber/1000;
   page.addEventListener('touchstart',e=>e.preventDefault(),{passive:false});
   page.addEventListener('pointerdown',e=>{
     if(live) { if(e.pointerId!==live.id) { live=null; draw(); } return; } // a second finger cancels the stroke
     if(!e.isPrimary||working) return;
     stop(); page.setPointerCapture(e.pointerId); const p=where(e); live={id:e.pointerId,from:p,last:p,strokes:now().strokes,turn,tilt};
-    if(tool==='pen'||tool==='fill') live.stroke={points:[lay(p)],color:el('color').value,width:size(),layer:el('layer').value,...(tool==='fill'?{fill:true}:{})};
+    if(tool==='pen'||tool==='fill'||flat.has(tool)) live.stroke={points:[[...lay(p),...(tool==='pen'?press(e):[])]],color:el('color').value,width:size(),layer:el('layer').value,...(tool==='fill'?{fill:true}:{})};
     if(tool==='rubber') live.strokes=erase(live.strokes,p,size(),look().see);
     drawPage();
   });
@@ -125,11 +132,14 @@ export function bindFlipbook({view,busy,checkpoint,refresh,save,render}) {
     if(!live||e.pointerId!==live.id) return;
     for(const event of e.getCoalescedEvents?.()??[e]) {
       const p=where(event),d=Math.hypot(p[0]-live.last[0],p[1]-live.last[1]);
-      if(live.stroke) { if(d>.002) { live.stroke.points.push(lay(p)); live.last=p; } }
+      if(live.stroke&&flat.has(tool)) {
+        const [a,b]=live.from,[x,y]=p; live.last=p;
+        live.stroke.points=(tool==='line'?[[a,b],p]:tool==='box'?[[a,b],[x,b],p,[a,y],[a,b]]:Array.from({length:49},(_,i)=>[(a+x)/2+Math.cos(i*Math.PI/24)*(x-a)/2,(b+y)/2+Math.sin(i*Math.PI/24)*(y-b)/2])).map(lay);
+      } else if(live.stroke) { if(d>.002) { live.stroke.points.push([...lay(p),...(live.stroke.points[0].length===4?press(event).concat(1).slice(0,1):[])]); live.last=p; } }
       else if(tool==='rubber') { const n=Math.max(1,Math.ceil(d/size())); for(let i=1;i<=n;i++) live.strokes=erase(live.strokes,live.last.map((x,k)=>x+(p[k]-x)*i/n),size(),look().see); live.last=p; }
       else live.last=p;
     }
-    if(tool==='move') { const v=look().place(live.last[0]-live.from[0],live.last[1]-live.from[1]); live.strokes=now().strokes.map(s=>s.layer===el('layer').value?{...s,points:s.points.map(q=>q.map((x,k)=>Math.max(-20,Math.min(20,Math.round((x+v[k])*1e4)/1e4))))}:s); }
+    if(tool==='move') { const v=look().place(live.last[0]-live.from[0],live.last[1]-live.from[1]); live.strokes=now().strokes.map(s=>s.layer===el('layer').value?{...s,points:s.points.map(q=>q.map((x,k)=>Math.max(-20,Math.min(20,k===3?x:Math.round((x+v[k])*1e4)/1e4))))}:s); }
     if(tool==='turn') { turn=((live.turn-(live.last[0]-live.from[0])*180+540)%360+360)%360-180; tilt=Math.max(-89,Math.min(89,live.tilt-(live.last[1]-live.from[1])*180)); }
     drawPage();
   });
@@ -140,6 +150,7 @@ export function bindFlipbook({view,busy,checkpoint,refresh,save,render}) {
       if(e.type==='pointercancel') return draw();
       if(stroke) {
         let points=straight(stroke.points); if(stroke.fill&&points.length<3) { say('Draw around a shape to fill it.'); return draw(); }
+        if(tool==='pen'&&el('taper').checked) points=taper(points);
         const parts=[]; for(let i=0;i===0||i<points.length-1;i+=FLIP_LIMITS.points-1) parts.push({...stroke,points:points.slice(i,i+FLIP_LIMITS.points)});
         setFrame({...now(),strokes:[...now().strokes,...(stroke.fill?parts.slice(0,1):parts)]}); say('');
       } else if(strokes!==now().strokes&&tool!=='turn') setFrame({...now(),strokes});
@@ -163,10 +174,10 @@ export function bindFlipbook({view,busy,checkpoint,refresh,save,render}) {
       save('flipbook.gif','image/gif',bytes); say('GIF saved.');
     },
     async video() {
-      const f=film(1280),options={width:f.c.width,height:f.c.height,fps:book.fps,frameCount:f.count,videoBitrate:6000000},can=await probeMediaCodecs({...options,audio:false}),format=['mp4','webm'].find(k=>can[k].supported);
+      const f=film(1280),options={width:f.c.width,height:f.c.height,fps:book.fps,frameCount:f.count,videoBitrate:6000000},track=soundtrack(book),find=async audio=>{ const can=await probeMediaCodecs({...options,audioChannels:1,audio}); return ['mp4','webm'].find(k=>can[k].supported); },loud=track&&await find(true),format=loud||await find(false);
       if(!format) throw Error('This phone cannot make video here. Save a GIF instead.');
-      const out=await encodeMedia({...options,format,frameAt:i=>{ f.show(i); return f.c; },onProgress:p=>say(`Making the video: ${Math.round(p.fraction*100)}%`)});
-      save('flipbook.'+format,'video/'+format,out instanceof Uint8Array?out:out.bytes??new Uint8Array(out)); say('Video saved.');
+      const out=await encodeMedia({...options,format,...(loud?{audio:track,audioChannels:1}:{}),frameAt:i=>{ f.show(i); return f.c; },onProgress:p=>say(`Making the video: ${Math.round(p.fraction*100)}%`)});
+      save('flipbook.'+format,'video/'+format,new Uint8Array(await out.arrayBuffer())); say(track&&!loud?'Video saved, but this phone cannot add the sound.':'Video saved.');
     },
     async scene() { const r=toScene(); say(`${r.drawings} drawings are in the 3D scene. Close this and press Play in Animate.`); }
   };
@@ -203,7 +214,7 @@ export function bindFlipbook({view,busy,checkpoint,refresh,save,render}) {
   const swapWith=k=>{ const frames=[...book.frames]; [frames[at],frames[at+k]]=[frames[at+k],frames[at]]; const to=at+k; set({...book,frames}); at=to; draw(); };
   const acts={
     close:()=>dialog.close(),undo:()=>step(undo,redo),redo:()=>step(redo,undo),play,
-    add:()=>{ set(insert(at+1,[{hold:1,strokes:[]}])); at++; draw(); },copy:()=>{ set(insert(at+1,[{...now()}])); at++; draw(); },
+    add:()=>{ set(insert(at+1,[{hold:1,strokes:[]}])); at++; draw(); },copy:()=>{ set(insert(at+1,[{...now(),sound:undefined}])); at++; draw(); },
     remove:()=>set({...book,frames:book.frames.filter((_,i)=>i!==at)}),left:()=>swapWith(-1),right:()=>swapWith(1),
     between:()=>{ const n=el('between').valueAsNumber; set(insert(at+1,between(now(),book.frames[at+1],n))); say(`${n} in-betweens added. Press Play.`); },
     front:()=>{ turn=tilt=0; el('depth').value=0; draw(); },clear:()=>{ set({...book,frames:[{hold:1,strokes:[]}]}); at=0; draw(); say('Cleared. Undo brings it back.'); },
@@ -212,22 +223,25 @@ export function bindFlipbook({view,busy,checkpoint,refresh,save,render}) {
   dialog.addEventListener('click',e=>{ const name=e.target.closest('[data-do]')?.dataset.do; if(!name||(working&&name!=='close')) return; if(name!=='play') stop(); try { acts[name](); } catch(error) { say(error.message); } });
   for(const [id,label] of TOOLS) { const b=document.createElement('button'); b.dataset.tool=id; b.textContent=label; b.addEventListener('click',()=>{ tool=id; draw(); if(id==='turn') say('Drag the page to turn it, then pick Pen and draw from this side.'); }); el('tools').append(b); }
   for(const color of COLORS) { const b=document.createElement('button'); b.dataset.color=color; b.style.background=color; b.setAttribute('aria-label','Color '+color); b.addEventListener('click',()=>{ el('color').value=color; draw(); }); el('colors').append(b); }
+  for(const group of new Set(AUDIO_PRESETS.map(p=>p.category))) { const box=document.createElement('optgroup'); box.label=group[0].toUpperCase()+group.slice(1); box.append(...AUDIO_PRESETS.filter(p=>p.category===group).map(p=>new Option(p.name,p.id))); el('sound').append(box); }
   el('layer').append(...LAYERS.map(k=>new Option(k[0].toUpperCase()+k.slice(1),k))); el('layer').value='middle';
   const change=(id,use)=>el(id).addEventListener('change',()=>{ stop(); try { use(); say(''); } catch(error) { say(error.message); } draw(); });
   change('hold',()=>setFrame(frameOf({...now(),hold:el('hold').valueAsNumber}))); change('fps',()=>set(normalizeFlipbook({...book,fps:el('fps').valueAsNumber})));
   change('paper-shape',()=>set({...book,page:el('paper-shape').value})); change('paper',()=>set({...book,paper:el('paper').value})); change('onion',()=>{}); change('color',()=>{});
+  change('sound',()=>{ const {sound,...rest}=now(),id=el('sound').value; setFrame(id?{...rest,sound:id}:rest); }); change('taper',()=>{});
   change('trace',()=>{ still=null; stillFor=0; }); el('turn').addEventListener('input',()=>{ stop(); turn=el('turn').valueAsNumber; draw(); });
   dialog.addEventListener('close',()=>{ live=null; stop(); }); new ResizeObserver(()=>{ if(dialog.open&&!player) drawPage(); }).observe(el('stage'));
   document.getElementById('flipbook-open').addEventListener('click',()=>{ dialog.showModal(); stillFor=0; draw(); });
 
   // MCP
   const index=n=>{ if(!Number.isInteger(n)||n<1||n>book.frames.length) throw Error(`Frame must be from 1 to ${book.frames.length}.`); return n-1; };
-  const facts=()=>({fps:book.fps,page:book.page,paper:book.paper,ratio:wide(),seconds:timeline(book).length/book.fps,frames:book.frames.map((f,i)=>({frame:i+1,hold:f.hold,strokes:f.strokes.length}))});
+  const facts=()=>({fps:book.fps,page:book.page,paper:book.paper,ratio:wide(),seconds:timeline(book).length/book.fps,frames:book.frames.map((f,i)=>({frame:i+1,hold:f.hold,strokes:f.strokes.length,...(f.sound?{sound:f.sound}:{})}))});
   const edits={
-    set:a=>setFrame(frameOf({hold:a.hold??book.frames[index(a.frame)].hold,strokes:a.strokes??[]}),index(a.frame)),
-    add:a=>set(insert(a.frame===undefined?book.frames.length:index(a.frame)+1,[frameOf({hold:a.hold,strokes:a.strokes??[]})])),
+    set:a=>setFrame(frameOf({hold:a.hold??book.frames[index(a.frame)].hold,strokes:a.strokes??[],sound:a.sound??book.frames[index(a.frame)].sound}),index(a.frame)),
+    add:a=>set(insert(a.frame===undefined?book.frames.length:index(a.frame)+1,[frameOf({hold:a.hold,strokes:a.strokes??[],sound:a.sound})])),
     draw:a=>{ const i=index(a.frame),f=book.frames[i]; setFrame({...f,strokes:[...f.strokes,...frameOf({strokes:a.strokes??[]}).strokes]},i); },
-    copy:a=>{ const i=index(a.frame); set(insert(i+1,[{...book.frames[i]}])); },
+    sound:a=>{ const i=index(a.frame); setFrame(frameOf({...book.frames[i],sound:a.sound}),i); },
+    copy:a=>{ const i=index(a.frame); set(insert(i+1,[{...book.frames[i],sound:undefined}])); },
     remove:a=>{ const i=index(a.frame); set({...book,frames:book.frames.filter((_,k)=>k!==i)}); },
     between:a=>{ const i=index(a.frame); if(!book.frames[i+1]) throw Error('There is no next frame.'); set(insert(i+1,between(book.frames[i],book.frames[i+1],a.count??3))); },
     settings:a=>set(normalizeFlipbook({...book,...Object.fromEntries(['fps','page','paper'].filter(k=>a[k]!==undefined).map(k=>[k,a[k]]))})),

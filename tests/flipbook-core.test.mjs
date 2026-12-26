@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {newFlipbook,normalizeFlipbook,frameOf,timeline,erase,straight,between,camera,drawingMesh,showKeys,limit} from '../app/src/main/assets/js/flipbook-core.mjs';
+import {AUDIO_PRESETS} from '../app/src/main/assets/js/vfx-audio-library.mjs';
+import {newFlipbook,normalizeFlipbook,frameOf,timeline,erase,straight,between,camera,drawingMesh,showKeys,limit,soundtrack,taper} from '../app/src/main/assets/js/flipbook-core.mjs';
 import {createAnimationTrack,sampleAnimationTrack} from '../app/src/main/assets/js/animation-core.mjs';
 import {createProject,parseProject,serializeProject} from '../app/src/main/assets/js/project-core.mjs';
 import {encodeGif} from '../app/src/main/assets/js/gif.mjs';
@@ -49,4 +50,14 @@ test('GIF bytes decode back to the same colours and timing',async()=>{
     assert.equal(out.length,width*height); out.forEach((c,i)=>{ for(let k=0;k<3;k++) assert.equal(palette[3*c+k],frames[seen][4*i+k]); }); seen++;
   }
   assert.equal(seen,3); assert.equal(time,25); assert.equal(g[p],0x3b);
+});
+test('pressure, thin ends and sounds survive the tools',()=>{
+  const pen=frameOf({strokes:[{points:[[0,0,0,.2],[.1,0,0,1],[.2,0]]}],sound:AUDIO_PRESETS[0].id});
+  assert.deepEqual(pen.strokes[0].points.map(p=>p[3]),[.2,1,1]); assert.throws(()=>frameOf({strokes:[],sound:'nope'}),/Unknown audio/);
+  assert.equal(straight([[0,0,0,.2],[.1,0,0,1],[.2,0,0,.2]]).length,3); assert.equal(straight([[0,0,0,1],[.1,0,0,1],[.2,0,0,1]]).length,2);
+  const thin=taper([[0,0,0],[1,0,0]]); assert.equal(thin[0][3],.1); assert.equal(thin[8][3],1); assert.equal(thin.at(-1)[3],.1);
+  const mid=between(pen,frameOf({strokes:[{points:[[0,1],[.2,1]]}]}),1)[0]; assert.ok(mid.strokes[0].points.every(p=>p.length===4&&p.every(Number.isFinite))); assert.equal(mid.sound,undefined);
+  const wide=m=>Math.max(...m.positions.filter((_,i)=>i%3===1)); assert.ok(wide(drawingMesh([{...pen.strokes[0],points:[[0,0,0,.2],[1,0,0,.2]]}]))<.3*wide(drawingMesh([{...pen.strokes[0],points:[[0,0,0],[1,0,0]]}])));
+  const book={...newFlipbook(),fps:10,frames:[{hold:5,strokes:[]},{hold:5,strokes:[],sound:AUDIO_PRESETS[0].id}]},track=soundtrack(normalizeFlipbook(book),8000);
+  assert.equal(track.left.length,8000); assert.ok(track.left.slice(0,4000).every(x=>x===0)); assert.ok(track.left.slice(4000).some(x=>Math.abs(x)>.01)); assert.equal(soundtrack(newFlipbook()),null);
 });

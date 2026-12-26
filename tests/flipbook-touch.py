@@ -51,6 +51,15 @@ with sync_playwright() as p:
     do('undo'); tool('move'); old = frame(1); page.locator('#flip-frames button').first.tap(); draw((.5, .5), (.6, .5)); assert abs(frame(1)[0]['points'][0][0] - old[0]['points'][0][0] - .1 * 16 / 9) < .01; do('undo'); assert frame(1) == old
     sheet = call('flipbook_render'); assert sheet['frames'] == [1, 2, 3, 4, 5]
     if folder: (folder / 'f-sheet.png').write_bytes(base64.b64decode(sheet['data']))
+    # Shapes, thin ends and a sound on a frame of their own, then away again.
+    do('add'); page.locator('#flip-taper').check(); tool('pen'); draw((.1, .1), (.5, .2), (.9, .1)); tool('line'); draw((.1, .3), (.9, .3)); tool('box'); draw((.1, .4), (.4, .8)); tool('round'); draw((.5, .4), (.8, .8))
+    n = [f['frame'] for f in info()['frames'] if f['strokes'] == 4][0]; ink, line, box, ring = frame(n); assert ink['points'][0][3] < .2 < .9 < max(p[3] for p in ink['points']); assert [len(line['points']), len(box['points'])] == [2, 5] and len(ring['points']) > 12, (line, box)
+    sound = page.evaluate("()=>document.querySelector('#flip-sound optgroup option').value"); page.select_option('#flip-sound', sound); assert info()['frames'][n - 1]['sound'] == sound; look('f-shapes.png')
+    do('play'); page.wait_for_timeout(500); do('play')
+    with page.expect_download() as got: do('video')
+    video = Path(got.value.path()).read_bytes(); assert b'A_OPUS' in video or b'mp4a' in video, 'the video has no sound'; assert b'Video saved.' in page.locator('#flip-status').text_content().encode()
+    if folder: (folder / 'f.webm').write_bytes(video)
+    do('remove'); page.locator('#flip-taper').uncheck(); assert len(info()['frames']) == 5
     do('play'); page.wait_for_timeout(500); do('play')
     with page.expect_download() as got: do('gif')
     gif = Path(got.value.path()).read_bytes(); assert gif[:6] == b'GIF89a' and len(gif) > 1000
