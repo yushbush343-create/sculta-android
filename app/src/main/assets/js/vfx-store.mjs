@@ -1,7 +1,9 @@
 // The project's effect and the MCP commands on it. No DOM or THREE, so it runs under node --test.
 import { normalizeAsset as normalizeEffect } from './vfx-contract.mjs';
 import { normalizeTimeline } from './vfx-timeline.mjs';
-import { VFX_PRESETS, getPreset } from './vfx-presets.mjs';
+import { ALL_EFFECTS, getEffect } from './vfx-catalogue.mjs';
+import { duplicateEmitter, removeEmitter } from './vfx-editor-state.mjs';
+import { addEffect, patchEmitter, searchEffects, tuneEffect, varyEffect } from './vfx-tune.mjs';
 import { exportRoblox } from './vfx-roblox.mjs';
 import { AUDIO_PRESETS,getAudioPreset } from './vfx-audio-library.mjs';
 import {createAudioDocument,normalizeAudioDocument,renderAudioDocument} from './vfx-audio-document.mjs';
@@ -14,6 +16,9 @@ const normalizeAsset = input => { const a = normalizeEffect(input); return { ...
 export function createVfxStore() {
   let asset = null, sheets = {}, records = {}, loading = 0, listener = () => {};
   const change = (next, source) => { asset = next; listener(source); };
+  const need = () => { if (!asset) throw new Error('Add an effect first.'); return asset; };
+  const find = id => { if (!need().emitters.some(e => e.id === id)) throw new RangeError(`No emitter called ${id}.`); };
+  const names = () => asset.emitters.map(e => ({ id: e.id, name: e.name, enabled: e.enabled, max: e.max }));
   const store = {
     get asset() { return asset; },
     get sheets() { return sheets; },
@@ -61,9 +66,20 @@ export function createVfxStore() {
           if(!asset?.audio)throw Error('Create a sound document first.');
           const {samples,sampleRate}=renderAudioDocument(asset.audio);return {sampleRate,duration:samples.length/sampleRate,...measureAudio(samples)};
         }
-        case 'sculta_vfx_presets': return { presets: VFX_PRESETS.map(p => ({ id: p.id, name: p.name, tags: p.tags })) };
+        case 'sculta_vfx_presets': return { presets: ALL_EFFECTS.map(p => ({ id: p.id, name: p.name, tags: p.tags })) };
         case 'sculta_vfx_get': return { effect: asset };
-        case 'sculta_vfx_add_preset': store.set(getPreset(args.id)); return { success: true, id: asset.id };
+        case 'sculta_vfx_add_preset': store.set(getEffect(args.id)); return { success: true, id: asset.id };
+        case 'sculta_vfx_search': {
+          const found = searchEffects(args), from = args.offset ?? 0;
+          return { total: found.length, effects: found.slice(from, from + 25).map(p => ({ id: p.id, name: p.name, tags: p.tags, particles: p.emitters.reduce((n, e) => n + e.max, 0) })), tags: [...new Set(ALL_EFFECTS.flatMap(e => e.tags))].sort() };
+        }
+        case 'sculta_vfx_mix': { const added = addEffect(asset, args.id); store.set(added.asset); return { success: true, firstNewEmitter: added.id, emitters: names() }; }
+        case 'sculta_vfx_tune': { const { emitter, previewOnly, ...change } = args; store.set(tuneEffect(need(), change, emitter)); return { success: true, emitters: names() }; }
+        case 'sculta_vfx_vary': store.set(varyEffect(need(), args.seed, args.strength)); return { success: true, emitters: names() };
+        case 'sculta_vfx_emitters': return { effect: need().id, duration: asset.duration, loop: asset.loop, emitters: asset.emitters.map(({ graph, shape: { points, ...shape }, ...e }) => ({ ...e, shape: { ...shape, triangles: points.length / 9 }, hasGraph: !!graph })) };
+        case 'sculta_vfx_emitter_update': store.set(patchEmitter(need(), args.id, JSON.parse(args.settings))); return { success: true, emitters: names() };
+        case 'sculta_vfx_emitter_duplicate': { find(args.id); const made = duplicateEmitter(asset, args.id); store.set(made.asset); return { success: true, id: made.id, emitters: names() }; }
+        case 'sculta_vfx_emitter_remove': find(args.id); store.set(removeEmitter(asset, args.id)); return { success: true, emitters: names() };
         case 'sculta_vfx_set': {
           if (typeof args.effect !== 'string' || args.effect.length > 262144) throw new RangeError('Send the effect as JSON text up to 256 KB.');
           store.set(JSON.parse(args.effect));

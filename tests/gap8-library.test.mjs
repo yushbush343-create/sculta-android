@@ -1,23 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createVfxLibrary, vfxThumbnail, LIBRARY_KEY } from '../app/src/main/assets/js/vfx-library.mjs';
-import { VFX_PRESETS, getPreset } from '../app/src/main/assets/js/vfx-presets.mjs';
+import { ALL_EFFECTS, getEffect } from '../app/src/main/assets/js/vfx-catalogue.mjs';
 
 const fake = (start = {}) => {
   const map = new Map(Object.entries(start));
   return { map, getItem: k => map.get(k) ?? null, setItem(k, v) { if (this.full) throw Error('QuotaExceededError'); map.set(k, String(v)); } };
 };
-const mine = (id = 'mine', extra = {}) => ({ ...getPreset('candle'), id, name: 'My flame', ...extra });
+const mine = (id = 'mine', extra = {}) => ({ ...getEffect('candle'), id, name: 'My flame', ...extra });
 const codes = r => r.diagnostics.map(d => d.code);
 
 test('search covers names and tags of built-in and user effects', () => {
   const lib = createVfxLibrary({ storage: fake() });
-  assert.equal(lib.search().length, VFX_PRESETS.length);
+  assert.equal(lib.search().length, ALL_EFFECTS.length);
   lib.save(mine('blue', { name: 'Azul', tags: ['Special'] }));
   assert.deepEqual(lib.search({ text: 'azul' }).map(e => e.id), ['blue']);
   assert.deepEqual(lib.search({ tags: ['special'] }).map(e => e.id), ['blue']);
   assert.deepEqual(lib.search({ source: 'user' }).map(e => e.id), ['blue']);
-  assert.equal(lib.search({ source: 'builtin' }).length, VFX_PRESETS.length);
+  assert.equal(lib.search({ source: 'builtin' }).length, ALL_EFFECTS.length);
   assert.ok(lib.search({ text: 'fire smoke' }).length >= 1);
   assert.deepEqual(lib.search({ text: 'zzz' }), []);
   assert.ok(lib.tags().includes('special') && lib.tags().includes('fire'));
@@ -152,11 +152,11 @@ test('thumbnails are deterministic, finite, self-contained swatches that differ 
   const lib = createVfxLibrary({ storage: fake() }), seen = new Set();
   for (const { id } of lib.search()) {
     const url = lib.thumbnail(id), svg = decodeURIComponent(url.split(',')[1]);
-    assert.equal(url, vfxThumbnail(getPreset(id)));
+    assert.equal(url, vfxThumbnail(getEffect(id)));
     assert.ok(url.startsWith('data:image/svg+xml,') && svg.endsWith('</svg>') && url.length < 24000, id);
     assert.doesNotMatch(svg, /NaN|Infinity|undefined|href|script/);
     seen.add(svg);
   }
-  assert.equal(seen.size, VFX_PRESETS.length);
+  assert.equal(seen.size, ALL_EFFECTS.length);
   assert.match(vfxThumbnail({ emitters: [] }), /svg/);
 });

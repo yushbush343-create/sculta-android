@@ -9,7 +9,7 @@ try {
  await page.locator('#vfx > summary').tap();
  await page.getByLabel('Effect quality').selectOption('low');
  const root=page.locator('#vfx-root'), btn=n=>root.getByRole('button',{name:n,exact:true}), shown=root.locator('.vfxe-page:not([hidden])');
- await btn('Add emitter').tap(); await btn('Nodes').tap();
+ await btn('Emitters').tap(); await btn('Add emitter').tap(); await btn('Nodes').tap();
  await btn('Add node').tap(); await shown.getByLabel('Find a node').fill('particle'); await btn('Particle').tap();
  await btn('Add node').tap(); await shown.getByLabel('Find a node').fill('curve'); await btn('Curve').tap();
  const source=root.getByRole('button',{name:/Particle output age01/}), sink=root.getByRole('button',{name:/Curve input t,/});

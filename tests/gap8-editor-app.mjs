@@ -36,7 +36,7 @@ try {
   };
 
   // ---- nodes ----
-  await button('Add emitter').tap(); await type('Most particles at once', 40); // software WebGL is slow with many large particles
+  await button('Emitters').tap(); await button('Add emitter').tap(); await type('Most particles at once', 40); // software WebGL is slow with many large particles
   await button('Nodes').tap();
   const card = name => root.locator('.vfxe-card', { has: page.locator('.vfxe-head', { hasText: name }) });
   const port = (name, side, label) => centre(card(name).locator(`.vfxe-${side} .vfxe-port`, { hasText: label }).first());

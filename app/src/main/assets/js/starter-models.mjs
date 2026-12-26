@@ -10,6 +10,10 @@ async function get(file) {
   return response;
 }
 
+let mcp = null;
+/** sculta_starter_models and sculta_add_starter_model. */
+export const runStarterModelTool = (name, args) => { if (!mcp) throw Error('The ready-made models are not ready.'); return mcp(name, args); };
+
 export function bindStarterModels(view, busy, checkpoint, refresh) {
   const el = id => document.getElementById('starter-' + id), panel = el('models');
   let models, pending = false;
@@ -27,13 +31,14 @@ export function bindStarterModels(view, busy, checkpoint, refresh) {
     }));
     status(found.length ? `${found.length} models. Tap one to add it.` : 'No matching models.');
   }
-  async function add(model) {
-    if (pending || busy()) return status('Wait for the current operation.');
+  async function load() { models ??= await (await get('catalogue.json')).json(); }
+  async function insert(model, waiting) {
+    if (pending) throw Error('Wait for the current operation.');
     pending = true;
     try {
       const v = view(); ready(v);
       const root = v.modelRoot, { scene } = await new GLTFLoader().parseAsync(await (await get(model.id + '.glb')).arrayBuffer(), folder.href);
-      if (busy() || root !== view()?.modelRoot) throw Error('Scene changed. Try again.');
+      if (waiting() || root !== view()?.modelRoot) throw Error('Scene changed. Try again.');
       ready(v);
       let mesh; scene.traverse(o => { mesh ??= o.isMesh ? o : undefined; });
       mesh.removeFromParent();
@@ -45,17 +50,32 @@ export function bindStarterModels(view, busy, checkpoint, refresh) {
       root.updateWorldMatrix(true, false); root.worldToLocal(mesh.position);
       v.insertLibraryMesh(mesh); v.fit();
       refresh(); checkpoint();
-      status(model.name + ' added. Undo removes it.');
-    } catch (error) { status(error?.message || 'Could not add the model.'); }
-    finally { pending = false; }
+      return mesh;
+    } finally { pending = false; }
   }
+  async function add(model) {
+    if (busy()) return status('Wait for the current operation.');
+    try { await insert(model, busy); status(model.name + ' added. Undo removes it.'); }
+    catch (error) { status(error?.message || 'Could not add the model.'); }
+  }
+  mcp = async (name, args) => {
+    await load();
+    if (name === 'sculta_starter_models') {
+      const words = (args.text ?? '').trim().toLowerCase();
+      return { models: models.filter(m => (!args.category || m.category === args.category) && `${m.name} ${m.category}`.toLowerCase().includes(words)).map(({ id, name, category, triangles }) => ({ id, name, category, triangles })), categories: [...new Set(models.map(m => m.category))] };
+    }
+    const model = models.find(m => m.id === args.id);
+    if (!model) throw Error(`No ready-made model called ${args.id}. Use sculta_starter_models to list them.`);
+    const mesh = await insert(model, () => false);
+    return { success: true, name: mesh.name, uuid: mesh.uuid, position: mesh.position.toArray() };
+  };
   panel.addEventListener('toggle', async () => {
-    if (!panel.open || models) return;
+    if (!panel.open || el('category').options.length > 1) return;
     try {
-      models = await (await get('catalogue.json')).json();
+      await load();
       el('category').append(...Array.from(new Set(models.map(m => m.category)), c => new Option(c, c)));
       show();
-    } catch (error) { models = undefined; status(error.message); }
+    } catch (error) { status(error.message); }
   });
   el('search').oninput = el('category').onchange = () => models && show();
 }

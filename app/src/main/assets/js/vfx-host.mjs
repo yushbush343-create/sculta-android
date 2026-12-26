@@ -3,7 +3,7 @@ import * as THREE from '../vendor/three/build/three.module.js';
 import { mountVfxEditor } from './vfx-editor.mjs';
 import { NODE_TYPES, validateGraph } from './vfx-graph.mjs';
 import { GRAPH_EXAMPLES } from './vfx-graph-examples.mjs';
-import { VFX_PRESETS, getPreset } from './vfx-presets.mjs';
+import { ALL_EFFECTS, getEffect } from './vfx-catalogue.mjs';
 import { packVfx, unpackVfxPackage } from './vfx-roblox.mjs';
 import { createRuntime, effectBounds, glowLight } from './vfx-runtime.mjs';
 import { visibleBounds } from './visible-bounds.mjs';
@@ -32,7 +32,8 @@ const frameKey = a => [...a.emitters, ...a.volumes].map(x => x.id).join(' ');
 export const vfxAsset = () => store.asset;
 export const vfxSheets = () => store.sheetRecords();
 export const loadVfx = (input, sheets) => { store.load(input); return store.loadSheets(sheets); };
-export const runVfxMcpTool = (name, args) => store.run(name, args);
+let showAt = null;
+export const runVfxMcpTool = (name, args) => name === 'sculta_vfx_show' ? (showAt ?? (() => { throw new Error('The effect panel is not ready.'); }))(args) : store.run(name, args);
 
 export function bindVfxPanel(getViewport, onChanged, save) {
   const panel = document.getElementById('vfx');
@@ -214,8 +215,8 @@ export function bindVfxPanel(getViewport, onChanged, save) {
       },
       NODE_TYPES, validate: validateGraph,
       onPreview: asset => { preview = asset; start(true); },
-      listPresets: () => [...VFX_PRESETS, ...GRAPH_EXAMPLES].map(p => ({ id: p.id, name: p.name })),
-      getPreset: id => structuredClone(GRAPH_EXAMPLES.find(p => p.id === id)) ?? getPreset(id),
+      listPresets: () => [...ALL_EFFECTS.map(p => ({ id: p.id, name: p.name, group: p.tags.includes('open source') ? 'Open source effects' : 'Sculta effects' })), ...GRAPH_EXAMPLES.map(p => ({ id: p.id, name: p.name, group: 'Node graphs' }))],
+      getPreset: id => structuredClone(GRAPH_EXAMPLES.find(p => p.id === id)) ?? getEffect(id),
       getSheets: () => store.sheets, addSheet: (sheet, record) => store.addSheet(sheet, record),
       onAudition: audition,
       onExportSound(cue) { save(cue.sound + '.wav', 'audio/wav', encodeWav(synthesizeSound(cue.sound), 22050)); },
@@ -302,6 +303,21 @@ export function bindVfxPanel(getViewport, onChanged, save) {
       store.set(asset, 'import');
     } catch (error) { status(error.message); }
   };
+  // Lets an AI look at one moment: opens the panel, stops there and waits until it is drawn, so the next picture shows it.
+  showAt = async ({ time, play = false }) => {
+    const asset = store.asset;
+    if (!asset) throw new Error('Add an effect first.');
+    if (!panel.open) { panel.open = true; await new Promise(done => panel.addEventListener('toggle', done, { once: true })); }
+    if (!runtime) start();
+    if (!runtime) throw new Error(el('status').textContent || 'The effect could not be drawn.');
+    const { player } = runtime;
+    if (time != null) player.seek(time);
+    if (play) player.play(); else player.pause();
+    // A hidden app draws nothing, so do not wait for ever.
+    await Promise.race([new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done)))), new Promise(done => setTimeout(done, 1500))]);
+    if (store.asset !== asset || !runtime) throw new Error('The effect changed. Try again.');
+    return { time: runtime.player.time, playing: runtime.player.playing, duration: asset.duration, particles: runtime.sim.emitters.map(e => ({ emitter: e.def.id, alive: e.pool.count })) };
+  };
   reviewedEditor=()=>!disposed&&panel.open&&editor&&!baking&&!runtime?.player.playing?{getAsset:()=>store.asset,commit:(next,label)=>editor.commitReviewed(next,label)}:null;
-  return { dispose() { reviewedEditor=null;disposed = true; codecAbort?.abort(); stop(); audio.dispose(); document.removeEventListener('visibilitychange', background); window.removeEventListener('sculta-native-pause', silence); baking?.abort(); pacer.dispose(); transport?.dispose(); quality.dispose(); editor?.dispose(); library?.dispose(); soundStudio?.dispose(); eventPanel?.dispose(); characterPanel?.dispose(); } };
+  return { dispose() { reviewedEditor=null;showAt=null;disposed = true; codecAbort?.abort(); stop(); audio.dispose(); document.removeEventListener('visibilitychange', background); window.removeEventListener('sculta-native-pause', silence); baking?.abort(); pacer.dispose(); transport?.dispose(); quality.dispose(); editor?.dispose(); library?.dispose(); soundStudio?.dispose(); eventPanel?.dispose(); characterPanel?.dispose(); } };
 }

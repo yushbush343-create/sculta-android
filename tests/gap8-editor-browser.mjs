@@ -59,7 +59,7 @@ try {
   const shot = name => shots && page.screenshot({ path: path.join(shots, name + '.png') });
 
   // Emitter list and inspector
-  await button('Add emitter').tap();
+  await button('Emitters').tap(); await button('Add emitter').tap();
   assert.equal((await asset()).emitters.length, 2);
   await page.getByRole('button', { name: 'Delete Emitter 1' }).tap();
   await page.getByLabel('Particles per second').fill('120');

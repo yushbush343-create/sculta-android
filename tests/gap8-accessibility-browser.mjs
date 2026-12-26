@@ -9,7 +9,7 @@ try {
   await page.locator('#vfx > summary').tap();
   await page.getByLabel('Effect quality').selectOption('low');
   const root=page.locator('#vfx-root'), btn=n=>root.getByRole('button',{name:n,exact:true});
-  await btn('Add emitter').tap();
+  await btn('Emitters').tap(); await btn('Add emitter').tap();
   const cdp=await page.context().newCDPSession(page);
   const inspect=async(label)=>{
     const {nodes}=await cdp.send('Accessibility.getFullAXTree');
@@ -28,7 +28,7 @@ try {
     console.log(label, 'visible interactive AX elements', scoped.length, 'missing names', missing);
     assert.deepEqual(missing,[],label+': accessible names');
   };
-  for(const tab of ['Emitters','Nodes','Materials','Volumes','Colliders','Timeline','Effect']){
+  for(const tab of ['Quick','Emitters','Nodes','Materials','Volumes','Colliders','Timeline','Effect']){
     await btn(tab).tap(); await inspect(tab);
   }
   await btn('Nodes').tap();
