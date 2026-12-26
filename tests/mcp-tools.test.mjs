@@ -42,13 +42,13 @@ test('publishes the supported Sculta MCP tool catalogue', () => {
     'sculta_cinematic_inspect','sculta_cinematic_set','sculta_cinematic_bake','sculta_roblox_animation_preflight',
     ...GAP7_MCP_TOOL_NAMES,
     'sculta_vfx_audio_presets', 'sculta_vfx_audio_get', 'sculta_vfx_audio_preset', 'sculta_vfx_audio_set', 'sculta_vfx_audio_measure', 'sculta_vfx_presets', 'sculta_vfx_get', 'sculta_vfx_add_preset', 'sculta_vfx_set', 'sculta_vfx_roblox',
-    'sculta_vfx_search', 'sculta_vfx_mix', 'sculta_vfx_tune', 'sculta_vfx_vary', 'sculta_vfx_emitters', 'sculta_vfx_emitter_update', 'sculta_vfx_emitter_duplicate', 'sculta_vfx_emitter_remove', 'sculta_vfx_show', 'sculta_starter_models', 'sculta_add_starter_model', 'sculta_remesh',
+    'sculta_vfx_search', 'sculta_vfx_mix', 'sculta_vfx_tune', 'sculta_vfx_vary', 'sculta_vfx_emitters', 'sculta_vfx_emitter_update', 'sculta_vfx_emitter_duplicate', 'sculta_vfx_emitter_remove', 'sculta_vfx_show', 'sculta_add_text', 'sculta_add_tree', 'sculta_scatter', 'sculta_starter_models', 'sculta_add_starter_model', 'sculta_remesh',
     "sculta_procedural_list_nodes","sculta_procedural_list_presets","sculta_procedural_get_graph","sculta_procedural_validate","sculta_procedural_metrics",
     ...AI_TOOL_NAMES
   ]);
   assert.equal(GAP5_MCP_TOOL_NAMES.length, 37);
   assert.equal(GAP7_MCP_TOOL_NAMES.length, 29);
-  assert.equal(SCULTA_TOOLS.length, 134+AI_TOOL_NAMES.length);
+  assert.equal(SCULTA_TOOLS.length, 137+AI_TOOL_NAMES.length);
   assert.equal(new Set(names).size, names.length);
   assert.ok(SCULTA_TOOLS.every((tool) => tool.inputSchema.type === 'object'));
 });

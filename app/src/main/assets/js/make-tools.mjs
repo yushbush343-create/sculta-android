@@ -1,0 +1,106 @@
+import * as T from '../vendor/three/build/three.module.js';
+import {ready} from './library.mjs';
+import {placeBeside} from './starter-models.mjs';
+import {TREE_KINDS,textMesh,treeMesh,scatterMesh} from './make-core.mjs';
+
+const SEASONS={summer:['#5b4636','#8b6b4f','#2f5d27','#8fbf4d'],autumn:['#4d3a2d','#7d6048','#a33a12','#f0b030'],blossom:['#4a3733','#7a5c55','#e58fb0','#fff0f5'],snow:['#4e4a48','#8a8482','#b9cddb','#ffffff']};
+const FONTS=['sans','serif'],fonts={};
+let mcp=null;
+/** sculta_add_text, sculta_add_tree and sculta_scatter. */
+export const runMakeTool=(name,args)=>{ if(!mcp) throw Error('The make tools are not ready.'); return mcp(name,args); };
+
+function build(data,material,name) {
+  const g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(data.positions,3));
+  g.setAttribute('normal',new T.Float32BufferAttribute(data.normals,3));
+  if(data.uv) g.setAttribute('uv',new T.Float32BufferAttribute(data.uv,2));
+  g.setIndex(data.indices);
+  const mesh=new T.Mesh(g,material);
+  mesh.name=name+'_'+mesh.uuid.slice(0,8);
+  return mesh;
+}
+function treeMaterial(season) {
+  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d'),[barkLow,barkHigh,leafLow,leafHigh]=SEASONS[season];
+  canvas.width=canvas.height=64;
+  for(const [x,low,high] of [[0,barkLow,barkHigh],[32,leafLow,leafHigh]]) {
+    const fade=ctx.createLinearGradient(0,64,0,0); fade.addColorStop(0,low); fade.addColorStop(1,high);
+    ctx.fillStyle=fade; ctx.fillRect(x,0,32,64);
+  }
+  const map=new T.CanvasTexture(canvas); map.colorSpace=T.SRGBColorSpace;
+  return new T.MeshStandardMaterial({map,roughness:.85,side:T.DoubleSide,name:'Tree'});
+}
+
+export function bindMakeTools(view,busy,checkpoint,refresh) {
+  const panel=document.getElementById('make'),el=id=>document.getElementById('make-'+id);
+  let pending=false;
+  const status=text=>{ el('status').textContent=text; };
+  const reach=v=>{ const b=new T.Box3().setFromObject(v.modelRoot); return b.isEmpty()?1:Math.max(...b.getSize(new T.Vector3()).toArray())||1; };
+  const finish=v=>{ v.fit(); refresh(); checkpoint(); };
+  const facts=(mesh,extra)=>({success:true,name:mesh.name,uuid:mesh.uuid,triangles:mesh.geometry.index.count/3,position:mesh.position.toArray(),...extra});
+
+  async function text({text,font='sans',size,share=.3,depth,bevel,color='#d9d4ff'}) {
+    if(!FONTS.includes(font)) throw Error('Choose '+FONTS.join(' or ')+'.');
+    if(!/^#[0-9a-f]{6}$/i.test(color)) throw Error('Color looks like #ff8800.');
+    let v=view(); ready(v); const root=v.modelRoot;
+    fonts[font]??=await fetch(new URL(`../fonts/droid-${font}-bold.json`,import.meta.url)).then(r=>{ if(!r.ok) throw Error('Could not read the font.'); return r.json(); });
+    if(root!==view()?.modelRoot) throw Error('Scene changed. Try again.');
+    ready(v);
+    const data=textMesh(fonts[font],{text,size:size??reach(v)*share,depth,bevel});
+    const mesh=build(data,new T.MeshStandardMaterial({color,roughness:.45,name:'Text'}),'Text');
+    placeBeside(v,mesh); v.insertLibraryMesh(mesh); finish(v);
+    return facts(mesh);
+  }
+  function tree({kind='oak',season='summer',seed=Math.floor(Math.random()*1e6),leaves=1,size,share=1.2}) {
+    if(!Object.hasOwn(SEASONS,season)) throw Error('Choose '+Object.keys(SEASONS).join(', ')+'.');
+    const v=view(); ready(v);
+    const mesh=build(treeMesh({kind,seed,leaves,size:size??reach(v)*share}),treeMaterial(season),kind[0].toUpperCase()+kind.slice(1)+'_tree');
+    placeBeside(v,mesh); v.insertLibraryMesh(mesh); finish(v);
+    return facts(mesh,{seed});
+  }
+  function part(v,id,label) {
+    const mesh=v.modelRoot.getObjectByProperty('uuid',id);
+    if(!mesh?.isMesh||!mesh.visible) throw Error(`Choose a visible part for the ${label}.`);
+    const g=mesh.geometry,{position,normal,uv}=g.attributes;
+    if(mesh.isSkinnedMesh||mesh.isInstancedMesh||mesh.morphTargetInfluences?.length||Array.isArray(mesh.material)||!normal) throw Error(`The ${label} must be a plain part with one material and no rig.`);
+    if(position.count>200000) throw Error(`The ${label} is too detailed. Decimate it first.`);
+    const read=(a,n)=>{ const out=[]; for(let i=0;i<a.count;i++) for(let k=0;k<n;k++) out.push(a.getComponent(i,k)); return out; };
+    mesh.updateWorldMatrix(true,false);
+    return {mesh,positions:read(position,3),normals:read(normal,3),uv:uv&&read(uv,2),indices:g.index?Array.from(g.index.array):Array.from({length:position.count},(_,i)=>i),matrix:mesh.matrixWorld.toArray()};
+  }
+  function scatter({source,ground,...options}) {
+    const v=view(); ready(v);
+    if(source===ground) throw Error('Choose two different parts: what to copy and where to put it.');
+    const a=part(v,source,'part to copy'),data=scatterMesh(a,part(v,ground,'surface'),options);
+    const mesh=build(data,a.mesh.material.clone(),'Scatter');
+    v.modelRoot.updateWorldMatrix(true,false); mesh.applyMatrix4(v.modelRoot.matrixWorld.clone().invert());
+    v.insertLibraryMesh(mesh); finish(v);
+    return facts(mesh,{copies:data.copies});
+  }
+  const tools={sculta_add_text:text,sculta_add_tree:tree,sculta_scatter:scatter};
+  mcp=async(name,args)=>{
+    if(pending) throw Error('Wait for the current operation.');
+    pending=true;
+    try { return await tools[name](args); } finally { pending=false; }
+  };
+  const press=(id,name,read,done)=>el(id).addEventListener('click',async()=>{
+    if(busy()) return status('Wait for the current operation.');
+    try { status(done(await mcp(name,read()))+' Undo removes it.'); lists(); }
+    catch(error) { status(error?.message||'That did not work.'); }
+  });
+  const number=id=>el(id).valueAsNumber;
+  press('text-add','sculta_add_text',()=>({text:el('text').value,font:el('font').value,color:el('color').value,share:number('text-size')/100,depth:number('depth')/100}),r=>`Text added, ${r.triangles.toLocaleString('en')} triangles.`);
+  press('tree-add','sculta_add_tree',()=>({kind:el('kind').value,season:el('season').value,leaves:number('leaves')/100,share:number('tree-size')/100}),r=>`Tree added, ${r.triangles.toLocaleString('en')} triangles. Tap again for a different one.`);
+  press('scatter-add','sculta_scatter',()=>({source:el('source').value,ground:el('ground').value,count:number('count'),scale:number('scale')/100,upright:el('upright').checked,seed:Math.floor(Math.random()*1e6)}),r=>`${r.copies} copies placed.`+(r.copies<number('count')?' No room for more at this size.':''));
+  function lists() {
+    const items=(view()?.sceneItems??[]).filter(i=>i.type==='Mesh');
+    for(const id of ['source','ground']) {
+      const old=el(id).value;
+      el(id).replaceChildren(...items.map((item,i)=>new Option((i+1)+' · '+item.name,item.id)));
+      if(items.some(i=>i.id===old)) el(id).value=old; else if(id==='source'&&items.length) el(id).value=items.at(-1).id;
+    }
+  }
+  panel.addEventListener('toggle',()=>{ if(panel.open) lists(); });
+  for(const id of ['source','ground']) el(id).addEventListener('pointerdown',lists);
+  el('kind').append(...TREE_KINDS.map(k=>new Option(k[0].toUpperCase()+k.slice(1),k)));
+  el('season').append(...Object.keys(SEASONS).map(k=>new Option(k[0].toUpperCase()+k.slice(1),k)));
+}

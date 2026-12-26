@@ -744,6 +744,30 @@
           <button id="patch-insert">Insert as new mesh</button>
           <button id="patch-create">Create new scene</button>
         </details>
+        <details id="make" class="sculpt-panel">
+          <summary>Text, trees and scatter</summary>
+          <h3>3D text</h3>
+          <label>Text<textarea id="make-text" rows="2" maxlength="80">Sculta</textarea></label>
+          <label>Font<select id="make-font"><option value="sans">Sans</option><option value="serif">Serif</option></select></label>
+          <label>Color<input id="make-color" type="color" value="#d9d4ff"></label>
+          <label>Letter height, % of the scene<input id="make-text-size" type="number" min="1" max="500" value="30"></label>
+          <label>Thickness, % of the height<input id="make-depth" type="number" min="1" max="300" value="25"></label>
+          <button id="make-text-add" type="button">Add text</button>
+          <h3>Tree</h3>
+          <label>Kind<select id="make-kind"></select></label>
+          <label>Season<select id="make-season"></select></label>
+          <label>Leaves, %<input id="make-leaves" type="number" min="0" max="100" value="100"></label>
+          <label>Height, % of the scene<input id="make-tree-size" type="number" min="1" max="2000" value="120"></label>
+          <button id="make-tree-add" type="button">Grow a tree</button>
+          <h3>Scatter</h3>
+          <label>Copy this part<select id="make-source"></select></label>
+          <label>Onto this surface<select id="make-ground"></select></label>
+          <label>Copies<input id="make-count" type="number" min="1" max="500" value="30"></label>
+          <label>Size, %<input id="make-scale" type="number" min="1" max="2000" value="100"></label>
+          <label><input id="make-upright" type="checkbox" checked> Keep upright on slopes</label>
+          <button id="make-scatter-add" type="button">Scatter copies</button>
+          <p id="make-status" role="status"></p>
+        </details>
         <details id="starter-models" class="sculpt-panel">
           <summary>Ready-made models</summary>
           <p>Free models by Kay Lousberg (KayKit), public domain. They work offline.</p>
@@ -923,6 +947,7 @@
             <button data-add-mod="array" id="add-array-modifier">+ Array</button>
             <button data-add-mod="smooth" id="add-smooth-modifier">+ Smooth</button>
             <button data-add-mod="decimate" id="add-decimate-modifier">+ Decimate</button>
+            <button data-add-mod="subsurf" id="add-subsurf-modifier">+ Smooth subdivision</button>
             <button data-add-mod="twist" id="add-twist-modifier">+ Twist</button>
             <button data-add-mod="bend" id="add-bend-modifier">+ Bend</button>
             <button data-add-mod="taper" id="add-taper-modifier">+ Taper</button>
@@ -937,6 +962,7 @@
             <button data-add-mod="boolean" id="add-boolean-modifier">+ Boolean</button>
             <button data-add-mod="shrinkwrap" id="add-shrinkwrap-modifier">+ Shrinkwrap</button>
           </div>
+          <p class="modifier-hint">Smooth subdivision rounds a rough shape. Sharp is the angle, in degrees, above which an edge stays crisp; 180 rounds everything.</p>
           <p class="modifier-hint">Twist, Bend, Taper, Wave, Noise and Round add extra triangles to simple shapes so they can curve. Amounts are a share of the model size.</p>
           <p class="modifier-hint">Boolean and Shrinkwrap capture the target at its current position. The original stays in the scene. Boolean needs two closed solids.</p>
           <div id="modifier-stack-list" class="modifier-stack-list"><p class="scene-empty">Select a mesh in Object mode to add modifiers.</p></div>

@@ -10,6 +10,13 @@ async function get(file) {
   return response;
 }
 
+/** Puts a new mesh beside what is already there, on the same floor. */
+export function placeBeside(v, mesh) {
+  const root = v.modelRoot, scenery = new T.Box3().setFromObject(root), own = new T.Box3().setFromObject(mesh), width = own.max.x - own.min.x;
+  if (!scenery.isEmpty()) mesh.position.set(scenery.max.x + width * .6, scenery.min.y, (scenery.min.z + scenery.max.z) / 2);
+  root.updateWorldMatrix(true, false); root.worldToLocal(mesh.position);
+}
+
 let mcp = null;
 /** sculta_starter_models and sculta_add_starter_model. */
 export const runStarterModelTool = (name, args) => { if (!mcp) throw Error('The ready-made models are not ready.'); return mcp(name, args); };
@@ -44,10 +51,7 @@ export function bindStarterModels(view, busy, checkpoint, refresh) {
       mesh.removeFromParent();
       mesh.name = model.name.replace(/[^a-zA-Z0-9]/g, '_') + '_' + mesh.uuid.slice(0, 8);
       mesh.userData.scultaAsset = { name: model.name, kind: 'mesh', category: model.category, credit: 'Kay Lousberg (KayKit), CC0 1.0' };
-      // Beside what is already there, on the same floor.
-      const scenery = new T.Box3().setFromObject(root), own = new T.Box3().setFromObject(mesh), width = own.max.x - own.min.x;
-      if (!scenery.isEmpty()) mesh.position.set(scenery.max.x + width * .6, scenery.min.y, (scenery.min.z + scenery.max.z) / 2);
-      root.updateWorldMatrix(true, false); root.worldToLocal(mesh.position);
+      placeBeside(v, mesh);
       v.insertLibraryMesh(mesh); v.fit();
       refresh(); checkpoint();
       return mesh;

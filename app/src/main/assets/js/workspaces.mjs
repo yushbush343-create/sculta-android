@@ -26,7 +26,7 @@ export function bindWorkspaces(view,notify) {
     };
   }
   const panels=[
-    ['#gap16-panel',['model','rig','animate','paint','sculpt','uv','render']],['#surface',['model']],['#starter-models',['model']],['#library',['model','paint','render']],['#complete-library',['model','rig','animate','paint','render']],['#landscape',['model']],['#procedural',['model']],['#vessel',['model']],['.mesh-edit-panel',['model']],['.modifier-panel',['model']],
+    ['#gap16-panel',['model','rig','animate','paint','sculpt','uv','render']],['#surface',['model']],['#starter-models',['model']],['#make',['model']],['#library',['model','paint','render']],['#complete-library',['model','rig','animate','paint','render']],['#landscape',['model']],['#procedural',['model']],['#vessel',['model']],['.mesh-edit-panel',['model']],['.modifier-panel',['model']],
     ['[aria-label="Retopology"]',['model','sculpt']],
     ['[aria-label="Sculpting tools"]',['sculpt']],
     ['#uv-tools',['paint','uv']],
