@@ -49,6 +49,7 @@ function createMockDom() {
       },
       ownerDocument: null,
       appendChild(child) {
+        child.parentElement = this;
         child.parentNode = el;
         children.push(child);
         return child;
