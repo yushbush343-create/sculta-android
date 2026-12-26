@@ -14,7 +14,9 @@ test('both in-memory MCP endpoints return PNG image content and avoid base64 tex
   await saveMcpSession(session,key,token);
   for(const handler of [sessionEndpoint,keyedEndpoint]){
     for(const [name,mimeType,data] of [
-      ['sculta_surface_preview','image/png','iVBORw0KGgo='],['sculta_surface_roblox','application/zip','UEsDBA==']
+      ['sculta_surface_preview','image/png','iVBORw0KGgo='],['sculta_render','image/png','iVBORw0KGgo='],
+      ['sculta_ai_inspect_views','image/png','iVBORw0KGgo='],['sculta_ai_render_still','image/png','iVBORw0KGgo='],
+      ['sculta_surface_roblox','application/zip','UEsDBA==']
     ]){
       const req=Readable.from([Buffer.from(JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:{}}}))]);
       Object.assign(req,{method:'POST',headers:{'mcp-session-id':session},query:{key}});
@@ -29,7 +31,7 @@ test('both in-memory MCP endpoints return PNG image content and avoid base64 tex
       const {content,structuredContent}=res.result;
       assert.ok(!content[0].text.includes(data));
       assert.equal(JSON.parse(content[0].text).mimeType,mimeType);
-      assert.equal(structuredContent.data,data);
+      assert.equal(structuredContent.data,mimeType==='image/png'?undefined:data);
       if(mimeType==='image/png')assert.deepEqual(content[1],{type:'image',mimeType,data});
       else assert.equal(content.length,1);
     }
