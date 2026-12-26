@@ -3344,7 +3344,7 @@ export class ScultaViewport {
     const modifier = createModifier(type, 'modifier-'+(++this.modifierSequence));
     if(type==='boolean' || type==='shrinkwrap') modifier.target=this.captureTarget(mesh,targetId);
     if(type==='boolean' && operation) modifier.operation=operation;
-    if(['twist','bend','taper'].includes(type)) {
+    if(['twist','bend','taper','bulge','stretch','shear'].includes(type)) {
       g.computeBoundingBox();
       const size=g.boundingBox.getSize(new THREE.Vector3()).toArray();
       modifier.axis='xyz'[size.indexOf(Math.max(...size))];

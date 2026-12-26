@@ -139,7 +139,7 @@ export function bindMcpEditor({view,context,prepareSurface,snapshot,restore,refr
       if(GAP7_TOOL_SET.has(name)) return runGap7McpTool(name,args);
       if(AI_TOOL_NAMES.includes(name)) return runAiTool(name,args,granted);
       if(name==='sculta_remesh') return runRemeshTool(view(),args,granted);
-      if(['sculta_add_text','sculta_add_tree','sculta_scatter'].includes(name)) return runMakeTool(name,args);
+      if(['sculta_add_text','sculta_add_tree','sculta_scatter','sculta_add_shape','sculta_draw'].includes(name)) return runMakeTool(name,args);
       if(name==='sculta_starter_models'||name==='sculta_add_starter_model') return runStarterModelTool(name,args);
       if(name.startsWith('sculta_vfx_')) return runVfxMcpTool(name,args);
       return executeScultaTool(name,args,{...context,command:(n,a)=>command(view(),n,a,granted,prepareSurface)});

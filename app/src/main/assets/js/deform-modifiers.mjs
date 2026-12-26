@@ -5,12 +5,14 @@ import {smoothSubdivide} from './smooth-subdivision.mjs';
 export const deformDefaults={
   subsurf:{levels:2,sharp:180},
   twist:{axis:'y',angle:90},bend:{axis:'y',angle:60},taper:{axis:'y',amount:-.5},
+  bulge:{axis:'y',amount:.5},stretch:{axis:'y',amount:.5},shear:{axis:'y',amount:.5},
   wave:{axis:'x',amount:.05,waves:2},noise:{amount:.05,scale:.25,seed:1},spherify:{strength:.5},
   ring:{axis:'y',count:6,radius:1},wireframe:{thickness:.02}
 };
 export const deformRanges={
   subsurf:{levels:[1,4,true],sharp:[1,180]},
   twist:{angle:[-1440,1440]},bend:{angle:[-360,360]},taper:{amount:[-.99,4]},
+  bulge:{amount:[-.95,4]},stretch:{amount:[-.9,9]},shear:{amount:[-5,5]},
   wave:{amount:[-1,1],waves:[.1,20]},noise:{amount:[-1,1],scale:[.02,4],seed:[0,9999,true]},spherify:{strength:[0,1]},
   ring:{count:[2,64,true],radius:[0,20]},wireframe:{thickness:[.001,.2]}
 };
@@ -120,6 +122,12 @@ export function deform(mesh,m,{adjacency,output,budget}) {
       }
     } else if(m.type==='taper') {
       const k=1+m.amount*(along+.5); d[n1]*=k; d[n2]*=k;
+    } else if(m.type==='bulge') {
+      const k=1+m.amount*(1-4*along*along); d[n1]*=k; d[n2]*=k;
+    } else if(m.type==='stretch') { // keeps the volume
+      const k=1+m.amount; d[axis]*=k; d[n1]/=Math.sqrt(k); d[n2]/=Math.sqrt(k);
+    } else if(m.type==='shear') {
+      d[n1]+=m.amount*d[axis];
     } else if(m.type==='wave') {
       d[axis===1?0:1]+=m.amount*reach*Math.sin(2*Math.PI*m.waves*along);
     } else if(m.type==='spherify') {
