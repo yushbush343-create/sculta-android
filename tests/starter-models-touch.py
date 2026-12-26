@@ -1,5 +1,5 @@
 """Add ready-made models by touch, then undo. Run with Python Playwright and Chromium after preparing Android assets."""
-import functools, http.server, os, shutil, sys, threading
+import base64, functools, http.server, json, os, shutil, sys, threading
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -33,6 +33,11 @@ with sync_playwright() as p:
     if len(sys.argv) > 1:
         page.wait_for_timeout(1500); page.evaluate("document.querySelector('#starter-grid').scrollIntoView()"); page.screenshot(path=str(Path(sys.argv[1], 'panel.png')))
         page.evaluate("document.querySelector('canvas').scrollIntoView()"); page.wait_for_timeout(500); page.screenshot(path=str(Path(sys.argv[1], 'scene.png')))
+    # The exported file carries the colours with it.
+    page.evaluate("()=>{window.NativeBridge={saveExport:(n,m,b)=>window.bytes=b};const f=document.querySelector('#export-format');f.value='glb';f.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('#export-button').click()}")
+    page.wait_for_function('()=>!!window.bytes')
+    glb = base64.b64decode(page.evaluate('window.bytes')); doc = json.loads(glb[20:20 + int.from_bytes(glb[12:16], 'little')])
+    assert len(doc['images']) >= 2 and all('bufferView' in i for i in doc['images']), doc.get('images')
     page.evaluate("document.querySelector('#undo-edit-button').click()")
     page.wait_for_timeout(300); assert meshes.count() == start + 1, meshes.count()
     assert not errors, errors
