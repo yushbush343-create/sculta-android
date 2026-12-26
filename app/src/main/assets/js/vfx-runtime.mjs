@@ -14,6 +14,7 @@ import { audioFrameCues, createAudioEventRouter, spatialAudio, AUDIO_EVENT_LIMIT
 import {createAudioReaction} from './vfx-audio-reactive.mjs';
 import {renderAudioDocument} from './vfx-audio-document.mjs';
 import { applyProfile } from './vfx-quality.mjs';
+import { sampleCurve, sampleGradient } from './vfx-contract.mjs';
 
 export const simOptions = asset => ({ collide: createColliders(asset.colliders).collide, interact, compile: compileGraph });
 
@@ -58,6 +59,32 @@ export function effectBounds(source, scene) {
   const radius = Math.max(.1, Math.hypot(...high.map((v, k) => v - low[k])) / 2);
   // Weather and sparks are tiny specks seen from far enough to fit them all, so stand closer.
   return { center: low.map((v, k) => (v + high[k]) / 2), radius: asset.volumes.length ? radius : Math.min(radius, 3.5) };
+}
+
+// Lifts a flame above the bright studio lights; the cap keeps an explosion from whiting out the view.
+const GLOW_GAIN = 16;
+// The one point light that stands in for every glowing particle. Brightness grows with the glowing area, so it
+// suits a candle as well as an explosion, and flickers because the particles do.
+// shortcut: effects simulated on the GPU (over 4096 particles) cast no light, add a readback if one needs it.
+export function glowLight({ emitters }) {
+  const position = [0, 0, 0], color = [0, 0, 0], rgb = [0, 0, 0];
+  let total = 0;
+  for (const { def: { render, over }, pool, gpu } of emitters) {
+    if (gpu || !render.emissive || render.lit || render.blend === 'alpha') continue;
+    const count = pool.count, stride = Math.max(1, Math.ceil(count / 128));
+    for (let i = 0; i < count; i += stride) {
+      const age = Math.min(1, Math.max(0, pool.age[i] / pool.life[i] || 0)), size = pool.size[i] * sampleCurve(over.size, age);
+      const area = stride * render.emissive * size * size * pool.color[i * 4 + 3] * sampleCurve(over.alpha, age);
+      sampleGradient(over.color, age, rgb);
+      let power = 0;
+      for (let k = 0; k < 3; k++) { const c = area * rgb[k] * pool.color[i * 4 + k]; color[k] += c; power += c; }
+      for (let k = 0; k < 3; k++) position[k] += pool.position[i * 3 + k] * power;
+      total += power;
+    }
+  }
+  const peak = Math.max(...color);
+  if (!(peak > 0)) return { position, color: [1, 1, 1], intensity: 0 };
+  return { position: position.map(v => v / total), color: color.map(v => v / peak), intensity: Math.min(30, peak * GLOW_GAIN) };
 }
 
 // Draw-time values are sampled from the live graph even when scrubbing a recorded pool.
