@@ -2,6 +2,7 @@ import {Vector3,Triangle} from '../vendor/three/build/three.core.js';
 import {MeshoptSimplifier} from '../vendor/modifiers/meshopt_simplifier.module.js';
 import initManifold from '../vendor/modifiers/manifold.js';
 import {buildMeshTopology} from './mesh-edit-core.mjs';
+import {deform,deformDefaults,deformRanges} from './deform-modifiers.mjs';
 
 let solids;
 try {
@@ -13,7 +14,8 @@ await MeshoptSimplifier.ready;
 
 export const defaults={
   subdivision:{levels:1},solidify:{thickness:.1},array:{count:2,axis:'x',offset:2},
-  boolean:{operation:'subtract'},shrinkwrap:{strength:.5},decimate:{ratio:.5},smooth:{strength:.5,iterations:1}
+  boolean:{operation:'subtract'},shrinkwrap:{strength:.5},decimate:{ratio:.5},smooth:{strength:.5,iterations:1},
+  ...deformDefaults
 };
 
 function check(ok,message) { if(!ok) throw Error(message); }
@@ -26,6 +28,8 @@ export function validateAdvanced(m) {
     check(Number.isFinite(v) && v>=min && v<=max && (!integer || Number.isInteger(v)),
       prop+' must be '+(integer?'an integer ':'')+'between '+min+' and '+max+'.');
   }
+  for(const [prop,limits] of Object.entries(deformRanges[m.type]??{})) range(prop,...limits);
+  if('axis' in (deformDefaults[m.type]??{})) check(['x','y','z'].includes(m.axis),'Choose axis x, y or z.');
   if(m.type==='subdivision') range('levels',1,3,true);
   if(m.type==='solidify') range('thickness',.000001,100000);
   if(m.type==='array') {
@@ -215,7 +219,7 @@ export function advanced(mesh,m) {
     for(let i=0;i<m.levels;i++) mesh=subdivide(mesh);
     return mesh;
   }
-  const result={solidify,array,boolean,shrinkwrap,decimate,smooth}[m.type](mesh,m);
+  const result=m.type in deformDefaults?deform(mesh,m,{adjacency,output,budget}):{solidify,array,boolean,shrinkwrap,decimate,smooth}[m.type](mesh,m);
   const {positions:p,indices:t}=result;
   const a=new Vector3(),b=new Vector3(),c=new Vector3();
   for(let i=0;i<t.length;i+=3) {

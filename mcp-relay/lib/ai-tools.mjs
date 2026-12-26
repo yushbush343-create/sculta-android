@@ -1470,7 +1470,15 @@ export const AI_TOOL_DEFINITIONS=[
       "decimate",
       "smooth",
       "bevel",
-      "mirror"
+      "mirror",
+      "twist",
+      "bend",
+      "taper",
+      "wave",
+      "noise",
+      "spherify",
+      "ring",
+      "wireframe"
      ]
     },
     "modifier": {
@@ -1529,7 +1537,15 @@ export const AI_TOOL_DEFINITIONS=[
       "decimate",
       "smooth",
       "bevel",
-      "mirror"
+      "mirror",
+      "twist",
+      "bend",
+      "taper",
+      "wave",
+      "noise",
+      "spherify",
+      "ring",
+      "wireframe"
      ]
     },
     "modifier": {
@@ -2760,7 +2776,11 @@ export const AI_TOOL_DEFINITIONS=[
      "type": "string",
      "enum": [
       "smooth",
-      "linear"
+      "linear",
+      "sphere",
+      "sharp",
+      "spike",
+      "flat"
      ]
     },
     "symmetry": {
@@ -2884,7 +2904,11 @@ export const AI_TOOL_DEFINITIONS=[
      "type": "string",
      "enum": [
       "smooth",
-      "linear"
+      "linear",
+      "sphere",
+      "sharp",
+      "spike",
+      "flat"
      ]
     },
     "symmetry": {

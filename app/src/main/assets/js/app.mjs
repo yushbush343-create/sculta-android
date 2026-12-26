@@ -24,6 +24,7 @@ import {validateImportAsync} from './gap15-import-async.mjs';
 import {mountGap15CachePanel} from './gap15-cache-panel.mjs';
 import {uniqueAssetName} from './gap1519-import-name.mjs';
 import {SCULPT_BRUSH_LIBRARY} from './sculpt-brush-library.mjs';
+import {deformDefaults} from './deform-modifiers.mjs';
 import {CUSTOM_BRUSH_STORAGE,createCustomBrush,customBrushNameKey,decodeCustomBrushes,encodeCustomBrushes,addPortableBrush,encodePortableBrush} from './custom-sculpt-brush.mjs';
 import {bindSurface} from './surface.mjs';
 import {bindLibrary} from './library.mjs';
@@ -392,8 +393,8 @@ function renderModifierStack() {
         }
       } else if (type === 'checkbox') input.type = 'checkbox';
       else { input.type = 'number'; input.step = '0.01'; input.min = '0'; }
-      if(prop==='offset') input.removeAttribute('min');
-      if(['levels','iterations','count'].includes(prop)) input.step='1';
+      if(['offset','angle','amount'].includes(prop)) input.removeAttribute('min');
+      if(['levels','iterations','count','seed','angle'].includes(prop)) input.step='1';
       input.dataset.modifierProp = prop;
       if (type === 'checkbox') input.checked = Boolean(value); else input.value = String(value);
       label.append(input); card.append(label);
@@ -408,7 +409,8 @@ function renderModifierStack() {
       addField('Merge tolerance', 'mergeThreshold', modifier.mergeThreshold);
     } else {
       const fields={subdivision:['levels'],solidify:['thickness'],array:['axis','count','offset'],
-        smooth:['strength','iterations'],shrinkwrap:['strength'],decimate:['ratio'],boolean:['operation']};
+        smooth:['strength','iterations'],shrinkwrap:['strength'],decimate:['ratio'],boolean:['operation'],
+        ...Object.fromEntries(Object.entries(deformDefaults).map(([type,values])=>[type,Object.keys(values)]))};
       for(const field of fields[modifier.type]) {
         const choices={axis:['x','y','z'],operation:['subtract','add','intersect']}[field];
         addField(field[0].toUpperCase()+field.slice(1),field,modifier[field],choices?'select':'number',choices);

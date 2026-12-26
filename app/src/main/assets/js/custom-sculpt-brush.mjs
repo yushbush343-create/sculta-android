@@ -1,3 +1,4 @@
+import {SCULPT_FALLOFFS} from './sculpt-core.mjs';
 import {sculptBrushDefinition} from './sculpt-brush-library.mjs';
 
 const MAX_BRUSHES=32,MAX_LIBRARY_LENGTH=160000,MAX_NAME=40;
@@ -21,7 +22,7 @@ export function createCustomBrush(name,source={},pixels=[]){
  if(!sculptBrushDefinition(brush))throw new Error('Unknown custom brush base.');
  const settings={
   brush,radius:number(radius,.05,2.5,'radius'),strength:number(strength,.01,1,'strength'),
-  falloff:choice(falloff,['smooth','linear'],'falloff'),alpha:choice(alpha,['round','soft','ring','ridges','stamp'],'alpha'),
+  falloff:choice(falloff,SCULPT_FALLOFFS,'falloff'),alpha:choice(alpha,['round','soft','ring','ridges','stamp'],'alpha'),
   curve:choice(curve,['linear','soft','firm','smooth'],'pressure curve'),spacing:number(spacing,.05,1,'spacing'),
   rotation:choice(rotation,[-1,1],'rotation')
  };

@@ -15,7 +15,12 @@ export function trimHistory(history){
   while(history.length>32||history.length>1&&chars()>HISTORY_AUDIO_CHARS) history.shift();
 }
 const FPS=[24,30,60],PATHS=['linear','smooth'];
-const EASES={linear:u=>u,in:u=>u*u,out:u=>u*(2-u),inout:u=>u*u*(3-2*u),hold:()=>0};
+const EASES={linear:u=>u,in:u=>u*u,out:u=>u*(2-u),inout:u=>u*u*(3-2*u),hold:()=>0,
+  strongin:u=>u**4,strongout:u=>1-(1-u)**4,strong:u=>u<.5?8*u**4:1-8*(1-u)**4,
+  bounce(u) { // lands, then hops twice
+    for(const [start,width,height] of [[1/2.75,0,0],[2/2.75,1.5,.75],[2.5/2.75,2.25,.9375],[Infinity,2.625,.984375]])
+      if(u<start) return 7.5625*(u-width/2.75)**2+height;
+  }};
 export const EASING=Object.keys(EASES);
 export const ease=(name,u)=>EASES[name](u);
 

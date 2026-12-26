@@ -9,6 +9,8 @@ import {normalizeTimeline as normalizeVfxTimeline,isAnimatable as isVfxAnimatabl
 import {tidy as tidyVfx,sectionProblems as vfxProblems,freeId as freeVfxId} from './vfx-editor-state.mjs';
 import {createWorldFromPhysicsScene,syncWorldToScene} from './physics-panel.mjs';
 import {sculptBrushDefinition,SCULPT_BRUSH_LIBRARY} from './sculpt-brush-library.mjs';
+import {SCULPT_FALLOFFS} from './sculpt-core.mjs';
+import {deformDefaults} from './deform-modifiers.mjs';
 import {applyReviewedObjectTrack} from './gap19-host.mjs';
 import {createAnimationTrack,upsertKeyframe} from './animation-core.mjs';
 import {updateMaterialSettings} from './material-core.mjs';
@@ -395,7 +397,7 @@ function strokeStage(host,a){
  require(typeof a.points==='string'&&a.points.length<=8192,'AI_INVALID','Stroke point payload exceeds budget.');let points;try{points=JSON.parse(a.points);}catch{fail('AI_INVALID','Points must be JSON arrays [x,y,pressure].');}
  require(Array.isArray(points)&&points.length>=1&&points.length<=32&&points.every(p=>Array.isArray(p)&&p.length===3&&p.every(n=>typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=1)),'AI_INVALID','Supply 1–32 normalized [x,y,pressure] triples.');
  const settings={brush:a.brush,mode:a.mode??'sculpt',radius:a.radius,strength:a.strength,falloff:a.falloff??'smooth',symmetry:a.symmetry?[...a.symmetry]:[],alpha:a.alpha??'round',curve:a.curve??'linear',spacing:a.spacing??.12,rotation:1};
- require(sculptBrushDefinition(settings.brush)&&['sculpt','paint','erase'].includes(settings.mode)&&Number.isFinite(settings.radius)&&settings.radius>=.01&&settings.radius<=100&&Number.isFinite(settings.strength)&&settings.strength>0&&settings.strength<=1&&['smooth','linear'].includes(settings.falloff)&&settings.symmetry.every(x=>['x','y','z'].includes(x))&&new Set(settings.symmetry).size===settings.symmetry.length&&['round','ring','ridges','soft'].includes(settings.alpha)&&['soft','linear','firm','smooth'].includes(settings.curve)&&Number.isFinite(settings.spacing)&&settings.spacing>=.05&&settings.spacing<=1,'AI_INVALID','Invalid native sculpt settings.');
+ require(sculptBrushDefinition(settings.brush)&&['sculpt','paint','erase'].includes(settings.mode)&&Number.isFinite(settings.radius)&&settings.radius>=.01&&settings.radius<=100&&Number.isFinite(settings.strength)&&settings.strength>0&&settings.strength<=1&&SCULPT_FALLOFFS.includes(settings.falloff)&&settings.symmetry.every(x=>['x','y','z'].includes(x))&&new Set(settings.symmetry).size===settings.symmetry.length&&['round','ring','ridges','soft'].includes(settings.alpha)&&['soft','linear','firm','smooth'].includes(settings.curve)&&Number.isFinite(settings.spacing)&&settings.spacing>=.05&&settings.spacing<=1,'AI_INVALID','Invalid native sculpt settings.');
  const rect=v.canvas.getBoundingClientRect();require([rect.left,rect.top,rect.width,rect.height].every(Number.isFinite)&&rect.width>0&&rect.height>0,'AI_BLOCKED','Open the viewport.');
  v.camera.updateMatrixWorld();mesh.updateWorldMatrix(true,false);
  const events=points.map(([x,y,pressure])=>({clientX:rect.left+x*rect.width,clientY:rect.top+y*rect.height,pointerType:'pen',pressure,pointerId:-1}));
@@ -420,7 +422,7 @@ async function strokeApply(host,a,granted){
   return {id:a.id,changed,historyItems:v.sculptUndoHistory.length-history};
  }finally{v.cancelActiveSculptStroke();v.sculptSettings=previous;v.onAdaptiveStrokeReady=auto;}
 }
-const strokeArgs={id:text(),points:text(8192),brush:{type:'string',enum:SCULPT_BRUSH_LIBRARY.map(b=>b.id)},mode:{type:'string',enum:['sculpt','paint','erase']},radius:{type:'number',minimum:.01,maximum:100},strength:unit,falloff:{type:'string',enum:['smooth','linear']},symmetry:{type:'string',enum:['','x','y','z','xy','xz','yz','xyz']},alpha:{type:'string',enum:['round','ring','ridges','soft']},curve:{type:'string',enum:['soft','linear','firm','smooth']},spacing:{type:'number',minimum:.05,maximum:1}};
+const strokeArgs={id:text(),points:text(8192),brush:{type:'string',enum:SCULPT_BRUSH_LIBRARY.map(b=>b.id)},mode:{type:'string',enum:['sculpt','paint','erase']},radius:{type:'number',minimum:.01,maximum:100},strength:unit,falloff:{type:'string',enum:SCULPT_FALLOFFS},symmetry:{type:'string',enum:['','x','y','z','xy','xz','yz','xyz']},alpha:{type:'string',enum:['round','ring','ridges','soft']},curve:{type:'string',enum:['soft','linear','firm','smooth']},spacing:{type:'number',minimum:.05,maximum:1}};
 function rigKeyStage(host,a){
  const v=idlePreview(host),mesh=v.modelRoot.getObjectByProperty('uuid',a.id),state=v.riggedMeshes.get(mesh);
  require(mesh===v.selectedObject&&mesh?.isSkinnedMesh&&state&&v.componentMode==='object'&&!v.importedMixer&&!v.importedClips?.length&&!v.hasWardrobe&&!state.springs&&!state.followers?.length,'AI_BLOCKED','Select a native editable rig in Object mode without imported clips, cloth, springs or followers.');
@@ -697,7 +699,7 @@ function faceEditStage(host,a){
 async function faceEditPlan(host,a){const s=faceEditStage(host,a),token=await tokenOf(s);require(faceEditStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Component selection changed during preview.');return {beforeTriangles:s.g.index.count/3,afterTriangles:s.result.indices.length/3,afterVertices:s.result.positions.length/3,token};}
 async function faceEditApply(host,a,granted){const s=faceEditStage(host,a);require(await tokenOf(s)===a.token&&faceEditStage(host,a).fingerprint===s.fingerprint,'AI_STALE','Geometry or component selection changed; preview again.');granted();const result=a.operation==='bevel'?s.v.applyEdgeBevel(a.distance):s.v.applyFaceOperation(a.operation,a.distance);host.checkpoint?.();return {...result,triangles:s.result.indices.length/3,undo:'native component history'};}
 const faceEditArgs={id:text(),operation:{type:'string',enum:['extrude','inset','bevel']},distance:{type:'number',minimum:-100,maximum:100}};
-const staticModifiers=['subdivision','solidify','array','decimate','smooth','bevel','mirror'];
+const staticModifiers=['subdivision','solidify','array','decimate','smooth','bevel','mirror',...Object.keys(deformDefaults)];
 function modifierStage(host,a){
  const v=idlePreview(host),mesh=v.modelRoot.getObjectByProperty('uuid',a.id);eligible(v,mesh);ready(v);
  require(v.selectedObject===mesh&&v.componentMode==='object','AI_BLOCKED','Select exact static mesh in Object mode.');
@@ -706,7 +708,7 @@ function modifierStage(host,a){
  const stack=v.selectedModifierStack();require(stack.length<=16&&stack.every(m=>staticModifiers.includes(m.type)&&!m.live&&!m.target),'AI_BLOCKED','Only bounded static modifier stack; target references and live modifiers excluded.');
  const base=stack.length?v.baseMeshesByObject.get(mesh.uuid):{positions:g.attributes.position.array,indices:g.index.array,uv:g.attributes.uv?.array};
  require(base,'AI_STALE','Modifier base missing.');
- let next,changes;const fields={mirror:['enabled','axis','merge','mergeThreshold'],bevel:['enabled','width','segments','angle'],array:['enabled','count','axis','offset'],subdivision:['enabled','levels'],solidify:['enabled','thickness'],smooth:['enabled','strength','iterations'],decimate:['enabled','ratio']};
+ let next,changes;const fields={mirror:['enabled','axis','merge','mergeThreshold'],bevel:['enabled','width','segments','angle'],array:['enabled','count','axis','offset'],subdivision:['enabled','levels'],solidify:['enabled','thickness'],smooth:['enabled','strength','iterations'],decimate:['enabled','ratio'],...Object.fromEntries(Object.entries(deformDefaults).map(([type,values])=>[type,['enabled',...Object.keys(values)]]))};
  if(a.action==='add'){require(staticModifiers.includes(a.type)&&stack.length<16&&!a.modifier&&!a.changes&&a.offset===undefined,'AI_INVALID','Choose static modifier type; add uses native defaults.');next=[...stack,createModifier(a.type,'modifier-'+(v.modifierSequence+1))];}
  else if(a.action==='change'){const m=stack.find(m=>m.id===a.modifier);require(m&&typeof a.changes==='string'&&a.changes.length<=2048&&!a.type&&a.offset===undefined,'AI_INVALID','Choose existing modifier and bounded parameter JSON.');
   try{changes=JSON.parse(a.changes);}catch{fail('AI_INVALID','Invalid modifier parameters.');}

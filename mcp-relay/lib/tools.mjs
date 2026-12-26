@@ -130,7 +130,7 @@ export const SCULTA_TOOLS = [
   tool('surface_layer','Edit an open paint stack. Zero-based index selects an existing layer. Style sets mask and filter fields. Paint or mask dabs use u,v from top left and a pixel radius.',{
     action:choice('select','add','copy-layer','remove-layer','group','ungroup','raise','lower','clear-mask','style','paint','mask-hide','mask-show'),
     channel:choice(...mapSlots),index:integer(0,5),name:{type:'string',maxLength:32},visible:{type:'boolean'},opacity:number(0,1),
-    blend:choice('source-over','multiply','screen','overlay','soft-light'),generator:choice('none','noise','cells','checker','wave'),
+    blend:choice('source-over','multiply','screen','overlay','soft-light','darken','lighten','color-dodge','color-burn','hard-light','difference','exclusion','hue','saturation','color','luminosity'),generator:choice('none','noise','cells','checker','wave'),
     cutoff:integer(0,100),invert:{type:'boolean'},scale:integer(1,128),seed:integer(0,65535),
     brightness:integer(0,200),contrast:integer(0,200),saturation:integer(0,200),
     color:{type:'string',pattern:'^#[0-9a-fA-F]{6}$'},u:number(0,1),v:number(0,1),radius:number(1,128)},['action']),
@@ -167,7 +167,7 @@ const GAP5_TOOLS=[{"name":"sculta_skeleton_create_bone","description":"Create a 
 SCULTA_TOOLS.push(...GAP5_TOOLS);
 SCULTA_TOOLS.push(
   tool('cinematic_inspect','Read the camera sequence, and the camera at a time in seconds.',{time:number(0,600)},[]),
-  tool('cinematic_set','Replace the camera sequence with JSON {"version":1,"duration":5,"fps":24,"path":"smooth","audio":null,"cameras":[{"id":"cam1","keys":[{"time":0,"position":[0,1,4],"target":[0,1,0],"focal":35,"focus":null,"ease":"inout"}]}],"shots":[{"camera":"cam1","start":0}]}. Easing is linear, in, out, inout or hold. Send "null" to remove it.',{sequence:{type:'string',minLength:4,maxLength:65536}}),
+  tool('cinematic_set','Replace the camera sequence with JSON {"version":1,"duration":5,"fps":24,"path":"smooth","audio":null,"cameras":[{"id":"cam1","keys":[{"time":0,"position":[0,1,4],"target":[0,1,0],"focal":35,"focus":null,"ease":"inout"}]}],"shots":[{"camera":"cam1","start":0}]}. Easing is linear, in, out, inout, strongin, strongout, strong, bounce or hold. Send "null" to remove it.',{sequence:{type:'string',minLength:4,maxLength:65536}}),
   tool('cinematic_bake','Sample the saved camera sequence on every frame: position, target, vertical field of view, focus and camera ID.',{fps:{type:'integer',enum:[24,30,60]}},[]),
   tool('roblox_animation_preflight','Check one animation clip against Roblox import rules. kind avatar also requires R15 joints. Does not test Studio.',{clip:{type:'string',maxLength:128},kind:choice('model','avatar')},[]));
 const GAP7_READ=new Set(["sculta_phys_scene_inspect","sculta_phys_cache_inspect","sculta_phys_benchmark"]);
