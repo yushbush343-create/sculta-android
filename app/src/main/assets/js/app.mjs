@@ -775,8 +775,9 @@ async function snapshotProject(checkpoint = false, measureOnly = false, allowBla
   // Before the GLB: this assigns mesh animation IDs that the scene extras must carry for the rigs to reopen.
   const animation = viewport?.exportAnimationState() || { tracks: [], currentTime: 0 };
   let scene;
+  const resumePhysics=gap7Physics?.host?.park?.();
   try{scene=root?await viewport.exportEditedGlb({project:true,stripSources:draft.clips}):null;}
-  finally{if(root&&root===pgHiddenRoot)root.visible=false;}
+  finally{resumePhysics?.();if(root&&root===pgHiddenRoot)root.visible=false;}
   if (root !== viewport?.modelRoot) throw Error('Scene changed while saving. Retry.');
   const packed = scene && (checkpoint || scene.length > 12 * 1024 * 1024);
   const sceneSnapshot = scene && !packed ? {format:'glb',data:bytesToBase64(scene)} : null;
@@ -795,7 +796,8 @@ async function snapshotProject(checkpoint = false, measureOnly = false, allowBla
     stripDraft: draft?.metadata,
     nlaDraft: scene ? viewport.nlaDraft : null,
     sculptBrush, proceduralGraph:pgDraft,
-    ...(gap7Physics?.host?.getScene?.() ? { physicsScene: gap7Physics.host.getScene() } : {}),
+    // A dropped model is a preview tied to live parts, so it is not saved.
+    ...(gap7Physics?.host?.getScene?.() && !gap7Physics.host.hasModel ? { physicsScene: gap7Physics.host.getScene() } : {}),
     production:productionHost?.getProject(),
     animationTime: scene ? animation.currentTime : 0,
     rigs: scene ? animation.rigs : []

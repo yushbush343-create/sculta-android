@@ -1,4 +1,26 @@
-import {planRemesh} from './remesh-core.mjs';
+import {planRemesh,REMESH_CELLS} from './remesh-core.mjs';
+
+/** sculta_remesh: standard voxel remesh of the selected mesh (or a fusion) as one undo step. */
+export async function runRemeshTool(view,{cells=40,budget=40000,detail=true,preserve_volume=true,fuse=false}={},granted=()=>{}){
+  if(!REMESH_CELLS.includes(cells))throw Error(`cells must be one of ${REMESH_CELLS.join(', ')}.`);
+  const job=view.captureRemesh(fuse);
+  planRemesh(job.parts,cells,budget);
+  const before=job.parts.reduce((n,p)=>n+p.indices.length/3,0);
+  const worker=new Worker(new URL('./remesh-worker.mjs',import.meta.url),{type:'module'});
+  let timer,result;
+  try{
+    result=await new Promise((resolve,reject)=>{
+      timer=setTimeout(()=>reject(Error('Remesh timed out. Try fewer cells.')),90000);
+      worker.onerror=()=>reject(Error('Remesh worker failed. Try a smaller mesh.'));
+      worker.onmessage=({data})=>data?.error?reject(Error(data.error)):data?.positions?resolve(data):null;
+      worker.postMessage({parts:job.parts,resolution:cells,budget,preserve:preserve_volume,detail,method:'standard'},job.parts.flatMap(p=>[p.positions.buffer,p.indices.buffer]));
+    });
+  }finally{clearTimeout(timer);worker.terminate();}
+  granted();
+  view.applyRemesh(job,result);
+  return {trianglesBefore:before,triangles:result.indices.length/3,vertices:result.positions.length/3,cells,
+    ...(result.rawTriangles?{reducedFrom:result.rawTriangles}:{}),volumeChangePercent:Math.round(1e4*(result.volume/result.originalVolume-1))/100,undo:'one viewport history item'};
+}
 
 export function bindRemeshPanel(getView, notify, protectScene) {
   const el = key => document.getElementById('remesh-'+key);
@@ -31,6 +53,10 @@ export function bindRemeshPanel(getView, notify, protectScene) {
     el('mixed-cells-row').hidden=!sparse;
     el('hierarchical-row').hidden=!sparse;
     el('parallel-row').hidden=!sparse;
+    el('detail-row').hidden=sparse;
+    for(const option of el('density').options)if(Number(option.value)>40)option.disabled=sparse;
+    if(sparse&&Number(el('density').value)>40)el('density').value='40';
+    el('budget').max=sparse?'40000':'80000';
     el('warning').textContent=sparse
       ? 'Experimental: use one closed mesh. Masks, face sets, vertex colors and supported textures on UV0/UV1 are projected and may shift. Retains up to eight material slots with supported maps; skin weights are not retained. Thin features can disappear.'
       : standardWarning;
@@ -41,7 +67,7 @@ export function bindRemeshPanel(getView, notify, protectScene) {
       density.querySelector('option[value="auto"]').disabled=!sparse;
       if(!sparse&&density.value==='auto')density.value='24';
       const auto=sparse&&density.value==='auto',resolution=auto?'auto':Number(density.value);
-      const budget = el('budget').valueAsNumber;
+      const budget = Math.min(el('budget').valueAsNumber,sparse?40000:Infinity);
       const job = view.captureRemesh(el('scope').value === 'all',{vertexColors:sparse,baseTexture:sparse});
       const adaptiveDensity=sparse&&el('adaptive').checked,localShells=sparse&&el('local-shells').checked;
       const mixedCells=sparse&&el('mixed-cells').checked,hierarchicalField=sparse&&el('hierarchical').checked;
@@ -54,7 +80,7 @@ export function bindRemeshPanel(getView, notify, protectScene) {
       el('plan').textContent = `${job.parts.length} part(s) · ${plan.vertices} vertices · ${plan.triangles} triangles. ${grid}`;
       report('Preview checks the actual triangle count before applying.');
       el('preview').disabled = false;
-      return {job,resolution,budget,method,preserve:el('volume').checked,signMode,adaptiveDensity,localShells,mixedCells,hierarchicalField,parallel:sparse&&el('parallel').checked};
+      return {job,resolution,budget,method,detail:!sparse&&el('detail').checked,preserve:el('volume').checked,signMode,adaptiveDensity,localShells,mixedCells,hierarchicalField,parallel:sparse&&el('parallel').checked};
     } catch(error) { report(error.message,true); }
   }
   function fail(message) {
@@ -81,13 +107,13 @@ export function bindRemeshPanel(getView, notify, protectScene) {
   el('preview').onclick = () => {
     const request = prepare();
     if (!request) return;
-    const {job,resolution,budget,preserve,method,parallel,signMode,adaptiveDensity,localShells,mixedCells,hierarchicalField}=request;
+    const {job,resolution,budget,preserve,detail,method,parallel,signMode,adaptiveDensity,localShells,mixedCells,hierarchicalField}=request;
     try {
       const task = new Worker(new URL('./remesh-worker.mjs',import.meta.url),{type:'module'});
       worker = task;
       el('preview').disabled = true;
       report('Building surface… Cancel to stop.');
-      timer = setTimeout(() => { if(worker===task)fail('Timed out. Try a coarser grid.'); },30000);
+      timer = setTimeout(() => { if(worker===task)fail('Timed out. Try a coarser grid.'); },method==='sparse'?30000:90000);
       task.onerror = () => { if (worker===task) fail('Worker failed. Try a smaller mesh.'); };
       task.addEventListener('messageerror', () => { if(worker===task)fail('Remesh worker data could not be read.'); });
       task.onmessage = ({data}) => {
@@ -157,7 +183,7 @@ export function bindRemeshPanel(getView, notify, protectScene) {
       // The preview snapshots own these arrays. Apply checks the live geometry versions,
       // while retaining the attribute snapshots to detect in-place paint and UV changes.
       const transfer=job.parts.flatMap(part=>[part.positions.buffer,part.indices.buffer]);
-      task.postMessage({parts:job.parts,resolution,budget,preserve,method,parallel,signMode,adaptiveDensity,localShells,mixedCells,hierarchicalField},transfer);
+      task.postMessage({parts:job.parts,resolution,budget,preserve,detail,method,parallel,signMode,adaptiveDensity,localShells,mixedCells,hierarchicalField},transfer);
     } catch(error) { fail(error.message); }
   };
   el('apply').onclick = async () => {

@@ -1,5 +1,5 @@
 import {loadSculta} from '../engine/sculta-edge.mjs';
-import {runRemesh} from './remesh-core.mjs';
+import {runFittedRemesh} from './remesh-core.mjs';
 import {runSparsePreviewInWorker} from './sparse-remesh.mjs';
 import {prepareParallelRender,packMeshRenderIndices} from './mesh-render-data.mjs';
 
@@ -31,7 +31,7 @@ self.onmessage = async ({data}) => {
     return;
   }
   try {
-    const {parts,resolution,budget,preserve,method='standard',parallel=false,signMode='winding',adaptiveDensity=false,localShells=false,mixedCells=false,hierarchicalField=false}=data;
+    const {parts,resolution,budget,preserve,method='standard',parallel=false,signMode='winding',adaptiveDensity=false,localShells=false,mixedCells=false,hierarchicalField=false,detail=false}=data;
     let result;
     if(method==='sparse'){
       const report={onProgress:progress=>self.postMessage({progress}),runShard:parallel?requestSignShard:undefined,signMode,adaptiveDensity,localShells,mixedCells,hierarchicalField};
@@ -40,7 +40,7 @@ self.onmessage = async ({data}) => {
     else if(method==='standard'){
       const response=await fetch(new URL('../engine/sculta.wasm',import.meta.url));
       if(!response.ok)throw Error('Local WASM engine unavailable.');
-      result=runRemesh(await loadSculta(response),parts,resolution,budget,preserve);
+      result=await runFittedRemesh(await loadSculta(response),parts,resolution,budget,preserve,{detail});
     }else throw Error('Choose a remesh method.');
     const {data:render,parallelNormals}=await prepareParallelRender(result,parallel&&self.navigator.hardwareConcurrency>=4?requestSignShard:null);
     result.parallelNormals=parallelNormals;

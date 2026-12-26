@@ -119,14 +119,14 @@ export function nearestSurfaceDistance(context,point){
 }
 
 // Sample both meshes rather than treating simplifier error as a surface-distance guarantee.
-export function validateSurfaceDeviation(before,after,limit){
+export function validateSurfaceDeviation(before,after,limit,work=MAX_PROJECTION_CHECKS){
   if(!Number.isFinite(limit)||limit<=0)throw new RangeError('Invalid sparse deviation limit.');
   const sourceFaces=collectSurface([before]),outputFaces=collectSurface([after]);
   const sourceTree=tree(sourceFaces),outputTree=tree(outputFaces);
   const point=new Vector3();
   let max=0,checks=0;
   const onTriangle=()=>{
-    if(++checks>2500000)throw new SparseCapacityError('Sparse surface deviation budget exceeded.');
+    if(++checks>work)throw new SparseCapacityError('Sparse surface deviation budget exceeded.');
   };
   function sample(root,v){
     const {distance}=closest(root,v,onTriangle);

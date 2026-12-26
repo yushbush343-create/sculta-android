@@ -1472,9 +1472,13 @@
       <option value="16">Coarse · 16 cells</option>
       <option value="24" selected>Medium · 24 cells</option>
       <option value="40">Fine · 40 cells</option>
+      <option value="64">Very fine · 64 cells</option>
+      <option value="96">Ultra · 96 cells</option>
+      <option value="128">Maximum · 128 cells</option>
       <option value="auto" disabled>Auto · finest that fits</option>
     </select></label>
-    <label>Triangle budget<input id="remesh-budget" type="number" min="1000" max="40000" step="1" inputmode="numeric" value="20000"></label>
+    <label>Triangle budget<input id="remesh-budget" type="number" min="1000" max="80000" step="1" inputmode="numeric" value="40000"></label>
+    <label id="remesh-detail-row"><input id="remesh-detail" type="checkbox" checked> Keep detail: pull the new surface back onto the original (volume can shift a little)</label>
     <label><input id="remesh-volume" type="checkbox" checked> Preserve volume by uniform scaling</label>
     <label id="remesh-sign-row" hidden>Inside/outside test <select id="remesh-sign-mode">
       <option value="winding">Solid angles</option>

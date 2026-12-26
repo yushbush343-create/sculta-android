@@ -27,6 +27,7 @@ import {
   measureSceneComplexity,
   resolveProfile
 } from './physics-perf.mjs';
+import { NARROW_LIMITS, hullPolytope } from './physics-narrow.mjs';
 import { createRigidWorld } from './physics-world.mjs';
 import { BAKE_LIMITS, bakeRigidBodyTrack } from './physics-bake.mjs';
 
@@ -62,10 +63,16 @@ function clampNum(v, lo, hi, fallback) {
   return Math.max(lo, Math.min(hi, v));
 }
 
-function adaptSceneBodyForWorld(body, collider) {
+const WORLD_SHAPES = new Set(['box', 'sphere', 'capsule', 'cylinder', 'convexHull', 'triangleMesh']);
+
+function adaptSceneBodyForWorld(body, collider, surface) {
   const mode = BODY_MODE_SET.has(body.mode) ? body.mode : 'dynamic';
   const rawShape = body.shape ?? collider?.shape ?? 'box';
-  const shape = rawShape === 'sphere' ? 'sphere' : 'box';
+  const points = body.points ?? collider?.points;
+  let shape = WORLD_SHAPES.has(rawShape) ? rawShape : 'box';
+  if (shape === 'convexHull' && !Array.isArray(points)) shape = 'box';
+  const mesh = shape === 'triangleMesh' && mode === 'static' ? surface?.(body) : null;
+  if (shape === 'triangleMesh' && !mesh) shape = 'box';
 
   let halfExtents = [0.5, 0.5, 0.5];
   if (isPositiveVec3(body.halfExtents)) {
@@ -92,6 +99,11 @@ function adaptSceneBodyForWorld(body, collider) {
     radius = Math.max(...collider.size) * 0.5;
   }
 
+  // A collider size is the full width, height and depth; a capsule's height includes both caps.
+  const height = body.size?.[1] ?? collider?.size?.[1] ?? 0;
+  const halfHeight = isPositiveNum(body.halfHeight) ? body.halfHeight : isPositiveNum(height)
+    ? Math.max(height / 2 - (shape === 'capsule' ? radius : 0), radius * 0.01) : 0.5;
+
   const groupRaw = body.group ?? body.collisionGroup ?? 1;
   const maskRaw = body.mask ?? body.collisionMask ?? 0xffff;
 
@@ -101,6 +113,10 @@ function adaptSceneBodyForWorld(body, collider) {
     shape,
     halfExtents,
     radius,
+    ...(shape === 'capsule' || shape === 'cylinder' ? { halfHeight } : {}),
+    ...(shape === 'convexHull' ? { points } : {}),
+    ...(mesh ? { mesh } : {}),
+    ...(Array.isArray(body.ignore) ? { ignore: body.ignore } : {}),
     mass: isPositiveNum(body.mass) ? Math.min(1e6, body.mass) : 1,
     position: isVec3(body.position) ? [...body.position] : [0, 0, 0],
     rotation: isValidQuat(body.rotation) ? [...body.rotation] : [0, 0, 0, 1],
@@ -128,7 +144,8 @@ function attachSceneConstraint(spec, bodies) {
   return attachConstraint(bodies, pinned ? full : { ...full, worldAnchor: pivot?.position });
 }
 
-export function createWorldFromPhysicsScene(scene) {
+/** `surface(body)` supplies the triangles of a static triangleMesh body; without it that body is a box. */
+export function createWorldFromPhysicsScene(scene, surface) {
   const safeScene = snapshotScene(scene ?? createPhysicsScene());
   const colliderByBody = new Map();
   for (const col of safeScene.colliders ?? []) {
@@ -143,7 +160,7 @@ export function createWorldFromPhysicsScene(scene) {
   for (const b of safeScene.bodies ?? []) {
     if (!b || typeof b.id !== 'string' || !b.id.trim() || seen.has(b.id)) continue;
     seen.add(b.id);
-    bodies.push(adaptSceneBodyForWorld(b, colliderByBody.get(b.id)));
+    bodies.push(adaptSceneBodyForWorld(b, colliderByBody.get(b.id), surface));
   }
   const fixedDt = clampNum(safeScene.fixedDt, 1e-4, 0.1, 1 / 60);
   const maxSubsteps = Number.isInteger(safeScene.maxSubsteps) ? Math.max(1, Math.min(32, safeScene.maxSubsteps)) : 4;
@@ -193,7 +210,7 @@ function dist3(a, b) {
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 }
 
-export function runPhysicsBake(scene, args = {}) {
+export function runPhysicsBake(scene, args = {}, surface) {
   const clonedScene = snapshotScene(scene ?? createPhysicsScene());
   const targetKind = args.targetKind ?? 'object';
   const topologyChanging = Boolean(args.topologyChanging);
@@ -245,7 +262,7 @@ export function runPhysicsBake(scene, args = {}) {
     return failResult([makePhysicsIssue('PHYS_BAKE_NO_TARGETS', 'error', 'No rigid bodies available to bake.')]);
   }
 
-  const rolloutWorld = createWorldFromPhysicsScene(clonedScene);
+  const rolloutWorld = createWorldFromPhysicsScene(clonedScene, surface);
   const dt = rolloutWorld.fixedDt;
   const maxTotalSteps = BAKE_LIMITS.maxSamples * 4;
 
@@ -435,7 +452,34 @@ function makeEntityId(prefix, existingList, requestedId) {
   return `${prefix}-${idx}`;
 }
 
+const modelTool = (run) => (ctx, args = {}) => {
+  if (typeof ctx?.dropModel !== 'function') return failResult([makePhysicsIssue('PHYS_NO_MODEL', 'error', 'The live editor is needed to drop a model.')]);
+  try { return okResult(run(ctx, args)); } catch (error) { return failResult([makePhysicsIssue('PHYS_MODEL_INVALID', 'error', error.message)]); }
+};
+
 export const PHYSICS_MCP_TOOLS = Object.freeze([
+  {
+    name: 'sculta_phys_drop_model',
+    description: 'Make rigid bodies from the visible model and drop it on a floor. mode whole: one solid piece; selected: the selected part falls onto the others; parts: every part is loose. Lengths are scene units, tilt is degrees. Replaces the physics scene; then use sculta_phys_step or sculta_phys_play, sculta_render to look, and sculta_phys_end_model to finish.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        mode: { type: 'string', enum: ['whole', 'selected', 'parts'] },
+        lift: { type: 'number', minimum: 0, maximum: 1000 },
+        tilt: { type: 'number', minimum: -90, maximum: 90 },
+        bounce: { type: 'number', minimum: 0, maximum: 1 },
+        friction: { type: 'number', minimum: 0, maximum: 2 },
+        floor: { type: 'number', minimum: -100000, maximum: 100000 }
+      }
+    },
+    handler: modelTool((ctx, args) => ({ bodies: ctx.dropModel(args).bodies.map((b) => ({ id: b.id, mode: b.mode, shape: b.shape, mass: b.mass, position: b.position, ...(b.ignore ? { ignores: b.ignore } : {}) })) }))
+  },
+  {
+    name: 'sculta_phys_end_model',
+    description: 'Finish a model drop. keep true leaves parts where they landed as undoable edits; keep false puts the model back.',
+    inputSchema: { type: 'object', properties: { keep: { type: 'boolean' } }, required: ['keep'] },
+    handler: modelTool((ctx, args) => ctx.endModel(args.keep === true))
+  },
   {
     name: 'sculta_phys_scene_inspect',
     description: 'Inspect the active physics scene schema, counts, quality profile, and budget status.',
@@ -606,6 +650,7 @@ export const PHYSICS_MCP_TOOLS = Object.freeze([
         shape: { type: 'string', enum: [...COLLIDER_SHAPES] },
         size: { type: 'array', items: { type: 'number' } },
         radius: { type: 'number' },
+        points: { type: 'array', items: { type: 'array', items: { type: 'number' } } },
         isSensor: { type: 'boolean' },
         ccd: { type: 'boolean' }
       },
@@ -633,6 +678,9 @@ export const PHYSICS_MCP_TOOLS = Object.freeze([
       if (args.radius !== undefined && (!isFiniteNum(args.radius) || args.radius <= 0)) {
         return failResult([makePhysicsIssue('PHYS_RADIUS_INVALID', 'error', 'radius must be a finite number > 0.')]);
       }
+      if (args.points !== undefined && !(Array.isArray(args.points) && args.points.length <= NARROW_LIMITS.hullPoints && args.points.every(isVec3) && hullPolytope(args.points))) {
+        return failResult([makePhysicsIssue('PHYS_HULL_INVALID', 'error', `points must be 4-${NARROW_LIMITS.hullPoints} [x,y,z] corners that enclose a volume.`)]);
+      }
       const id = makeEntityId('col', scene.colliders, args.id);
       const collider = {
         id,
@@ -640,6 +688,7 @@ export const PHYSICS_MCP_TOOLS = Object.freeze([
         shape: args.shape,
         ...(args.size ? { size: [...args.size] } : {}),
         ...(args.radius !== undefined ? { radius: args.radius } : {}),
+        ...(args.points !== undefined ? { points: structuredClone(args.points) } : {}),
         isSensor: Boolean(args.isSensor),
         ccd: Boolean(args.ccd)
       };
@@ -1459,6 +1508,60 @@ export function registerPhysicsPanel(host) {
     }
   };
 
+  function dropControls(doc) {
+    const box = doc.createElement('fieldset');
+    box.id = 'gap7-physics-drop';
+    Object.assign(box.style, { display: 'grid', gap: '6px', margin: '0', minWidth: '0' });
+    const legend = doc.createElement('legend');
+    legend.textContent = 'Drop my model';
+    box.appendChild(legend);
+    const field = (label, control) => {
+      const row = doc.createElement('label');
+      Object.assign(row.style, { display: 'grid', gap: '2px' });
+      const text = doc.createElement('span');
+      text.textContent = label;
+      row.appendChild(text);
+      row.appendChild(control);
+      styleTouchControl(control);
+      box.appendChild(row);
+      return control;
+    };
+    const what = doc.createElement('select');
+    what.id = 'gap7-physics-drop-mode';
+    for (const [value, text] of [['whole', 'Whole model, one piece'], ['selected', 'Selected part onto the rest'], ['parts', 'Every part loose']]) {
+      const option = doc.createElement('option');
+      option.value = value; option.textContent = text;
+      what.appendChild(option);
+    }
+    field('What falls', what);
+    const slider = (id, label, max, value, step) => {
+      const input = doc.createElement('input');
+      Object.assign(input, { type: 'range', id, min: '0', max: String(max), step: String(step), value: String(value) });
+      return field(label, input);
+    };
+    const tilt = slider('gap7-physics-drop-tilt', 'Tilt', 45, 10, 1), bounce = slider('gap7-physics-drop-bounce', 'Bounce', 0.9, 0.1, 0.05);
+    const row = doc.createElement('div');
+    Object.assign(row.style, { display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '6px' });
+    const button = (id, text, run) => {
+      const b = doc.createElement('button');
+      Object.assign(b, { id, type: 'button', textContent: text });
+      styleTouchControl(b);
+      b.addEventListener('click', () => {
+        try { run(); renderBodies(); syncInspector(); } catch (error) { setStatus(error.message); }
+      });
+      row.appendChild(b);
+    };
+    button('gap7-physics-drop-btn', 'Drop', () => {
+      host.dropModel({ mode: what.value, tilt: Number(tilt.value), bounce: Number(bounce.value) });
+      selectedIds.clear();
+      actions.play();
+    });
+    button('gap7-physics-drop-back-btn', 'Put back', () => { host.endModel(false); running = false; setStatus('The model is back where it was.'); });
+    button('gap7-physics-drop-keep-btn', 'Keep pose', () => { const { undoSteps } = host.endModel(true); running = false; setStatus(`Kept. Undo takes ${undoSteps} step${undoSteps === 1 ? '' : 's'}.`); });
+    box.appendChild(row);
+    return box;
+  }
+
   if (isDom) {
     const doc = root.ownerDocument;
     container = doc.createElement('section');
@@ -1478,6 +1581,8 @@ export function registerPhysicsPanel(host) {
     statusEl.textContent = 'Ready.';
     statusEl.style.fontSize = '12px';
     container.appendChild(statusEl);
+
+    if (typeof host.dropModel === 'function') container.appendChild(dropControls(doc));
 
     // Profile picker
     const profRow = doc.createElement('div');

@@ -140,3 +140,37 @@ test('voxel transfer projects soft mask weights and preserves distinct face sets
   assert.equal(new Set(result.faceIds).size,6);
   assert.ok(result.mask.every((v,i)=>Math.abs(v-(result.positions[i*3]+1)/2)<0.04));
 });
+
+const {runFittedRemesh,restoreDetail}=await import('../app/src/main/assets/js/remesh-core.mjs');
+const {createSurfaceProjection,nearestSurfacePlane}=await import('../app/src/main/assets/js/region-transfer.mjs');
+const {mergeVertices}=await import('../app/src/main/assets/vendor/three/examples/jsm/utils/BufferGeometryUtils.js');
+function drum(){
+  let g=new T.CylinderGeometry(1,1,2,48);g.deleteAttribute('uv');g.deleteAttribute('normal');g=mergeVertices(g,1e-5);
+  return {positions:new Float32Array(g.attributes.position.array),indices:new Uint32Array(g.index.array)};
+}
+const drift=(part,mesh)=>{
+  const c=createSurfaceProjection([part]);let sum=0,n=0;
+  for(let i=0;i<mesh.indices.length;i+=30){
+    const m=[0,1,2].map(j=>(mesh.positions[3*mesh.indices[i]+j]+mesh.positions[3*mesh.indices[i+1]+j]+mesh.positions[3*mesh.indices[i+2]+j])/3);
+    sum+=Math.hypot(...m.map((v,j)=>v-nearestSurfacePlane(c,m,1).point[j]));n++;
+  }
+  return sum/n;
+};
+test('finer grids follow the shape better and keep-detail brings back hard rims',()=>{
+  const part=drum(),coarse=runRemesh(engine,[part],24,80000),fine=runRemesh(engine,[part],64,80000),sharp=runRemesh(engine,[part],64,80000,true,{detail:true});
+  assert.ok(drift(part,fine)<drift(part,coarse)/2);
+  assert.ok(drift(part,sharp)<drift(part,fine)/2,`${drift(part,sharp)} vs ${drift(part,fine)}`);
+  checkSurface(sharp);
+});
+test('a result over budget is thinned while staying closed, or refused',async()=>{
+  const part=drum(),mesh=await runFittedRemesh(engine,[part],96,80000,true,{detail:true});
+  const plain=await runFittedRemesh(engine,[part],24,80000),direct=runRemesh(engine,[part],24,80000);
+  delete plain.boundary.decodeMs;assert.ok(plain.boundary.transport??plain.boundary);for(const key of Object.keys(direct))if(key!=='boundary')assert.deepEqual(plain[key],direct[key],key);
+  assert.ok(mesh.rawTriangles>80000&&mesh.indices.length/3<=80000);
+  checkSurface(mesh);
+  assert.ok(Math.abs(mesh.volume/mesh.originalVolume-1)<.01);
+  let g=new T.TorusKnotGeometry(1,.35,120,16);g.deleteAttribute('uv');g.deleteAttribute('normal');g=mergeVertices(g,1e-5);
+  const knot={positions:new Float32Array(g.attributes.position.array),indices:new Uint32Array(g.index.array)};
+  await assert.rejects(runFittedRemesh(engine,[knot],64,1000,true),/without losing detail/);
+  const flat=runRemesh(engine,[part],16,20000);assert.equal(restoreDetail([part],flat,.1),flat);
+});
