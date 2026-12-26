@@ -57,7 +57,7 @@ test('invalid sequences are rejected and never partly applied',()=>{
     [{cameras:[{id:'a',keys:[key(0,0,{target:[0,1,5]})]}]},/target/],
     [{cameras:[{id:'a',keys:[key(0,0,{focal:2})]}]},/focal/],
     [{cameras:[{id:'a',keys:[key(0,0,{focus:0})]}]},/focus/],
-    [{cameras:[{id:'a',keys:[key(0,0,{ease:'bounce'})]}]},/easing/],
+    [{cameras:[{id:'a',keys:[key(0,0,{ease:'nope'})]}]},/easing/],
     [{shots:[{camera:'z',start:0}]},/camera/],[{shots:[{camera:'a',start:1}]},/first shot/],
     [{shots:[{camera:'a',start:0},{camera:'b',start:0}]},/shot start/],
     [{shots:[{camera:'a',start:0},{camera:'b',start:4}]},/shot start/],
