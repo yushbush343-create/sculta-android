@@ -3,6 +3,7 @@
 // project constraints with compliance/h^2, then derive velocity. A mass-spring mode is
 // included only as a benchmark baseline. The step loop never allocates.
 
+import { sampleField } from './sim-field.mjs';
 import { assertPhysicsScene, snapshotScene, PHYSICS_CONVENTIONS } from './physics-contract.mjs';
 
 export const SOFTBODY_SOLVERS = Object.freeze(['xpbd', 'massspring']);
@@ -292,13 +293,17 @@ export function movePinGroup(body, name, delta) {
   return body;
 }
 
-const COLLIDER_TYPES = ['plane', 'sphere', 'box', 'capsule'];
+const COLLIDER_TYPES = ['plane', 'sphere', 'box', 'capsule', 'field'];
+const hit = new Float64Array(4);
 
 export function addCollider(body, c) {
   if (!c || !COLLIDER_TYPES.includes(c.type)) throw new RangeError(`Collider type must be one of ${COLLIDER_TYPES.join(', ')}.`);
   const out = { type: c.type, friction: c.friction === undefined ? body.params.friction : c.friction, rigid: c.rigid ?? null };
   if (!fin(out.friction) || out.friction < 0) throw new RangeError('collider friction must be finite >= 0.');
-  if (c.type === 'plane') {
+  if (c.type === 'field') {
+    if (!c.field?.dist || out.rigid) throw new RangeError('A field collider needs a still distance grid.');
+    out.field = c.field;
+  } else if (c.type === 'plane') {
     checkVec3(c.normal, 'plane normal');
     const l = Math.hypot(c.normal[0], c.normal[1], c.normal[2]);
     if (l < 1e-9) throw new RangeError('plane normal must be non-zero.');
@@ -345,6 +350,11 @@ function prepareRigid(r) {
 
 // Contact against collider. Sets scratch[0..2]=outward normal; returns penetration depth (>0 means touching).
 function contact(c, px, py, pz, r, s) {
+  if (c.type === 'field') {
+    sampleField(c.field, px, py, pz, hit);
+    s[0] = hit[1]; s[1] = hit[2]; s[2] = hit[3];
+    return r - hit[0];
+  }
   const ro = c.rigid ? c.rigid.position : null;
   const ox = ro ? ro[0] : 0, oy = ro ? ro[1] : 0, oz = ro ? ro[2] : 0;
   if (c.type === 'plane') {
@@ -514,7 +524,8 @@ function solveColliders(body, h) {
       const wi = w[i];
       if (wi === 0) continue;
       const i3 = i * 3;
-      const d = contact(c, x[i3], x[i3 + 1], x[i3 + 2], r, s);
+      // skin: how far each lattice point sat outside the surface it carries.
+      const d = contact(c, x[i3], x[i3 + 1], x[i3 + 2], body.skin ? r - body.skin[i] : r, s);
       if (d <= 0) continue;
       hits++;
       const nx = s[0], ny = s[1], nz = s[2];

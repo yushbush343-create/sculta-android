@@ -457,7 +457,39 @@ const modelTool = (run) => (ctx, args = {}) => {
   try { return okResult(run(ctx, args)); } catch (error) { return failResult([makePhysicsIssue('PHYS_MODEL_INVALID', 'error', error.message)]); }
 };
 
+const simTool = (run) => (ctx, args = {}) => {
+  if (typeof ctx?.startSim !== 'function') return failResult([makePhysicsIssue('PHYS_NO_MODEL', 'error', 'The live editor is needed for this.')]);
+  try { return okResult(run(ctx.sim, args, ctx)); } catch (error) { return failResult([makePhysicsIssue('PHYS_MODEL_INVALID', 'error', error.message)]); }
+};
+
 export const PHYSICS_MCP_TOOLS = Object.freeze([
+  {
+    name: 'sculta_phys_sim_start',
+    description: "Run jelly, cloth or liquid on the visible model. soft: the model (or selected part) falls as jelly. cloth: a sheet drapes over it. liquid: liquid pours on it, or into it if it is hollow. Shows a preview; the model itself stays unchanged. Then use sculta_phys_sim_step, sculta_render to look, and sculta_phys_sim_end.",
+    inputSchema: {"type": "object", "properties": {"kind": {"type": "string", "enum": ["soft", "cloth", "liquid"]}, "what": {"type": "string", "enum": ["whole", "selected"], "description": "soft only"}, "softness": {"type": "number", "minimum": 0, "maximum": 1, "description": "soft only"}, "lift": {"type": "number", "minimum": 0, "maximum": 3, "description": "soft only, in model sizes"}, "fabric": {"type": "string", "enum": ["silk", "cotton", "denim", "leather", "canvas"]}, "size": {"type": "number", "minimum": 0.3, "maximum": 3, "description": "cloth width in model sizes"}, "wind": {"type": "number", "minimum": 0, "maximum": 20, "description": "cloth only"}, "liquid": {"type": "string", "enum": ["water", "honey", "slime", "chocolate", "lava"]}, "amount": {"type": "string", "enum": ["small", "medium", "large"], "description": "liquid only"}, "aim": {"type": "string", "enum": ["middle", "selected"], "description": "liquid only: pour over the middle or the selected part"}}, "required": ["kind"]},
+    handler: simTool((sim, { kind, ...args }, ctx) => ctx.startSim(kind, args))
+  },
+  {
+    name: 'sculta_phys_sim_step',
+    description: "Move the running jelly, cloth or liquid preview forward by seconds (up to 5) and stop there.",
+    inputSchema: {"type": "object", "properties": {"seconds": {"type": "number", "minimum": 0, "maximum": 5}}},
+    handler: simTool((sim, args) => sim.step(args.seconds))
+  },
+  {
+    name: 'sculta_phys_sim_end',
+    description: "Finish the preview. keep true makes the result real as undoable edits (bent model, new cloth part or new liquid part); keep false throws it away.",
+    inputSchema: {"type": "object", "properties": {"keep": {"type": "boolean"}}, "required": ["keep"]},
+    handler: simTool((sim, args) => sim.end(args.keep === true))
+  },
+  {
+    name: 'sculta_phys_break_model',
+    description: "Break the visible model (or the selected part) into solid pieces as one undo step. Parts must be closed solids. drop true lets the pieces fall right away as rigid bodies; then use sculta_phys_step and sculta_phys_end_model.",
+    inputSchema: {"type": "object", "properties": {"what": {"type": "string", "enum": ["whole", "selected"]}, "pieces": {"type": "integer", "minimum": 2, "maximum": 40}, "seed": {"type": "integer", "minimum": 0, "maximum": 4294967295}, "drop": {"type": "boolean"}, "burst": {"type": "number", "minimum": 0, "maximum": 1, "description": "with drop: how hard the pieces fly apart"}, "lift": {"type": "number", "minimum": 0, "maximum": 1000}}},
+    handler: async (ctx, args = {}) => {
+      if (typeof ctx?.breakModel !== 'function') return failResult([makePhysicsIssue('PHYS_NO_MODEL', 'error', 'The live editor is needed for this.')]);
+      try { return okResult(await ctx.breakModel(args)); } catch (error) { return failResult([makePhysicsIssue('PHYS_MODEL_INVALID', 'error', error.message)]); }
+    }
+  },
   {
     name: 'sculta_phys_drop_model',
     description: 'Make rigid bodies from the visible model and drop it on a floor. mode whole: one solid piece; selected: the selected part falls onto the others; parts: every part is loose. Lengths are scene units, tilt is degrees. Replaces the physics scene; then use sculta_phys_step or sculta_phys_play, sculta_render to look, and sculta_phys_end_model to finish.',
@@ -1508,12 +1540,12 @@ export function registerPhysicsPanel(host) {
     }
   };
 
-  function dropControls(doc) {
+  function controlBox(doc, id, title) {
     const box = doc.createElement('fieldset');
-    box.id = 'gap7-physics-drop';
+    box.id = `gap7-physics-${id}`;
     Object.assign(box.style, { display: 'grid', gap: '6px', margin: '0', minWidth: '0' });
     const legend = doc.createElement('legend');
-    legend.textContent = 'Drop my model';
+    legend.textContent = title;
     box.appendChild(legend);
     const field = (label, control) => {
       const row = doc.createElement('label');
@@ -1526,39 +1558,104 @@ export function registerPhysicsPanel(host) {
       box.appendChild(row);
       return control;
     };
-    const what = doc.createElement('select');
-    what.id = 'gap7-physics-drop-mode';
-    for (const [value, text] of [['whole', 'Whole model, one piece'], ['selected', 'Selected part onto the rest'], ['parts', 'Every part loose']]) {
-      const option = doc.createElement('option');
-      option.value = value; option.textContent = text;
-      what.appendChild(option);
-    }
-    field('What falls', what);
-    const slider = (id, label, max, value, step) => {
-      const input = doc.createElement('input');
-      Object.assign(input, { type: 'range', id, min: '0', max: String(max), step: String(step), value: String(value) });
-      return field(label, input);
+    return {
+      box,
+      select(name, label, choices) {
+        const list = doc.createElement('select');
+        list.id = `gap7-physics-${name}`;
+        for (const [value, text] of choices) {
+          const option = doc.createElement('option');
+          option.value = value; option.textContent = text;
+          list.appendChild(option);
+        }
+        return field(label, list);
+      },
+      slider(name, label, min, max, value, step) {
+        const input = doc.createElement('input');
+        Object.assign(input, { type: 'range', id: `gap7-physics-${name}`, min: String(min), max: String(max), step: String(step), value: String(value) });
+        return field(label, input);
+      },
+      buttons(list) {
+        const row = doc.createElement('div');
+        Object.assign(row.style, { display: 'grid', gridTemplateColumns: `repeat(${list.length}, minmax(0, 1fr))`, gap: '6px' });
+        for (const [name, text, run] of list) {
+          const b = doc.createElement('button');
+          Object.assign(b, { id: `gap7-physics-${name}`, type: 'button', textContent: text });
+          styleTouchControl(b);
+          b.addEventListener('click', async () => {
+            b.disabled = true;
+            try { await run(); renderBodies(); syncInspector(); } catch (error) { setStatus(error.message); } finally { b.disabled = false; }
+          });
+          row.appendChild(b);
+        }
+        box.appendChild(row);
+      }
     };
-    const tilt = slider('gap7-physics-drop-tilt', 'Tilt', 45, 10, 1), bounce = slider('gap7-physics-drop-bounce', 'Bounce', 0.9, 0.1, 0.05);
-    const row = doc.createElement('div');
-    Object.assign(row.style, { display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '6px' });
-    const button = (id, text, run) => {
-      const b = doc.createElement('button');
-      Object.assign(b, { id, type: 'button', textContent: text });
-      styleTouchControl(b);
-      b.addEventListener('click', () => {
-        try { run(); renderBodies(); syncInspector(); } catch (error) { setStatus(error.message); }
-      });
-      row.appendChild(b);
-    };
-    button('gap7-physics-drop-btn', 'Drop', () => {
-      host.dropModel({ mode: what.value, tilt: Number(tilt.value), bounce: Number(bounce.value) });
+  }
+
+  const kept = (n) => `Kept. Undo takes ${n} step${n === 1 ? '' : 's'}.`;
+
+  function dropControls(doc) {
+    const { box, select, slider, buttons: row } = controlBox(doc, 'drop', 'Drop my model');
+    const what = select('drop-mode', 'What falls', [['whole', 'Whole model, one piece'], ['selected', 'Selected part onto the rest'], ['parts', 'Every part loose']]);
+    const tilt = slider('drop-tilt', 'Tilt', 0, 45, 10, 1), bounce = slider('drop-bounce', 'Bounce', 0, 0.9, 0.1, 0.05);
+    row([
+      ['drop-btn', 'Drop', () => {
+        host.dropModel({ mode: what.value, tilt: Number(tilt.value), bounce: Number(bounce.value) });
+        selectedIds.clear();
+        actions.play();
+      }],
+      ['drop-back-btn', 'Put back', () => { host.endModel(false); running = false; setStatus('The model is back where it was.'); }],
+      ['drop-keep-btn', 'Keep pose', () => { const { undoSteps } = host.endModel(true); running = false; setStatus(kept(undoSteps)); }]
+    ]);
+    return box;
+  }
+
+  function simControls(doc) {
+    const { box, select, slider, buttons: row } = controlBox(doc, 'sim', 'Jelly, cloth and liquid');
+    const kind = select('sim-kind', 'Make', [['soft', 'Jelly: the whole model'], ['soft-selected', 'Jelly: the selected part'], ['cloth', 'Cloth over the model'], ['liquid', 'Liquid poured on the model'], ['liquid-selected', 'Liquid poured on the selected part']]);
+    const softness = slider('sim-softness', 'Softness', 0, 1, 0.5, 0.05);
+    const fabric = select('sim-fabric', 'Fabric', [['cotton', 'Cotton'], ['silk', 'Silk'], ['denim', 'Denim'], ['leather', 'Leather'], ['canvas', 'Canvas']]);
+    const size = slider('sim-size', 'Sheet size', 0.5, 2.5, 1.6, 0.1), wind = slider('sim-wind', 'Wind', 0, 15, 0, 1);
+    const liquid = select('sim-liquid', 'Liquid', [['water', 'Water'], ['honey', 'Honey'], ['slime', 'Slime'], ['chocolate', 'Chocolate'], ['lava', 'Lava']]);
+    const amount = select('sim-amount', 'Amount', [['medium', 'Medium'], ['small', 'Small'], ['large', 'Large, slower']]);
+    const only = () => { for (const [group, list] of [['soft', [softness]], ['cloth', [fabric, size, wind]], ['liquid', [liquid, amount]]]) for (const c of list) c.parentElement.style.display = kind.value.startsWith(group) ? 'grid' : 'none'; };
+    kind.addEventListener('change', only); only();
+    row([
+      ['sim-btn', 'Start', () => {
+        const [name, selected] = kind.value.split('-');
+        const args = { soft: { softness: Number(softness.value), what: selected ?? 'whole' }, cloth: { fabric: fabric.value, size: Number(size.value), wind: Number(wind.value) }, liquid: { liquid: liquid.value, amount: amount.value, aim: selected ?? 'middle' } }[name];
+        host.startSim(name, args);
+        running = false;
+        host.sim.play((error) => setStatus(error.message));
+        setStatus('Running. Your model is safe until you tap Keep.');
+      }],
+      ['sim-pause-btn', 'Pause', () => {
+        if (host.sim.playing) { host.sim.pause(); setStatus('Paused. Tap Pause again to go on.'); }
+        else { host.sim.play((error) => setStatus(error.message)); setStatus('Running.'); }
+      }],
+      ['sim-back-btn', 'Put back', () => { host.sim.end(false); setStatus('The model is as it was.'); }],
+      ['sim-keep-btn', 'Keep', () => { setStatus(kept(host.sim.end(true).undoSteps)); }]
+    ]);
+    return box;
+  }
+
+  function breakControls(doc) {
+    const { box, select, slider, buttons: row } = controlBox(doc, 'break', 'Break it');
+    const what = select('break-what', 'What breaks', [['whole', 'Whole model'], ['selected', 'Selected part']]);
+    const pieces = slider('break-pieces', 'Pieces', 2, 40, 12, 1);
+    const burst = slider('break-burst', 'Blast, for Break and drop', 0, 1, 0.4, 0.05);
+    const hint = doc.createElement('p');
+    hint.textContent = 'After Break and drop, use Put back or Keep pose above. Undo joins the pieces again.';
+    hint.style.margin = '0';
+    box.appendChild(hint);
+    const run = async (drop) => {
+      const result = await host.breakModel({ what: what.value, pieces: Number(pieces.value), seed: Math.floor(Math.random() * 4294967296), drop, burst: Number(burst.value) });
       selectedIds.clear();
-      actions.play();
-    });
-    button('gap7-physics-drop-back-btn', 'Put back', () => { host.endModel(false); running = false; setStatus('The model is back where it was.'); });
-    button('gap7-physics-drop-keep-btn', 'Keep pose', () => { const { undoSteps } = host.endModel(true); running = false; setStatus(`Kept. Undo takes ${undoSteps} step${undoSteps === 1 ? '' : 's'}.`); });
-    box.appendChild(row);
+      if (drop) actions.play();
+      else setStatus(`Broke into ${result.pieces} pieces. Undo joins them again.`);
+    };
+    row([['break-btn', 'Break', () => run(false)], ['break-drop-btn', 'Break and drop', () => run(true)]]);
     return box;
   }
 
@@ -1582,7 +1679,7 @@ export function registerPhysicsPanel(host) {
     statusEl.style.fontSize = '12px';
     container.appendChild(statusEl);
 
-    if (typeof host.dropModel === 'function') container.appendChild(dropControls(doc));
+    if (typeof host.dropModel === 'function') for (const make of [dropControls, simControls, breakControls]) container.appendChild(make(doc));
 
     // Profile picker
     const profRow = doc.createElement('div');

@@ -3,6 +3,7 @@
 // substepped swept contact against animated sphere, capsule, and triangle-mesh colliders.
 // Preserves existing Gap 3 clothing.mjs / wardrobe-collider.mjs untouched.
 
+import { sampleField } from './sim-field.mjs';
 import { PHYSICS_CONVENTIONS, createSeededRng } from './physics-contract.mjs';
 
 export const CLOTH_PRESETS = Object.freeze({
@@ -815,6 +816,7 @@ function closestPointOnTriangle(px, py, pz, ax, ay, az, bx, by, bz, cx, cy, cz) 
   return [ax + abx * v + acx * w, ay + aby * v + acy * w, az + abz * v + acz * w];
 }
 
+const fieldHit = new Float64Array(4);
 function validateCollider(col, idx) {
   if (!col || typeof col !== 'object') throw new TypeError(`colliders[${idx}] must be an object.`);
   const type = col.type ?? (col.center ? 'sphere' : col.a && col.b ? 'capsule' : null);
@@ -849,6 +851,10 @@ function validateCollider(col, idx) {
       friction
     };
   }
+  if (type === 'field') {
+    if (!col.field?.dist) throw new TypeError(`colliders[${idx}] needs a distance grid.`);
+    return { type, field: col.field, floor: col.floor ?? -Infinity, friction: clamp(assertFiniteNum(col.friction ?? 0.4, `colliders[${idx}].friction`), 0, 1) };
+  }
   throw new RangeError(`Unsupported collider type at colliders[${idx}]: ${String(col.type)}.`);
 }
 
@@ -864,7 +870,24 @@ function resolveColliderContacts(state, colliders, subU, thickness, prevSubU = s
     const col = colliders[ci];
     const mu = clamp((clothFriction + col.friction) * 0.5, 0, 1);
 
-    if (col.type === 'sphere') {
+    if (col.type === 'field') {
+      for (let i = 0; i < n; i++) {
+        if (invMass[i] <= 0) continue;
+        const idx = i * 3;
+        sampleField(col.field, pos[idx], pos[idx + 1], pos[idx + 2], fieldHit);
+        let push = thickness - fieldHit[0];
+        if (pos[idx + 1] - col.floor < thickness && !(push > thickness - pos[idx + 1] + col.floor)) {
+          push = thickness - pos[idx + 1] + col.floor;
+          fieldHit[1] = 0; fieldHit[2] = 1; fieldHit[3] = 0;
+        }
+        if (push <= 1e-6) continue;
+        for (let k = 0; k < 3; k++) {
+          pos[idx + k] += fieldHit[k + 1] * push;
+          prev[idx + k] += (pos[idx + k] - prev[idx + k]) * mu;
+        }
+        contacts++;
+      }
+    } else if (col.type === 'sphere') {
       const c = lerp3(col.prevCenter, col.center, subU);
       const r = col.radius + thickness;
       for (let i = 0; i < n; i++) {

@@ -7,7 +7,7 @@ export const MODEL_DROP_LIMITS = Object.freeze({ bodies: 64, hullPoints: 24, ver
 export const DROP_MODES = Object.freeze(['whole', 'selected', 'parts']);
 
 const isShape = (o) => o.isMesh && !o.userData.componentOverlay;
-const number = (v, lo, hi, name, fallback) => {
+export const number = (v, lo, hi, name, fallback) => {
   if (v === undefined) return fallback;
   if (typeof v !== 'number' || !Number.isFinite(v) || v < lo || v > hi) throw new RangeError(`${name} must be from ${lo} to ${hi}.`);
   return v;
@@ -123,11 +123,41 @@ export function modelPhysicsScene(viewport, args = {}) {
   const low = Math.min(...bodies.map((b) => place({ ...b }).min[1]));
   const rest = mode === 'selected' ? low : floor;
   for (const b of bodies) b.position[1] += rest + lift - low;
+  const burst = number(args.burst, 0, 1, 'burst', 0) * Math.sqrt(9.81 * reach);
+  if (burst) for (const b of bodies) { // away from a point low in the model, so pieces fly out and up
+    v.set(b.position[0] - middle.x, b.position[1] - rest - lift + reach * 0.15, b.position[2] - middle.z).normalize().multiplyScalar(burst);
+    b.linearVelocity = v.toArray();
+    b.angularVelocity = [v.z, 0, -v.x].map((x) => 3 * x / reach);
+  }
   const width = Math.max(reach * 20, 10);
   const still = mode === 'selected' ? all.filter((o) => o !== falling[0]).map((o) => { const id = unique(o.name); return { id, name: id, mode: 'static', shape: 'triangleMesh', mass: 1, position: [0, 0, 0], rotation: [0, 0, 0, 1], friction: options.friction, restitution: options.bounce, surfaceOf: { uuid: o.uuid, name: o.name } }; }) : [];
   return createPhysicsScene({ bodies: [
     { id: 'floor', name: 'floor', mode: 'static', shape: 'box', size: [width * 2, width, width * 2], position: [middle.x, floor - width / 2, middle.z], mass: 1, friction: options.friction, restitution: options.bounce },
     ...still, ...bodies] });
+}
+
+/** World-space triangles of every visible part, for simulations. */
+export function readModel(viewport) {
+  if (!viewport?.modelRoot) throw Error('Build or open a model first.');
+  if (viewport.animationPlaying) throw Error('Stop the animation first.');
+  if (viewport.sculptStroke) throw Error('Finish the stroke first.');
+  if (viewport.riggedMeshes?.size) throw Error('Physics needs a model without a rig.');
+  viewport.modelRoot.updateMatrixWorld(true);
+  const parts = [], bounds = new THREE.Box3(), p = new THREE.Vector3();
+  let picked = viewport.selectedObject, points = 0;
+  const under = (o) => { for (; o; o = o.parent) if (o === picked) return true; return false; };
+  viewport.modelRoot.traverseVisible((mesh) => {
+    const at = isShape(mesh) && mesh.geometry?.getAttribute('position');
+    if (!at?.count) return;
+    if (mesh.isSkinnedMesh || mesh.isInstancedMesh || mesh.morphTargetInfluences?.length) throw Error('Physics needs plain meshes. Bake or remove the rig first.');
+    if ((points += at.count) > MODEL_DROP_LIMITS.vertices) throw Error('This model has too many points for physics. Reduce it first.');
+    const positions = new Float32Array(at.count * 3), index = mesh.geometry.index, indices = Uint32Array.from({ length: index?.count ?? at.count }, (_, i) => index ? index.getX(i) : i);
+    for (let i = 0; i < at.count; i++) { p.fromBufferAttribute(at, i).applyMatrix4(mesh.matrixWorld).toArray(positions, 3 * i); bounds.expandByPoint(p); }
+    if (mesh.matrixWorld.determinant() < 0) for (let i = 0; i < indices.length; i += 3) [indices[i + 1], indices[i + 2]] = [indices[i + 2], indices[i + 1]];
+    parts.push({ mesh, positions, indices, selected: Boolean(picked) && under(mesh) });
+  });
+  if (!parts.length) throw Error('There is no visible model.');
+  return { parts, bounds };
 }
 
 const findObject = (viewport, { uuid }) => viewport?.modelRoot?.getObjectByProperty?.('uuid', uuid) ?? null;

@@ -1839,11 +1839,19 @@ export class ScultaViewport {
     if (state.levels.length === 1) levelsFor.delete(mesh);
   }
 
+  forgetMesh(mesh) {
+    this.topologyByObject.delete(mesh.uuid);
+    this.baseMeshesByObject.delete(mesh.uuid);
+    this.modifierStacks.delete(mesh.uuid);
+    disposeObject(mesh,this.modelRoot,this.textureLifetime);
+  }
+
   discardRedo() {
     if(this.nlaHistory) this.nlaHistory.redo.length=0;
     for (const entry of this.editRedoHistory || []) {
       if (entry.kind === 'remesh') disposeObject(entry.output,this.modelRoot,this.textureLifetime);
       retireAddonHistory(this,entry);
+      if (entry.kind === 'swap') for (const mesh of entry.added) this.forgetMesh(mesh);
       if (entry.kind === 'insert') {
         const id=entry.mesh.uuid;
         this.topologyByObject.delete(id);
@@ -2449,6 +2457,7 @@ export class ScultaViewport {
   }
 
   clearModel() {
+    this.modelSim?.stop();
     cancelClothPreparation(this);this.clothPreparing=false;this.clothProgress=0;this.cinematicPreparing=false;
     this.archiveContext?.clear();
     this.fileScenePage=null;
@@ -3490,6 +3499,49 @@ export class ScultaViewport {
     return {sources,parts,fuse,vertexColors,baseTexture};
   }
 
+  /** New vertex positions for one mesh, as one undo step. */
+  commitGeometry(mesh, positions) {
+    this.setSculptMode(false);
+    this.detachSharedGeometry(mesh);
+    this.recordEditHistory(mesh, 'components');
+    const {index} = mesh.geometry;
+    this.replaceMeshBuffers(mesh, positions, index && new Uint32Array(index.array));
+    if (index) {
+      this.topologyByObject.set(mesh.uuid, buildMeshTopology(positions, mesh.geometry.index.array));
+      this.baseMeshesByObject.set(mesh.uuid, {positions:positions.slice(),indices:new Uint32Array(mesh.geometry.index.array)});
+    }
+    this.refreshComponentOverlay();
+    this.selectionBox?.update();
+    this.hasEdits = true;
+    this.onEditChange(this.describeEditState());
+  }
+
+  /** Replace whole parts by others, as one undo step. */
+  swapMeshes(removed, added) {
+    this.setSculptMode(false);
+    for (const mesh of added) this.prepareEditableMeshesFor(mesh);
+    const entry = {kind:'swap', hadEdits:this.hasEdits, added,
+      removed:removed.map(mesh => ({mesh,parent:mesh.parent,order:mesh.parent.children.indexOf(mesh)}))};
+    this.installSwap(entry, true);
+    this.editHistory.push(entry);
+    this.trimEditHistory();
+    this.hasEdits = true;
+    this.refreshRemeshSelection(added[0], false);
+  }
+
+  installSwap({removed, added}, forward) {
+    if (forward) {
+      for (const {mesh} of removed) mesh.removeFromParent();
+      for (const mesh of added) this.modelRoot.add(mesh);
+    } else {
+      for (const mesh of added) mesh.removeFromParent();
+      for (const {mesh,parent,order} of [...removed].sort((a,b) => a.order-b.order)) {
+        parent.add(mesh);
+        parent.children.splice(order,0,parent.children.pop());
+      }
+    }
+  }
+
   refreshRemeshSelection(mesh, sculpt) {
     this.sceneItems = collectSceneItems(this.modelRoot);
     this.onSceneChange(this.sceneItems);
@@ -3692,6 +3744,7 @@ export class ScultaViewport {
       this.sculptUndoHistory = this.sculptUndoHistory.filter(item =>
         item.mesh !== expired.mesh || newerThan(item, expired));
     }
+    if (expired.kind === 'swap') for (const {mesh} of expired.removed) this.forgetMesh(mesh);
     if (expired.kind === 'remesh') for (const {mesh} of expired.sources) disposeObject(mesh,this.modelRoot,this.textureLifetime);
     if(!this.paint&&!this.closedPaint&&!this.retopo&&!this.closedCage&&!this.hasWardrobe)
       this.textureLifetime?.collect(this.modelRoot,[...this.editHistory,...(this.editRedoHistory??[])],this.retiredMaterials);
@@ -4126,6 +4179,15 @@ export class ScultaViewport {
       this.hasEdits=undo?entry.hadEdits:true;
       this.refreshRemeshSelection(undo?entry.previous:entry.mesh,false);
       if(entry.rig){this.applyAnimationPose(this.animationCurrentTime);this.onAnimationChange(this.describeAnimation());}
+      return true;
+    }
+    if (entry.kind === 'swap') {
+      source.pop();
+      destination.push(entry);
+      this.setSculptMode(false);
+      this.installSwap(entry, !undo);
+      this.hasEdits = undo ? entry.hadEdits : true;
+      this.refreshRemeshSelection(undo ? entry.removed[0].mesh : entry.added[0], false);
       return true;
     }
     if (entry.kind === 'surface') {
