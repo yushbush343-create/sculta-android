@@ -7,7 +7,7 @@ export const SHAPE_KINDS=['gear','star','heart','ring','spring','knot','rock','g
 export const DRAW_LIMITS={strokes:40,points:400};
 
 /** A round tube with capped ends. `radii` holds one radius for each point. */
-function tube(points,radii,closed,sides=12) {
+export function tube(points,radii,closed,sides=12) {
   const n=points.length,at=i=>points[(i+n)%n],up=new Vector3(),out={positions:[],normals:[],uv:[],indices:[]};
   const way=points.map((p,i)=>(closed||i<n-1?at(i+1):p).clone().sub(closed||i>0?at(i-1):p).normalize());
   up.set(1,0,0); if(Math.abs(way[0].x)>.8) up.set(0,1,0);
