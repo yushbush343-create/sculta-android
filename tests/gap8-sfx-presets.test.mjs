@@ -6,8 +6,8 @@ import { SOUND_IDS, synthesizeSound } from '../app/src/main/assets/js/vfx-sfx-sy
 
 const sounds = new Set(['flame','crackle','wind','arc','sparks','rain','snow','impact','explosion','fireball','cloud','magic','whoosh','splash','ice','dissolve','shock','smoke','rumble','metal']);
 
-test('all 20 presets have independent, bounded, sorted default sound cues', () => {
-  assert.equal(VFX_PRESETS.length, 20);
+test('all presets have independent, bounded, sorted default sound cues', () => {
+  assert.equal(VFX_PRESETS.length, 32);
   for (const p of VFX_PRESETS) {
     assert.ok(p.sfx?.length, p.id);
     assert.ok(p.sfx.length <= 32, p.id);

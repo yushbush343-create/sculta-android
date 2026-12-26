@@ -5,7 +5,8 @@ import { VFX_PRESETS, getPreset } from '../app/src/main/assets/js/vfx-presets.mj
 
 const IDS = ['candle', 'campfire', 'dense-smoke', 'magic-aura', 'electric-arcs', 'sparks-embers', 'rain', 'snow', 'dust-impact',
   'debris-explosion', 'fireball', 'clouds', 'ground-fog', 'energy-beam', 'projectile-trail', 'portal', 'ghost', 'cold-mist',
-  'dissolving-creature', 'combat-combo'];
+  'dissolving-creature', 'combat-combo', 'bubbles', 'star-warp', 'fireworks', 'confetti', 'fireflies', 'falling-leaves', 'tornado', 'geyser',
+  'torch', 'healing', 'poison-cloud', 'lightning-strike'];
 const live = a => a.emitters.filter(e => e.enabled);
 
 // Upper bound on particles alive at once, following links from the parents.
@@ -27,7 +28,7 @@ function events(asset, e) {
   return { rate, burst };
 }
 
-test('the library holds the 20 benchmark effects and each survives normalizing unchanged', () => {
+test('the library holds the 20 benchmark effects and 12 more and each survives normalizing unchanged', () => {
   assert.deepEqual(VFX_PRESETS.map(p => p.id), IDS);
   for (const p of VFX_PRESETS) {
     assert.deepEqual(normalizeAsset(JSON.parse(JSON.stringify(p))), p, p.id);
@@ -68,7 +69,7 @@ test('collision links have a collider and a colliding parent', () => {
   }
 });
 test('one-shot effects finish, looping effects keep running', () => {
-  const oneShot = ['dust-impact', 'debris-explosion', 'fireball', 'dissolving-creature', 'combat-combo'];
+  const oneShot = ['dust-impact', 'debris-explosion', 'fireball', 'dissolving-creature', 'combat-combo', 'confetti', 'healing', 'lightning-strike'];
   for (const p of VFX_PRESETS) {
     assert.equal(p.loop, !oneShot.includes(p.id), p.id);
     for (const e of p.emitters) {
@@ -92,7 +93,7 @@ test('no two effects share motion, timing, shape, colour or an emitter recipe', 
     }
   }
   const look = VFX_PRESETS.map(p => JSON.stringify([p.materials, p.volumes, p.emitters.map(e => e.render)]));
-  assert.equal(new Set(look).size, 20);
+  assert.equal(new Set(look).size, IDS.length);
   const recipes = VFX_PRESETS.flatMap(p => p.emitters.map(e => JSON.stringify({ ...e, id: '', name: '', seed: 0 })));
   assert.equal(new Set(recipes).size, recipes.length);
   // Together they exercise the whole contract vocabulary.

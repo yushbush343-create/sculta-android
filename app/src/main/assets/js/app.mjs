@@ -27,6 +27,7 @@ import {SCULPT_BRUSH_LIBRARY} from './sculpt-brush-library.mjs';
 import {CUSTOM_BRUSH_STORAGE,createCustomBrush,customBrushNameKey,decodeCustomBrushes,encodeCustomBrushes,addPortableBrush,encodePortableBrush} from './custom-sculpt-brush.mjs';
 import {bindSurface} from './surface.mjs';
 import {bindLibrary} from './library.mjs';
+import {bindStarterModels} from './starter-models.mjs';
 import {bindLandscape} from './landscape.mjs';
 import {bindEffects,loadEffects,effectsFor} from './effects.mjs';
 import { bindCustomRigPreview, refreshCustomRigPreview } from './custom-rig-preview.mjs';
@@ -2390,6 +2391,7 @@ window.addEventListener('sculta-native-pause',()=>{pgEditor?.cancel();disposePgW
 
 bindSurface(()=>viewport,createBase,scheduleCheckpoint,()=>appBusy);
 bindLibrary(()=>viewport,()=>appBusy,scheduleCheckpoint,renderMaterialPanel);
+bindStarterModels(()=>viewport,()=>appBusy,scheduleCheckpoint,renderMaterialPanel);
 motionEventsPanel=mountMotionEvents(el('rig-motion-events-root'),{getState:()=>viewport?.riggedMeshes.get(viewport.selectedObject),playhead:()=>viewport?.animationCurrentTime??0,onChange:()=>{if(viewport){viewport.hasEdits=true;scheduleCheckpoint();}}});
 assetHost=createAssetHost({
  captureMotion:async(kind,name)=>{const {captureMotionFromViewport}=await import('./asset-library-motion.mjs');return captureMotionFromViewport(viewport,{kind,name});},

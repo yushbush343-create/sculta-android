@@ -784,15 +784,15 @@ body.focus-view { overflow:hidden; }
 #landscape #land-create { background:var(--accent); color:#1e1c27; font-weight:700 }
 @media(max-width:360px) { #landscape .sculpt-actions { grid-template-columns:1fr } }
 
-:is(#library,#surface) { font-size:1rem; line-height:1.5; overflow-wrap:anywhere }
-:is(#library,#surface) label { display:block; margin-top:.65rem }
-:is(#library,#surface) :is(input,select,button,textarea) { display:block; width:100%; min-height:48px; padding:.5rem; margin:.3rem 0; color:var(--accent); background:#201e2a; border:1px solid #908bb1; border-radius:.5rem; font-size:1rem }
-:is(#library,#surface) :focus-visible { outline:3px solid var(--accent) }
+:is(#library,#surface,#starter-models) { font-size:1rem; line-height:1.5; overflow-wrap:anywhere }
+:is(#library,#surface,#starter-models) label { display:block; margin-top:.65rem }
+:is(#library,#surface,#starter-models) :is(input,select,button,textarea) { display:block; width:100%; min-height:48px; padding:.5rem; margin:.3rem 0; color:var(--accent); background:#201e2a; border:1px solid #908bb1; border-radius:.5rem; font-size:1rem }
+:is(#library,#surface,#starter-models) :focus-visible { outline:3px solid var(--accent) }
 #asset-status { color:var(--accent) }
 #asset-preview { width:min(100%,224px); border-radius:.5rem }
-:is(#library,#surface) #asset-use:enabled { background:var(--accent); color:#1e1c27 }
-:is(#library,#surface) button:disabled { opacity:.6 }
-@media(max-width:360px) { :is(#library,#surface) .sculpt-actions { grid-template-columns:1fr } }
+:is(#library,#surface,#starter-models) #asset-use:enabled { background:var(--accent); color:#1e1c27 }
+:is(#library,#surface,#starter-models) button:disabled { opacity:.6 }
+@media(max-width:360px) { :is(#library,#surface,#starter-models) .sculpt-actions { grid-template-columns:1fr } }
 #surface #patch-extend { display:inline-block; width:1.3rem; min-height:1.3rem; vertical-align:middle }
 
 
@@ -897,3 +897,6 @@ body.focus-view { overflow:hidden; }
 #gap15-import-cancel[hidden], #gap15-import-progress[hidden] { display:none; }
 #gap15-import-cancel { min-height:44px; }
 #gap15-import-progress { width:100px; max-width:100%; accent-color:var(--accent); }
+#starter-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.5rem }
+#starter-grid button { margin:0; padding:.35rem; font-size:.85rem; line-height:1.25 }
+#starter-grid img { display:block; width:100%; aspect-ratio:1; margin-bottom:.3rem; border-radius:.4rem }

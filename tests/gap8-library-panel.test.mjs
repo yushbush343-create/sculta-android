@@ -33,7 +33,7 @@ function setup({ refuse = false, asset = getPreset('rain') } = {}) {
 
 test('search, tag and favourite filters narrow the list', () => {
   const h = setup();
-  assert.equal(h.cards(), 20);
+  assert.equal(h.cards(), h.library.search().length);
   h.type('Search effects', 'snow'); assert.equal(h.cards(), 1);
   h.type('Search effects', ''); h.type('Tag', 'fire'); assert.equal(h.cards(), h.library.search({ tags: ['fire'] }).length);
   h.type('Tag', ''); h.tap('Favourite Snow'); h.tap('Favourites only');

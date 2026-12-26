@@ -1,0 +1,408 @@
+[
+ {
+  "id": "furniture-armchair",
+  "name": "Armchair",
+  "category": "Furniture",
+  "pack": "furniture",
+  "triangles": 528
+ },
+ {
+  "id": "furniture-couch",
+  "name": "Couch",
+  "category": "Furniture",
+  "pack": "furniture",
+  "triangles": 636
+ },
+ {
+  "id": "furniture-double-bed",
+  "name": "Double bed",
+  "category": "Furniture",
+  "pack": "furniture",
+  "triangles": 540
+ },
+ {
+  "id": "furniture-chair",
+  "name": "Chair",
+  "category": "Furniture",
+  "pack": "furniture",
+  "triangles": 308
+ },
+ {
+  "id": "furniture-table",
+  "name": "Table",
+  "category": "Furniture",
+  "pack": "furniture",
+  "triangles": 168
+ },
+ {
+  "id": "furniture-cabinet",
+  "name": "Cabinet",
+  "category": "Furniture",
+  "pack": "furniture",
+  "triangles": 428
+ },
+ {
+  "id": "furniture-wall-shelf",
+  "name": "Wall shelf",
+  "category": "Furniture",
+  "pack": "furniture",
+  "triangles": 212
+ },
+ {
+  "id": "furniture-floor-lamp",
+  "name": "Floor lamp",
+  "category": "Furniture",
+  "pack": "furniture",
+  "triangles": 320
+ },
+ {
+  "id": "furniture-table-lamp",
+  "name": "Table lamp",
+  "category": "Furniture",
+  "pack": "furniture",
+  "triangles": 392
+ },
+ {
+  "id": "furniture-potted-cactus",
+  "name": "Potted cactus",
+  "category": "Furniture",
+  "pack": "furniture",
+  "triangles": 448
+ },
+ {
+  "id": "kitchen-fridge",
+  "name": "Fridge",
+  "category": "Kitchen and food",
+  "pack": "kitchen",
+  "triangles": 614
+ },
+ {
+  "id": "kitchen-oven",
+  "name": "Oven",
+  "category": "Kitchen and food",
+  "pack": "kitchen",
+  "triangles": 542
+ },
+ {
+  "id": "kitchen-pot-of-stew",
+  "name": "Pot of stew",
+  "category": "Kitchen and food",
+  "pack": "kitchen",
+  "triangles": 612
+ },
+ {
+  "id": "kitchen-burger",
+  "name": "Burger",
+  "category": "Kitchen and food",
+  "pack": "kitchen",
+  "triangles": 1622
+ },
+ {
+  "id": "kitchen-dinner-plate",
+  "name": "Dinner plate",
+  "category": "Kitchen and food",
+  "pack": "kitchen",
+  "triangles": 1196
+ },
+ {
+  "id": "dungeon-barrel",
+  "name": "Barrel",
+  "category": "Dungeon",
+  "pack": "dungeon",
+  "triangles": 561
+ },
+ {
+  "id": "dungeon-keg",
+  "name": "Keg",
+  "category": "Dungeon",
+  "pack": "dungeon",
+  "triangles": 807
+ },
+ {
+  "id": "dungeon-stacked-crates",
+  "name": "Stacked crates",
+  "category": "Dungeon",
+  "pack": "dungeon",
+  "triangles": 1331
+ },
+ {
+  "id": "dungeon-treasure-chest",
+  "name": "Treasure chest",
+  "category": "Dungeon",
+  "pack": "dungeon",
+  "triangles": 1568
+ },
+ {
+  "id": "dungeon-coin-pile",
+  "name": "Coin pile",
+  "category": "Dungeon",
+  "pack": "dungeon",
+  "triangles": 1776
+ },
+ {
+  "id": "dungeon-three-candles",
+  "name": "Three candles",
+  "category": "Dungeon",
+  "pack": "dungeon",
+  "triangles": 198
+ },
+ {
+  "id": "dungeon-wall-torch",
+  "name": "Wall torch",
+  "category": "Dungeon",
+  "pack": "dungeon",
+  "triangles": 278
+ },
+ {
+  "id": "dungeon-long-table",
+  "name": "Long table",
+  "category": "Dungeon",
+  "pack": "dungeon",
+  "triangles": 280
+ },
+ {
+  "id": "dungeon-stone-pillar",
+  "name": "Stone pillar",
+  "category": "Dungeon",
+  "pack": "dungeon",
+  "triangles": 761
+ },
+ {
+  "id": "dungeon-green-bottle",
+  "name": "Green bottle",
+  "category": "Dungeon",
+  "pack": "dungeon",
+  "triangles": 144
+ },
+ {
+  "id": "adventurers-sword",
+  "name": "Sword",
+  "category": "Weapons and gear",
+  "pack": "adventurers",
+  "triangles": 300
+ },
+ {
+  "id": "adventurers-battle-axe",
+  "name": "Battle axe",
+  "category": "Weapons and gear",
+  "pack": "adventurers",
+  "triangles": 508
+ },
+ {
+  "id": "adventurers-round-shield",
+  "name": "Round shield",
+  "category": "Weapons and gear",
+  "pack": "adventurers",
+  "triangles": 284
+ },
+ {
+  "id": "adventurers-magic-staff",
+  "name": "Magic staff",
+  "category": "Weapons and gear",
+  "pack": "adventurers",
+  "triangles": 440
+ },
+ {
+  "id": "adventurers-open-spellbook",
+  "name": "Open spellbook",
+  "category": "Weapons and gear",
+  "pack": "adventurers",
+  "triangles": 292
+ },
+ {
+  "id": "adventurers-crossbow",
+  "name": "Crossbow",
+  "category": "Weapons and gear",
+  "pack": "adventurers",
+  "triangles": 584
+ },
+ {
+  "id": "city-small-building",
+  "name": "Small building",
+  "category": "City",
+  "pack": "city",
+  "triangles": 828
+ },
+ {
+  "id": "city-tall-building",
+  "name": "Tall building",
+  "category": "City",
+  "pack": "city",
+  "triangles": 1118
+ },
+ {
+  "id": "city-car",
+  "name": "Car",
+  "category": "City",
+  "pack": "city",
+  "triangles": 1222
+ },
+ {
+  "id": "city-taxi",
+  "name": "Taxi",
+  "category": "City",
+  "pack": "city",
+  "triangles": 1256
+ },
+ {
+  "id": "city-street-light",
+  "name": "Street light",
+  "category": "City",
+  "pack": "city",
+  "triangles": 176
+ },
+ {
+  "id": "city-traffic-light",
+  "name": "Traffic light",
+  "category": "City",
+  "pack": "city",
+  "triangles": 508
+ },
+ {
+  "id": "city-fire-hydrant",
+  "name": "Fire hydrant",
+  "category": "City",
+  "pack": "city",
+  "triangles": 180
+ },
+ {
+  "id": "city-park-bench",
+  "name": "Park bench",
+  "category": "City",
+  "pack": "city",
+  "triangles": 44
+ },
+ {
+  "id": "medieval-castle",
+  "name": "Castle",
+  "category": "Village and nature",
+  "pack": "medieval",
+  "triangles": 5659
+ },
+ {
+  "id": "medieval-cottage",
+  "name": "Cottage",
+  "category": "Village and nature",
+  "pack": "medieval",
+  "triangles": 1011
+ },
+ {
+  "id": "medieval-windmill",
+  "name": "Windmill",
+  "category": "Village and nature",
+  "pack": "medieval",
+  "triangles": 2653
+ },
+ {
+  "id": "medieval-well",
+  "name": "Well",
+  "category": "Village and nature",
+  "pack": "medieval",
+  "triangles": 726
+ },
+ {
+  "id": "medieval-canopy",
+  "name": "Canopy",
+  "category": "Village and nature",
+  "pack": "medieval",
+  "triangles": 86
+ },
+ {
+  "id": "medieval-tree",
+  "name": "Tree",
+  "category": "Village and nature",
+  "pack": "medieval",
+  "triangles": 50
+ },
+ {
+  "id": "medieval-group-of-trees",
+  "name": "Group of trees",
+  "category": "Village and nature",
+  "pack": "medieval",
+  "triangles": 864
+ },
+ {
+  "id": "medieval-rock",
+  "name": "Rock",
+  "category": "Village and nature",
+  "pack": "medieval",
+  "triangles": 40
+ },
+ {
+  "id": "halloween-jack-o-lantern",
+  "name": "Jack-o-lantern",
+  "category": "Spooky",
+  "pack": "halloween",
+  "triangles": 374
+ },
+ {
+  "id": "halloween-lantern",
+  "name": "Lantern",
+  "category": "Spooky",
+  "pack": "halloween",
+  "triangles": 264
+ },
+ {
+  "id": "halloween-gravestone",
+  "name": "Gravestone",
+  "category": "Spooky",
+  "pack": "halloween",
+  "triangles": 271
+ },
+ {
+  "id": "halloween-coffin",
+  "name": "Coffin",
+  "category": "Spooky",
+  "pack": "halloween",
+  "triangles": 316
+ },
+ {
+  "id": "halloween-dead-tree",
+  "name": "Dead tree",
+  "category": "Spooky",
+  "pack": "halloween",
+  "triangles": 216
+ },
+ {
+  "id": "halloween-skull",
+  "name": "Skull",
+  "category": "Spooky",
+  "pack": "halloween",
+  "triangles": 344
+ },
+ {
+  "id": "space-lander",
+  "name": "Lander",
+  "category": "Space",
+  "pack": "space",
+  "triangles": 1464
+ },
+ {
+  "id": "space-space-truck",
+  "name": "Space truck",
+  "category": "Space",
+  "pack": "space",
+  "triangles": 1118
+ },
+ {
+  "id": "space-base-module",
+  "name": "Base module",
+  "category": "Space",
+  "pack": "space",
+  "triangles": 586
+ },
+ {
+  "id": "space-solar-panel",
+  "name": "Solar panel",
+  "category": "Space",
+  "pack": "space",
+  "triangles": 118
+ },
+ {
+  "id": "space-wind-turbine",
+  "name": "Wind turbine",
+  "category": "Space",
+  "pack": "space",
+  "triangles": 632
+ }
+]
