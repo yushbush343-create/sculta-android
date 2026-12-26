@@ -5,7 +5,8 @@ import { NODE_TYPES, validateGraph } from './vfx-graph.mjs';
 import { GRAPH_EXAMPLES } from './vfx-graph-examples.mjs';
 import { VFX_PRESETS, getPreset } from './vfx-presets.mjs';
 import { packVfx, unpackVfxPackage } from './vfx-roblox.mjs';
-import { createRuntime, effectBounds } from './vfx-runtime.mjs';
+import { createRuntime, effectBounds, glowLight } from './vfx-runtime.mjs';
+import { visibleBounds } from './visible-bounds.mjs';
 import { createVfxLibrary } from './vfx-library.mjs';
 import { mountLibrary } from './vfx-library-panel.mjs';
 import { renderVfxThumbnail } from './vfx-library-thumbnail.mjs';
@@ -38,7 +39,7 @@ export function bindVfxPanel(getViewport, onChanged, save) {
   if (!panel) return null;
   const el = id => document.getElementById(`vfx-${id}`);
   const status = text => { el('status').textContent = text; };
-  let runtime = null, preview = null, editor = null, library = null, raf = 0, transport = null, scaled = null, baking = null, soundStudio = null, eventPanel = null, characterPanel=null;
+  let runtime = null, preview = null, editor = null, library = null, raf = 0, transport = null, scaled = null, glow = null, baking = null, soundStudio = null, eventPanel = null, characterPanel=null;
   let choice = readQuality(localStorage);
   const audio = createSfxAudio();
   let codecAbort=null;
@@ -82,17 +83,20 @@ export function bindVfxPanel(getViewport, onChanged, save) {
 
   const pacer = createPacer(document, { start: choice.profile, auto: choice.auto, frameCap: choice.frameCap, onProfile: () => start(true), onPause: silence });
 
-  // Point the camera at a newly chosen effect, and give the user's view back when the panel closes.
+  // Point the camera at a newly chosen effect and the model it belongs to, and give the user's view back when the panel closes.
   let framed = null, saved = null;
   function frameEffect(view, asset) {
     const key = frameKey(asset);
     if (framed === key) return;
     framed = key;
-    const { camera, controls } = view, { center, radius } = effectBounds(asset, view.scene);
+    const { camera, controls } = view, effect = effectBounds(asset, view.scene);
+    const area = new THREE.Sphere(new THREE.Vector3(...effect.center), effect.radius), model = view.modelRoot && visibleBounds(view.modelRoot);
+    if (model && !model.isEmpty()) area.union(model.getBoundingSphere(new THREE.Sphere()));
+    const { center, radius } = area;
     saved ??= { view, position: camera.position.clone(), target: controls.target.clone(), maxDistance: controls.maxDistance, far: camera.far };
     const distance = radius / Math.sin(camera.fov * Math.PI / 360) / Math.min(1, camera.aspect) * .9;
     const direction = camera.position.clone().sub(controls.target).normalize();
-    controls.target.set(...center);
+    controls.target.copy(center);
     camera.position.copy(controls.target).addScaledVector(direction, distance);
     controls.maxDistance = Math.max(controls.maxDistance, distance * 4);
     camera.far = Math.max(camera.far, distance * 20);
@@ -116,6 +120,8 @@ export function bindVfxPanel(getViewport, onChanged, save) {
     pacer.resetClock();
     runtime?.dispose();
     runtime = null;
+    glow?.removeFromParent();
+    glow = null;
     scaled?.();
     scaled = null;
   }
@@ -150,6 +156,8 @@ export function bindVfxPanel(getViewport, onChanged, save) {
       }
       scale(view, applyProfile(asset, pacer.profile).settings.renderScale);
       frameEffect(view, asset);
+      // Always in the scene while playing: adding or hiding a light rebuilds every material's shader.
+      view.scene.add(glow = new THREE.PointLight(0xffffff, 0));
       status('');
     } catch (error) { status(error.message); return; }
     let lastDiagnostic = -Infinity;
@@ -162,6 +170,8 @@ export function bindVfxPanel(getViewport, onChanged, save) {
         if (pacer.paused) return;
         transport.refresh();
         runtime.frame(dt);
+        const light = glowLight(runtime.sim);
+        glow.position.set(...light.position); glow.color.setRGB(...light.color); glow.intensity = light.intensity;
         if(syncPcm){const info=modelInfo();modelSync.update({playing:info.playing&&audioRequested&&!blocked(),position:info.time,duration:info.duration,clip:info.clip,pcm:syncPcm,now,loop:info.loop});}
         pacer.end();
         if (now - lastDiagnostic >= 750) {
