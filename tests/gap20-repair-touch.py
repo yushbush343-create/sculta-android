@@ -1,0 +1,74 @@
+"""G20.02 and G20.03 by touch and MCP at 390 x 844. An optional folder gets pictures."""
+import base64, functools, http.server, json, os, shutil, sys, threading
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+assets = Path(__file__).resolve().parents[1] / 'app/src/main/assets'
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args): pass
+server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Handler, directory=str(assets)))
+threading.Thread(target=server.serve_forever, daemon=True).start()
+folder = Path(sys.argv[1]) if len(sys.argv) > 1 else None
+if folder: folder.mkdir(parents=True, exist_ok=True)
+with sync_playwright() as p:
+    browser = p.chromium.launch(executable_path=os.getenv('CHROMIUM_EXECUTABLE_PATH') or shutil.which('chromium'), args=['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--no-sandbox'])
+    page = browser.new_page(viewport={'width': 390, 'height': 844}, has_touch=True, device_scale_factor=2)
+    page.set_default_timeout(60000); errors = []
+    page.on('pageerror', lambda e: errors.append(str(e))); page.on('dialog', lambda d: d.accept())
+    page.goto(f'http://127.0.0.1:{server.server_port}/index.html?workspace=all')
+    page.wait_for_selector('#run-button:enabled'); page.wait_for_selector('.scene-item')
+    page.evaluate('window.NativeBridge={completeMcpRequest:(id,data)=>window.result=JSON.parse(data)}')
+    def call(name, args=None, ok=True):
+        page.evaluate("([n,a])=>{window.result=null;window.__scultaMcpDispatch('sculta_'+n,a,'test')}", [name, args or {}])
+        page.wait_for_function('()=>window.result!==null')
+        r = page.evaluate('window.result'); assert r['ok'] == ok, (name, r)
+        return r.get('result') if ok else r['error']
+    mode = lambda m: page.evaluate("m=>{const s=document.querySelector('#mcp-access');s.value=m;s.dispatchEvent(new Event('change',{bubbles:true}))}", m)
+    page.locator('#preflight > summary').tap(); page.locator('#quality > summary').tap()
+    page.evaluate("()=>document.querySelectorAll('#quality details').forEach(d=>d.open=true)")
+    def press(name):
+        page.locator('#q-' + name).tap(); page.locator('#q-' + name + ':enabled').wait_for(state='attached')
+        return page.locator('#q-output').inner_text()
+    def picture(name):
+        if folder: page.locator('#viewport canvas, canvas').first.scroll_into_view_if_needed(); page.wait_for_timeout(300); page.screenshot(path=str(folder / name))
+    # Break the first mesh: turn every fifth face, repeat one, collapse one.
+    page.evaluate("""()=>{const v=__gap14.view();v.selectObject(v.sceneItems.find(i=>i.type==='Mesh').id);const g=v.selectedObject.geometry,x=[...g.index.array];
+      for(let i=0;i<x.length;i+=15)[x[i+1],x[i+2]]=[x[i+2],x[i+1]];x.push(...x.slice(3,6),x[0],x[0],x[1]);g.setIndex(x);g.clearGroups();window.broken=x}""")
+    same = lambda: page.evaluate("()=>{const x=[...__gap14.view().selectedObject.geometry.index.array];return x.length===broken.length&&x.every((n,i)=>n===broken[i])}")
+    r = json.loads(press('mend')); print(r['done'], r['kept'], r['needsYou'])
+    assert r['done']['duplicatesRemoved'] == 1 and r['done']['collapsedRemoved'] == 1 and r['done']['facesFlipped'] > 0
+    assert r['after']['windingEdges'] == 0 and r['after']['openEdges'] <= r['before']['openEdges']
+    assert same() and page.locator('#q-images img').count() == 2
+    if folder:
+        page.locator('#q-images').scroll_into_view_if_needed(); page.screenshot(path=str(folder / 'repair-preview.png'))
+    press('cancel'); assert same() and page.locator('#q-actions').is_hidden()
+    press('mend'); press('apply'); assert not same()
+    page.evaluate("()=>{window.fixed=[...__gap14.view().selectedObject.geometry.index.array]}")
+    mode('always'); call('undo'); assert same(); call('redo'); assert not same()
+    assert page.evaluate("()=>[...__gap14.view().selectedObject.geometry.index.array].join()===fixed.join()")
+    call('undo'); mode('read'); assert call('ai_inspect_repair_plan')['done']['facesFlipped'] > 0 and same()
+    call('ai_inspect_repair_apply', ok=False); assert same()
+    mode('always'); done = call('ai_inspect_repair_apply'); assert done['applied'] and not same()
+    assert call('ai_inspect_repair_apply')['applied'] is False
+    # Save, reopen, still clean.
+    page.evaluate('''async()=>{const {bytesToBase64}=await import('./js/core.mjs');const b=await __gap14.context.export('scultaproject');
+      window.onNativeImport('repair.scultaproject','',bytesToBase64(b instanceof Uint8Array?b:new Uint8Array(b)))}''')
+    page.wait_for_timeout(2500); page.evaluate("()=>{const v=__gap14.view();v.selectObject(v.sceneItems.find(i=>i.type==='Mesh').id)}")
+    again = call('ai_inspect_repair_plan'); print('reopened', again['changed'], again['after']); assert not again['changed'] and again['after']['windingEdges'] == 0
+    # Edge flow and bending on a real rigged character.
+    call('ai_create_character', {'type': 'human', 'replace': True})
+    page.evaluate("()=>{const v=__gap14.view();let m;v.modelRoot.traverse(o=>{if(o.isSkinnedMesh&&(!m||o.geometry.attributes.position.count>m.geometry.attributes.position.count))m=o});v.selectObject(m.id)}")
+    print(page.evaluate("()=>__gap14.view().selectedObject.skeleton.bones.map(b=>b.name).join()"))
+    t = json.loads(press('flow')); print('quads', round(t['quadShare'], 2), 'poles', t['poles']['count'], [(j['joint'], j['loops']) for j in t['joints']][:20])
+    assert t['joints']; picture('edge-flow.png')
+    pose = lambda: page.evaluate("()=>JSON.stringify(__gap14.view().selectedObject.skeleton.bones.map(b=>b.quaternion.toArray()))")
+    was = pose()
+    page.locator('#q-bend-pose').select_option('Elbow bend'); b = json.loads(press('bend')); print({k: b[k] for k in b if k != 'bones'}); picture('bend.png')
+    assert pose() == was and b['edges'] > 100
+    lines = lambda: page.evaluate("()=>{let n=0;__gap14.view().scene.children.forEach(o=>{if(o.isLineSegments&&o.renderOrder===9998)n++});return n}")
+    assert lines() == 1; press('clear'); assert lines() == 0
+    m = call('ai_inspect_topology', {'pose': 'Squat'}); assert m['bend']['pose'] == 'Squat' and 'lines' not in m['bend'] and len(json.dumps(m)) < 60000
+    assert page.locator('#q-mend').bounding_box()['height'] >= 44
+    assert not errors, errors
+    browser.close()
+server.shutdown(); print('gap20 repair and edge flow: PASS')
