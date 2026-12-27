@@ -465,7 +465,7 @@ const simTool = (run) => (ctx, args = {}) => {
 export const PHYSICS_MCP_TOOLS = Object.freeze([
   {
     name: 'sculta_phys_sim_start',
-    description: "Run jelly, cloth, liquid or tearing fabric on the visible model. soft: the model (or selected part) falls as jelly. cloth: a sheet drapes over it. liquid: liquid pours on it, or into it if it is hollow. tear: stretchy fabric that rips when pulled; then use sculta_phys_sim_rip. cloth, liquid and tear also work on a rigged model in its current pose. Shows a preview; the model itself stays unchanged. Then use sculta_phys_sim_step, sculta_render to look, and sculta_phys_sim_end.",
+    description: "Run jelly, cloth, liquid or tearing fabric on the visible model. soft: the model (or selected part) falls as jelly. cloth: a sheet drapes over it. liquid: liquid pours on it, or into it if it is hollow. tear: stretchy fabric that rips when pulled; then use sculta_phys_sim_rip. cloth and liquid also work on a rigged model in its current pose; tight tear fabric is put on in its rest pose, and the pose comes back after. Shows a preview; the model itself stays unchanged. Then use sculta_phys_sim_step, sculta_render to look, and sculta_phys_sim_end.",
     inputSchema: {"type": "object", "properties": {"kind": {"type": "string", "enum": ["soft", "cloth", "liquid", "tear"]}, "shape": {"type": "string", "enum": ["wrap", "curtain"], "description": "tear only: skin-tight around the model, or hanging in front of it"}, "color": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "tear only"}, "what": {"type": "string", "enum": ["whole", "selected"], "description": "soft and tear: which part"}, "softness": {"type": "number", "minimum": 0, "maximum": 1, "description": "soft only"}, "lift": {"type": "number", "minimum": 0, "maximum": 3, "description": "soft only, in model sizes"}, "fabric": {"type": "string", "enum": ["silk", "cotton", "denim", "leather", "canvas", "tights", "rubber", "paper"], "description": "cloth: silk, cotton, denim, leather, canvas. tear: tights, cotton, denim, rubber, paper"}, "size": {"type": "number", "minimum": 0.3, "maximum": 3, "description": "cloth or curtain width in model sizes"}, "wind": {"type": "number", "minimum": 0, "maximum": 20, "description": "cloth only"}, "liquid": {"type": "string", "enum": ["water", "honey", "slime", "chocolate", "lava"]}, "amount": {"type": "string", "enum": ["small", "medium", "large"], "description": "liquid only"}, "aim": {"type": "string", "enum": ["middle", "selected"], "description": "liquid only: pour over the middle or the selected part"}}, "required": ["kind"]},
     handler: simTool((sim, { kind, ...args }, ctx) => ctx.startSim(kind, args))
   },
@@ -483,9 +483,9 @@ export const PHYSICS_MCP_TOOLS = Object.freeze([
   },
   {
     name: 'sculta_phys_sim_end',
-    description: "Finish the preview. keep true makes the result real as undoable edits (bent model, new cloth, fabric or liquid part); keep false throws it away.",
-    inputSchema: {"type": "object", "properties": {"keep": {"type": "boolean"}}, "required": ["keep"]},
-    handler: simTool((sim, args) => sim.end(args.keep === true))
+    description: "Finish the preview. keep true makes the result real as undoable edits (bent model, new cloth, fabric or liquid part); On a rigged model, kept cloth and tight fabric follow its bones. animate true with keep turns the last 8 seconds into an animation instead of one still shape; not for rigged models. keep false throws it away.",
+    inputSchema: {"type": "object", "properties": {"keep": {"type": "boolean"}, "animate": {"type": "boolean"}}, "required": ["keep"]},
+    handler: simTool((sim, args) => sim.end(args.keep === true, { animate: args.animate === true }))
   },
   {
     name: 'sculta_phys_break_model',
@@ -1665,7 +1665,8 @@ export function registerPhysicsPanel(host) {
         else { host.sim.play((error) => setStatus(error.message)); setStatus('Running.'); }
       }],
       ['sim-back-btn', 'Put back', () => { host.sim.end(false); setStatus('The model is as it was.'); }],
-      ['sim-keep-btn', 'Keep', () => { setStatus(kept(host.sim.end(true).undoSteps)); }]
+      ['sim-keep-btn', 'Keep', () => { const r = host.sim.end(true); setStatus(kept(r.undoSteps) + (r.follows ? ' It follows the character.' : '')); }],
+      ['sim-film-btn', 'Keep as animation', () => { const r = host.sim.end(true, { animate: true }); setStatus(`${r.seconds} seconds are now an animation. Press Play above. ${kept(1)}`); }]
     ]);
     return box;
   }

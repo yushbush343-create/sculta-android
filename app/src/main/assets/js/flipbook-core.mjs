@@ -29,12 +29,24 @@ export function frameOf(f) {
   return {hold:Math.round(within(f.hold??1,1,FLIP_LIMITS.hold,'Hold')),strokes:f.strokes.map(stroke),...(f.sound?{sound:f.sound}:{})};
 }
 export const newFlipbook=()=>({version:1,fps:12,page:'wide',paper:'#ffffff',frames:[{hold:1,strokes:[]}]});
-export const isEmpty=book=>book.frames.every(f=>!f.strokes.length&&!f.sound);
+export const isEmpty=book=>!book.music&&book.frames.every(f=>!f.strokes.length&&!f.sound);
+/** Your own sound under the whole film: 16-bit mono at MUSIC.rate, as base64 so it saves with the project. */
+export const MUSIC={rate:16000,seconds:60};
+export function packMusic(samples,name='Sound') {
+  const pcm=new Uint8Array(2*Math.min(samples.length,MUSIC.rate*MUSIC.seconds)),view=new DataView(pcm.buffer);let text='';
+  for(let i=0;i<pcm.length/2;i++) view.setInt16(2*i,Math.round(Math.max(-1,Math.min(1,samples[i]))*32767),true);
+  for(let i=0;i<pcm.length;i+=8192) text+=String.fromCharCode(...pcm.subarray(i,i+8192));
+  return musicOf({name:String(name).slice(0,80),data:btoa(text)});
+}
+function musicOf(m) {
+  check(m&&typeof m==='object'&&typeof m.name==='string'&&m.name.length<=80&&typeof m.data==='string'&&m.data.length>0&&m.data.length<=Math.ceil(2*MUSIC.rate*MUSIC.seconds/3)*4&&m.data.length%4===0&&/^[A-Za-z0-9+/]+={0,2}$/.test(m.data),'The sound in this flipbook is broken or too long.');
+  return {name:m.name,data:m.data};
+}
 export function normalizeFlipbook(input) {
   check(input&&typeof input==='object'&&input.version===1,'This flipbook is from another version.');
   check(Object.hasOwn(PAGES,input.page),'Choose a page: '+Object.keys(PAGES).join(', ')+'.'); check(HEX.test(input.paper),'Color looks like #ff8800.');
   check(Array.isArray(input.frames)&&input.frames.length>=1&&input.frames.length<=FLIP_LIMITS.frames,`Use 1 to ${FLIP_LIMITS.frames} frames.`);
-  return limit({version:1,fps:Math.round(within(input.fps,1,30,'Frames per second')),page:input.page,paper:input.paper.toLowerCase(),frames:input.frames.map(frameOf)});
+  return limit({version:1,fps:Math.round(within(input.fps,1,30,'Frames per second')),page:input.page,paper:input.paper.toLowerCase(),frames:input.frames.map(frameOf),...(input.music?{music:musicOf(input.music)}:{})});
 }
 export function limit(book) {
   check(book.frames.length>=1&&book.frames.length<=FLIP_LIMITS.frames,`Use 1 to ${FLIP_LIMITS.frames} frames.`);
@@ -169,7 +181,7 @@ export function showKeys(spans,total,fps,position) {
 const heard=new Map();
 /** All sounds of the film mixed into one mono track as long as the film, or null when there are none. */
 export function soundtrack(book,rate=22050) {
-  if(!book.frames.some(f=>f.sound)) return null;
+  if(!book.music&&!book.frames.some(f=>f.sound)) return null;
   const left=new Float32Array(Math.round(timeline(book).length/book.fps*rate));let tick=0;
   for(const f of book.frames) {
     if(f.sound) {
@@ -177,6 +189,10 @@ export function soundtrack(book,rate=22050) {
       const samples=heard.get(f.sound),from=Math.round(tick/book.fps*rate); for(let i=0;i<samples.length&&from+i<left.length;i++) left[from+i]+=samples[i];
     }
     tick+=f.hold;
+  }
+  if(book.music) {
+    const pcm=atob(book.music.data),n=pcm.length>>1,at=i=>i<n?((pcm.charCodeAt(2*i)|pcm.charCodeAt(2*i+1)<<8)<<16>>16)/32768:0;
+    for(let i=0;i<left.length;i++) { const t=i*MUSIC.rate/rate,k=Math.floor(t); if(k>=n) break; left[i]+=at(k)+(at(k+1)-at(k))*(t-k); }
   }
   for(let i=0;i<left.length;i++) left[i]=Math.max(-1,Math.min(1,left[i]));
   return {left,rate};

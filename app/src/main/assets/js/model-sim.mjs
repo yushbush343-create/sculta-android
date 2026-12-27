@@ -8,8 +8,12 @@ import { extractLiquidSurface } from './liquid-surface.mjs';
 import { number, readModel } from './physics-model.mjs';
 import { createTear, TEAR_FABRICS } from './tear-sim.mjs';
 import { bindTearTouch } from './tear-touch.mjs';
+import { restPose, skinToBody, wearer } from './skin-follow.mjs';
+import { showKeys } from './flipbook-core.mjs';
 
 export const SIM_KINDS = Object.freeze(['soft', 'cloth', 'liquid', 'tear']);
+/** The last seconds of every simulation are remembered, so they can become an animation. */
+export const FILM = Object.freeze({ seconds: 8, fps: 12, triangles: 300000 });
 export const TEAR_TOOLS = Object.freeze(['pull', 'cut', 'hole']);
 export const LIQUIDS = Object.freeze({
   water: { color: 0x4aa8e8, opacity: 0.72, roughness: 0.05, viscosity: 0.04 },
@@ -135,7 +139,7 @@ function tearSim(model, args) {
   if (color !== null && !/^#[0-9a-f]{6}$/i.test(color)) throw new TypeError('color must look like #2a211f.');
   const fabric = createTear(model.parts, { fabric: pick(args.fabric, TEAR_FABRICS, 'fabric', 'tights'), shape: pick(args.shape, ['wrap', 'curtain'], 'shape', 'wrap'), what: pick(args.what, ['whole', 'selected'], 'what', 'whole'), size: number(args.size, 0.3, 3, 'size', 1.2) }), { look } = fabric;
   const dress = (s) => [{ ...s, name: `${fabric.fabric} fabric`, material: { color: color ?? look.color, roughness: look.roughness, transparent: look.opacity < 1, opacity: look.opacity, side: THREE.DoubleSide } }];
-  return { fabric, step: () => fabric.step(DT), surfaces: () => dress(fabric.surface()), final: () => dress(fabric.final()), info: fabric.info };
+  return { fabric, worn: args.shape !== 'curtain', step: () => fabric.step(DT), surfaces: () => dress(fabric.surface()), final: () => dress(fabric.final()), info: fabric.info };
 }
 const MAKE = { soft: softSim, cloth: clothSim, liquid: liquidSim, tear: tearSim };
 
@@ -150,6 +154,7 @@ export function createModelSim(getViewport) {
     if (!run) return;
     halt();
     run.unbind?.();
+    run.unpose?.();
     for (const [o, mask] of run.hidden) o.layers.mask = mask;
     for (const { mesh, own } of run.shown.values()) { mesh.removeFromParent(); mesh.geometry.dispose(); if (own) mesh.material.dispose(); }
     const { viewport } = run;
@@ -189,20 +194,67 @@ export function createModelSim(getViewport) {
   }
   const worldBounds = () => { const f = run.sim.final()[0].positions; if (!f.length) return null; const b = new THREE.Box3().setFromArray(run.space.out(f)); return { min: b.min.toArray(), max: b.max.toArray() }; };
   const status = () => ({ kind: run.kind, seconds: Math.round(run.time * 100) / 100, playing: run.playing, ...run.sim.info(), ...(run.sim.fabric && { bounds: worldBounds() }) });
-  const advance = () => { run.sim.step(); run.time += DT; };
+  const film = () => {
+    const last = run.film.at(-1);
+    if (last && run.time - last.time < 1 / FILM.fps - 1e-6) return;
+    run.film.push({ time: run.time, surfaces: (run.sim.final?.() ?? run.sim.surfaces()).map((s) => ({ ...s, positions: s.positions.slice() })) });
+    if (run.film.length > FILM.seconds * FILM.fps) run.film.shift();
+  };
+  const advance = () => { run.sim.step(); run.time += DT; film(); };
+  /** Each remembered moment becomes a part that shows for its own time, the same way the flipbook plays. */
+  function keepFilm() {
+    const { viewport, space, kind, parts } = run, root = viewport.modelRoot;
+    if (viewport.riggedMeshes?.size) throw Error('This model moves with its own bones. Use Keep, so the fabric follows it.');
+    if (kind === 'soft' && changed()) throw Error('The model changed during the simulation. Put it back and start again.');
+    if (kind === 'soft' && parts.some(({ mesh }) => viewport.animationTracks?.has(viewport.animationObjectId(mesh)) || mesh.children.some((c) => c.isMesh && !c.userData.componentOverlay))) throw Error('A part that moves or holds other parts cannot be animated this way. Use Keep.');
+    let shots = run.film.filter((f) => f.surfaces.length);
+    if (shots.length < 2) throw Error('Let it run for a moment first.');
+    const size = (f) => f.surfaces.reduce((s, x) => s + (x.part ?? x).indices.length / 3, 0), total = shots.reduce((s, f) => s + size(f), 0), skip = Math.ceil(total / FILM.triangles);
+    if (skip > 4) throw Error('This is too detailed to animate. Reduce the model, or stop sooner.');
+    const end = shots.at(-1).time + 1 / FILM.fps, start = shots[0].time;
+    shots = shots.filter((_, i) => i % skip === 0);
+    root.updateWorldMatrix(true, false);
+    const inverse = root.matrixWorld.clone().invert(), box = new THREE.Box3(), made = [], removed = [], looks = new Map();
+    shots.forEach((shot, i) => shot.surfaces.forEach((s, k) => {
+      const g = new THREE.BufferGeometry(), from = s.part?.mesh;
+      if (from) { for (const [name, a] of Object.entries(from.geometry.attributes)) if (!['position', 'normal', 'tangent'].includes(name)) g.setAttribute(name, a.clone()); for (const { start: a, count, materialIndex } of from.geometry.groups) g.addGroup(a, count, materialIndex); if (i === 0) removed.push(from); }
+      else if (s.uvs) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(s.uvs), 2));
+      g.setAttribute('position', new THREE.BufferAttribute(space.out(s.positions), 3)); g.setIndex(new THREE.BufferAttribute(Uint32Array.from((s.part ?? s).indices), 1));
+      g.applyMatrix4(inverse); g.computeVertexNormals(); g.computeBoundingBox(); box.union(g.boundingBox);
+      if (!looks.has(k)) looks.set(k, from ? from.material : new THREE.MeshStandardMaterial(s.material));
+      const look = looks.get(k), mesh = new THREE.Mesh(g, Array.isArray(look) ? look.map((m) => m.clone()) : look.clone());
+      mesh.name = `${from?.name || s.name || kind}_${i + 1}_${mesh.uuid.slice(0, 8)}`;
+      made.push({ mesh, from: i ? shot.time - start : 0, to: i + 1 < shots.length ? shots[i + 1].time - start : end - start });
+    }));
+    const c = box.getCenter(new THREE.Vector3()), tracks = [], position = c.toArray(), seconds = end - start;
+    for (const { mesh, from, to } of made) {
+      mesh.geometry.translate(-c.x, -c.y, -c.z); mesh.position.copy(c); mesh.scale.setScalar(from ? 1e-5 : 1);
+      tracks.push({ objectId: viewport.animationObjectId(mesh, true), keyframes: showKeys([[from, to]], seconds, 1, position), step: true });
+    }
+    stop();
+    viewport.stopAnimation(); viewport.swapMeshes(removed, made.map((m) => m.mesh), tracks); viewport.seekAnimation(0);
+    return { kept: true, animated: true, undoSteps: 1, frames: shots.length, seconds: Math.round(seconds * 100) / 100 };
+  }
+  const changed = () => run.parts.some(({ mesh, at, version, matrix }) => mesh.geometry.getAttribute('position') !== at || at.version !== version || !mesh.matrixWorld.equals(matrix));
   const api = {
     get active() { return Boolean(run); },
     get playing() { return Boolean(run?.playing); },
     start(kind, args = {}) {
       pick(kind, SIM_KINDS, 'kind');
       stop();
-      const viewport = getViewport(), model = readModel(viewport, { posed: kind !== 'soft' }), space = tidySpace(model.bounds, model.bounds.min.y);
-      if (kind === 'soft') for (const p of model.parts) if (viewport.modifierStacks?.get(p.mesh.uuid)?.length) throw Error('Apply or remove the modifiers first.');
-      for (const p of model.parts) p.positions = space.into(p.positions);
-      const sim = MAKE[kind](model, args);
-      run = { kind, viewport, root: viewport.modelRoot, space, sim, time: 0, playing: false, frame: 0, shown: new Map(), hidden: [], parts: model.parts.map(({ mesh }) => ({ mesh, at: mesh.geometry.getAttribute('position'), version: mesh.geometry.getAttribute('position').version, matrix: mesh.matrixWorld.clone() })) };
+      const viewport = getViewport();
+      readModel(viewport, { posed: kind !== 'soft' }); // refuse before any bone moves
+      const body = kind === 'tear' && args.shape !== 'curtain' ? wearer(viewport.modelRoot) : null, unpose = body ? restPose(body) : null;
+      try {
+        const model = readModel(viewport, { posed: kind !== 'soft' }), space = tidySpace(model.bounds, model.bounds.min.y);
+        if (kind === 'soft') for (const p of model.parts) if (viewport.modifierStacks?.get(p.mesh.uuid)?.length) throw Error('Apply or remove the modifiers first.');
+        for (const p of model.parts) p.positions = space.into(p.positions);
+        run = { unpose, kind, viewport, root: viewport.modelRoot, space, sim: MAKE[kind](model, args), time: 0, film: [], playing: false, frame: 0, shown: new Map(), hidden: [], parts: model.parts.map(({ mesh }) => ({ mesh, at: mesh.geometry.getAttribute('position'), version: mesh.geometry.getAttribute('position').version, matrix: mesh.matrixWorld.clone() })) };
+      } catch (error) { unpose?.(); throw error; }
       viewport.modelSim = api;
+      film();
       show();
+      const { sim, space } = run;
       if (sim.fabric) run.unbind = bindTearTouch({ viewport, fabric: sim.fabric, mesh: () => run?.shown.get(0)?.mesh, into: space.into, tool: () => tool, onChange: () => { if (run && !run.playing) show(); } });
       // Layers hide the original from the camera only, so saves and exports still hold the real model.
       if (kind === 'soft') for (const { part } of sim.surfaces()) { run.hidden.push([part.mesh, part.mesh.layers.mask]); part.mesh.layers.mask = 0; }
@@ -251,13 +303,15 @@ export function createModelSim(getViewport) {
     },
     pause() { check(); halt(); return status(); },
     stop,
-    /** keep: soft bends the real parts, cloth and liquid become new parts. Returns how many undo steps that made. */
-    end(keep) {
+    /** keep: soft bends the real parts, cloth and liquid become new parts that follow a rigged body. animate keeps the last seconds as an animation. Returns how many undo steps that made. */
+    end(keep, { animate = false } = {}) {
       check(); halt();
       if (!keep) { stop(); return { kept: false, undoSteps: 0 }; }
+      if (animate) return keepFilm();
       const { viewport, space, sim, kind } = run, surfaces = sim.final?.() ?? sim.surfaces(), inverse = new THREE.Matrix4(), v = new THREE.Vector3();
+      let follows = false;
       if (!surfaces[0]?.indices?.length && !surfaces[0]?.part) throw Error('There is nothing to keep yet.');
-      if (kind === 'soft' && run.parts.some(({ mesh, at, version, matrix }) => mesh.geometry.getAttribute('position') !== at || at.version !== version || !mesh.matrixWorld.equals(matrix))) throw Error('The model changed during the simulation. Put it back and start again.');
+      if (kind === 'soft' && changed()) throw Error('The model changed during the simulation. Put it back and start again.');
       const world = surfaces.map((s) => space.out(s.positions));
       if (kind === 'soft') {
         surfaces.forEach(({ part: { mesh } }, i) => {
@@ -267,19 +321,21 @@ export function createModelSim(getViewport) {
           viewport.commitGeometry(mesh, p);
         });
       } else surfaces.forEach((s, i) => {
+        const material = new THREE.MeshStandardMaterial(s.material), name = s.name[0].toUpperCase() + s.name.slice(1), body = kind === 'cloth' || sim.worn ? wearer(viewport.modelRoot) : null;
+        if (body) { const mesh = skinToBody(body, world[i], s.indices, material, s.uvs); mesh.name = name; viewport.insertLibraryMesh(mesh); follows = true; return; }
         const g = new THREE.BufferGeometry(), box = new THREE.Box3().setFromArray(world[i]), c = box.getCenter(new THREE.Vector3());
         g.setAttribute('position', new THREE.BufferAttribute(world[i], 3));
         g.setIndex(new THREE.BufferAttribute(Uint32Array.from(s.indices), 1));
         if (s.uvs) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(s.uvs), 2));
         g.translate(-c.x, -c.y, -c.z);
         g.computeVertexNormals();
-        const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial(s.material));
-        mesh.name = s.name[0].toUpperCase() + s.name.slice(1);
+        const mesh = new THREE.Mesh(g, material);
+        mesh.name = name;
         placeInRoot(viewport.modelRoot, mesh, c);
         viewport.insertLibraryMesh(mesh);
       });
       stop();
-      return { kept: true, undoSteps: surfaces.length };
+      return { kept: true, undoSteps: surfaces.length, ...(follows && { follows }) };
     }
   };
   return api;
