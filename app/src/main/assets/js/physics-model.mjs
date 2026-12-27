@@ -137,11 +137,12 @@ export function modelPhysicsScene(viewport, args = {}) {
 }
 
 /** World-space triangles of every visible part, for simulations. */
-export function readModel(viewport) {
+export function readModel(viewport, { posed = false } = {}) {
   if (!viewport?.modelRoot) throw Error('Build or open a model first.');
   if (viewport.animationPlaying) throw Error('Stop the animation first.');
   if (viewport.sculptStroke) throw Error('Finish the stroke first.');
-  if (viewport.riggedMeshes?.size) throw Error('Physics needs a model without a rig.');
+  // posed: a rigged model counts as a still shape in its current pose.
+  if (!posed && viewport.riggedMeshes?.size) throw Error('Physics needs a model without a rig.');
   viewport.modelRoot.updateMatrixWorld(true);
   const parts = [], bounds = new THREE.Box3(), p = new THREE.Vector3();
   let picked = viewport.selectedObject, points = 0;
@@ -149,10 +150,10 @@ export function readModel(viewport) {
   viewport.modelRoot.traverseVisible((mesh) => {
     const at = isShape(mesh) && mesh.geometry?.getAttribute('position');
     if (!at?.count) return;
-    if (mesh.isSkinnedMesh || mesh.isInstancedMesh || mesh.morphTargetInfluences?.length) throw Error('Physics needs plain meshes. Bake or remove the rig first.');
+    if (mesh.isInstancedMesh || !posed && (mesh.isSkinnedMesh || mesh.morphTargetInfluences?.length)) throw Error('Physics needs plain meshes. Bake or remove the rig first.');
     if ((points += at.count) > MODEL_DROP_LIMITS.vertices) throw Error('This model has too many points for physics. Reduce it first.');
     const positions = new Float32Array(at.count * 3), index = mesh.geometry.index, indices = Uint32Array.from({ length: index?.count ?? at.count }, (_, i) => index ? index.getX(i) : i);
-    for (let i = 0; i < at.count; i++) { p.fromBufferAttribute(at, i).applyMatrix4(mesh.matrixWorld).toArray(positions, 3 * i); bounds.expandByPoint(p); }
+    for (let i = 0; i < at.count; i++) { mesh.getVertexPosition(i, p).applyMatrix4(mesh.matrixWorld).toArray(positions, 3 * i); bounds.expandByPoint(p); }
     if (mesh.matrixWorld.determinant() < 0) for (let i = 0; i < indices.length; i += 3) [indices[i + 1], indices[i + 2]] = [indices[i + 2], indices[i + 1]];
     parts.push({ mesh, positions, indices, selected: Boolean(picked) && under(mesh) });
   });

@@ -6,8 +6,11 @@ import { createClothGrid, stepCloth, CLOTH_PRESETS } from './cloth-solver.mjs';
 import { addLiquidDrain, addLiquidEmitter, addLiquidObstacle, createLiquidSim, stepLiquid } from './liquid-solver.mjs';
 import { extractLiquidSurface } from './liquid-surface.mjs';
 import { number, readModel } from './physics-model.mjs';
+import { createTear, TEAR_FABRICS } from './tear-sim.mjs';
+import { bindTearTouch } from './tear-touch.mjs';
 
-export const SIM_KINDS = Object.freeze(['soft', 'cloth', 'liquid']);
+export const SIM_KINDS = Object.freeze(['soft', 'cloth', 'liquid', 'tear']);
+export const TEAR_TOOLS = Object.freeze(['pull', 'cut', 'hole']);
 export const LIQUIDS = Object.freeze({
   water: { color: 0x4aa8e8, opacity: 0.72, roughness: 0.05, viscosity: 0.04 },
   honey: { color: 0xe39a1c, opacity: 0.88, roughness: 0.12, viscosity: 0.6 },
@@ -127,10 +130,17 @@ function liquidSim(model, args) {
     info: () => ({ drops: sim.n, liquid, pouring: sim.time < amount / rate })
   };
 }
-const MAKE = { soft: softSim, cloth: clothSim, liquid: liquidSim };
+function tearSim(model, args) {
+  const color = args.color ?? null;
+  if (color !== null && !/^#[0-9a-f]{6}$/i.test(color)) throw new TypeError('color must look like #2a211f.');
+  const fabric = createTear(model.parts, { fabric: pick(args.fabric, TEAR_FABRICS, 'fabric', 'tights'), shape: pick(args.shape, ['wrap', 'curtain'], 'shape', 'wrap'), what: pick(args.what, ['whole', 'selected'], 'what', 'whole'), size: number(args.size, 0.3, 3, 'size', 1.2) }), { look } = fabric;
+  const dress = (s) => [{ ...s, name: `${fabric.fabric} fabric`, material: { color: color ?? look.color, roughness: look.roughness, transparent: look.opacity < 1, opacity: look.opacity, side: THREE.DoubleSide } }];
+  return { fabric, step: () => fabric.step(DT), surfaces: () => dress(fabric.surface()), final: () => dress(fabric.final()), info: fabric.info };
+}
+const MAKE = { soft: softSim, cloth: clothSim, liquid: liquidSim, tear: tearSim };
 
 export function createModelSim(getViewport) {
-  let run = null;
+  let run = null, tool = 'pull';
   const check = () => {
     if (!run) throw Error('No simulation is running.');
     if (getViewport()?.modelRoot !== run.root) { stop(); throw Error('The scene changed, so the simulation ended.'); }
@@ -139,6 +149,7 @@ export function createModelSim(getViewport) {
   function stop() {
     if (!run) return;
     halt();
+    run.unbind?.();
     for (const [o, mask] of run.hidden) o.layers.mask = mask;
     for (const { mesh, own } of run.shown.values()) { mesh.removeFromParent(); mesh.geometry.dispose(); if (own) mesh.material.dispose(); }
     const { viewport } = run;
@@ -164,18 +175,20 @@ export function createModelSim(getViewport) {
         shown.set(i, entry = { mesh, own: !s.part });
       }
       const g = entry.mesh.geometry, at = g.getAttribute('position');
-      if (at?.array.length === s.positions.length && !s.normals) { space.out(s.positions, at.array); at.needsUpdate = true; }
+      if (at?.array.length === s.positions.length && !s.normals) { space.out(s.positions, at.array); at.needsUpdate = true; if (s.revision !== entry.revision) g.setIndex(new THREE.BufferAttribute(s.indices, 1)); }
       else {
         g.dispose(); // liquid changes its triangle count every frame
         g.setAttribute('position', new THREE.BufferAttribute(space.out(s.positions), 3));
         if (s.normals) g.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(s.normals), 3));
         if (!s.part) g.setIndex(new THREE.BufferAttribute(Uint32Array.from(s.indices), 1));
       }
+      entry.revision = s.revision;
       if (!s.normals) g.computeVertexNormals();
     });
     viewport.requestRender?.();
   }
-  const status = () => ({ kind: run.kind, seconds: Math.round(run.time * 100) / 100, playing: run.playing, ...run.sim.info() });
+  const worldBounds = () => { const f = run.sim.final()[0].positions; if (!f.length) return null; const b = new THREE.Box3().setFromArray(run.space.out(f)); return { min: b.min.toArray(), max: b.max.toArray() }; };
+  const status = () => ({ kind: run.kind, seconds: Math.round(run.time * 100) / 100, playing: run.playing, ...run.sim.info(), ...(run.sim.fabric && { bounds: worldBounds() }) });
   const advance = () => { run.sim.step(); run.time += DT; };
   const api = {
     get active() { return Boolean(run); },
@@ -183,13 +196,14 @@ export function createModelSim(getViewport) {
     start(kind, args = {}) {
       pick(kind, SIM_KINDS, 'kind');
       stop();
-      const viewport = getViewport(), model = readModel(viewport), space = tidySpace(model.bounds, model.bounds.min.y);
+      const viewport = getViewport(), model = readModel(viewport, { posed: kind !== 'soft' }), space = tidySpace(model.bounds, model.bounds.min.y);
       if (kind === 'soft') for (const p of model.parts) if (viewport.modifierStacks?.get(p.mesh.uuid)?.length) throw Error('Apply or remove the modifiers first.');
       for (const p of model.parts) p.positions = space.into(p.positions);
       const sim = MAKE[kind](model, args);
       run = { kind, viewport, root: viewport.modelRoot, space, sim, time: 0, playing: false, frame: 0, shown: new Map(), hidden: [], parts: model.parts.map(({ mesh }) => ({ mesh, at: mesh.geometry.getAttribute('position'), version: mesh.geometry.getAttribute('position').version, matrix: mesh.matrixWorld.clone() })) };
       viewport.modelSim = api;
       show();
+      if (sim.fabric) run.unbind = bindTearTouch({ viewport, fabric: sim.fabric, mesh: () => run?.shown.get(0)?.mesh, into: space.into, tool: () => tool, onChange: () => { if (run && !run.playing) show(); } });
       // Layers hide the original from the camera only, so saves and exports still hold the real model.
       if (kind === 'soft') for (const { part } of sim.surfaces()) { run.hidden.push([part.mesh, part.mesh.layers.mask]); part.mesh.layers.mask = 0; }
       return status();
@@ -213,14 +227,36 @@ export function createModelSim(getViewport) {
       mine.frame = requestAnimationFrame(tick);
       return status();
     },
+    set tool(value) { tool = pick(value, TEAR_TOOLS, 'tool'); },
+    get tool() { return tool; },
+    /** Pull, cut or punch the fabric at a world point. */
+    rip({ tool: how = 'pull', at, move, radius, seconds = 1, hold = false } = {}) {
+      check(); halt();
+      const { sim: { fabric }, space } = run, vector = (v, name) => { if (!Array.isArray(v) || v.length !== 3 || !v.every(Number.isFinite)) throw new TypeError(`${name} must be three numbers.`); return v; };
+      if (!fabric) throw Error('Start the tear simulation first.');
+      pick(how, TEAR_TOOLS, 'tool');
+      const found = fabric.nearest([...space.into(vector(at, 'at'))]);
+      if (!found) throw Error('No fabric is left.');
+      const from = found.point, by = move === undefined ? null : vector(move, 'move').map((x) => x / space.reach), size = number(radius, 0.005, 0.3, 'radius', { pull: 0.03, cut: 0.012, hole: 0.06 }[how]);
+      if (how !== 'hole' && !by) throw Error('move is needed to pull or cut.');
+      const to = by && from.map((x, k) => x + by[k]);
+      if (how === 'pull') { if (!fabric.grab('mcp', from, size)) throw Error('Nothing to hold there. Use a bigger radius.'); fabric.drag('mcp', to); }
+      else if (how === 'hole') fabric.cut(from, size);
+      else { const steps = Math.min(400, Math.ceil(Math.hypot(...by) / size)); for (let i = 0; i <= steps; i++) { const p = fabric.nearest(from.map((x, k) => x + by[k] * i / Math.max(1, steps))); if (p && p.distance < 0.1) fabric.cut(p.point, size); } }
+      const frames = Math.round(number(seconds, 0, 5, 'seconds', 1) / DT);
+      for (let i = 0; i < frames; i++) advance();
+      if (!hold) fabric.release('mcp');
+      show();
+      return status();
+    },
     pause() { check(); halt(); return status(); },
     stop,
     /** keep: soft bends the real parts, cloth and liquid become new parts. Returns how many undo steps that made. */
     end(keep) {
       check(); halt();
       if (!keep) { stop(); return { kept: false, undoSteps: 0 }; }
-      const { viewport, space, sim, kind } = run, surfaces = sim.surfaces(), inverse = new THREE.Matrix4(), v = new THREE.Vector3();
-      if (!surfaces.length) throw Error('There is nothing to keep yet.');
+      const { viewport, space, sim, kind } = run, surfaces = sim.final?.() ?? sim.surfaces(), inverse = new THREE.Matrix4(), v = new THREE.Vector3();
+      if (!surfaces[0]?.indices?.length && !surfaces[0]?.part) throw Error('There is nothing to keep yet.');
       if (kind === 'soft' && run.parts.some(({ mesh, at, version, matrix }) => mesh.geometry.getAttribute('position') !== at || at.version !== version || !mesh.matrixWorld.equals(matrix))) throw Error('The model changed during the simulation. Put it back and start again.');
       const world = surfaces.map((s) => space.out(s.positions));
       if (kind === 'soft') {

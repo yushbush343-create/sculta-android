@@ -465,19 +465,25 @@ const simTool = (run) => (ctx, args = {}) => {
 export const PHYSICS_MCP_TOOLS = Object.freeze([
   {
     name: 'sculta_phys_sim_start',
-    description: "Run jelly, cloth or liquid on the visible model. soft: the model (or selected part) falls as jelly. cloth: a sheet drapes over it. liquid: liquid pours on it, or into it if it is hollow. Shows a preview; the model itself stays unchanged. Then use sculta_phys_sim_step, sculta_render to look, and sculta_phys_sim_end.",
-    inputSchema: {"type": "object", "properties": {"kind": {"type": "string", "enum": ["soft", "cloth", "liquid"]}, "what": {"type": "string", "enum": ["whole", "selected"], "description": "soft only"}, "softness": {"type": "number", "minimum": 0, "maximum": 1, "description": "soft only"}, "lift": {"type": "number", "minimum": 0, "maximum": 3, "description": "soft only, in model sizes"}, "fabric": {"type": "string", "enum": ["silk", "cotton", "denim", "leather", "canvas"]}, "size": {"type": "number", "minimum": 0.3, "maximum": 3, "description": "cloth width in model sizes"}, "wind": {"type": "number", "minimum": 0, "maximum": 20, "description": "cloth only"}, "liquid": {"type": "string", "enum": ["water", "honey", "slime", "chocolate", "lava"]}, "amount": {"type": "string", "enum": ["small", "medium", "large"], "description": "liquid only"}, "aim": {"type": "string", "enum": ["middle", "selected"], "description": "liquid only: pour over the middle or the selected part"}}, "required": ["kind"]},
+    description: "Run jelly, cloth, liquid or tearing fabric on the visible model. soft: the model (or selected part) falls as jelly. cloth: a sheet drapes over it. liquid: liquid pours on it, or into it if it is hollow. tear: stretchy fabric that rips when pulled; then use sculta_phys_sim_rip. cloth, liquid and tear also work on a rigged model in its current pose. Shows a preview; the model itself stays unchanged. Then use sculta_phys_sim_step, sculta_render to look, and sculta_phys_sim_end.",
+    inputSchema: {"type": "object", "properties": {"kind": {"type": "string", "enum": ["soft", "cloth", "liquid", "tear"]}, "shape": {"type": "string", "enum": ["wrap", "curtain"], "description": "tear only: skin-tight around the model, or hanging in front of it"}, "color": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "tear only"}, "what": {"type": "string", "enum": ["whole", "selected"], "description": "soft and tear: which part"}, "softness": {"type": "number", "minimum": 0, "maximum": 1, "description": "soft only"}, "lift": {"type": "number", "minimum": 0, "maximum": 3, "description": "soft only, in model sizes"}, "fabric": {"type": "string", "enum": ["silk", "cotton", "denim", "leather", "canvas", "tights", "rubber", "paper"], "description": "cloth: silk, cotton, denim, leather, canvas. tear: tights, cotton, denim, rubber, paper"}, "size": {"type": "number", "minimum": 0.3, "maximum": 3, "description": "cloth or curtain width in model sizes"}, "wind": {"type": "number", "minimum": 0, "maximum": 20, "description": "cloth only"}, "liquid": {"type": "string", "enum": ["water", "honey", "slime", "chocolate", "lava"]}, "amount": {"type": "string", "enum": ["small", "medium", "large"], "description": "liquid only"}, "aim": {"type": "string", "enum": ["middle", "selected"], "description": "liquid only: pour over the middle or the selected part"}}, "required": ["kind"]},
     handler: simTool((sim, { kind, ...args }, ctx) => ctx.startSim(kind, args))
   },
   {
     name: 'sculta_phys_sim_step',
-    description: "Move the running jelly, cloth or liquid preview forward by seconds (up to 5) and stop there.",
+    description: "Move the running jelly, cloth, liquid or fabric preview forward by seconds (up to 5) and stop there.",
     inputSchema: {"type": "object", "properties": {"seconds": {"type": "number", "minimum": 0, "maximum": 5}}},
     handler: simTool((sim, args) => sim.step(args.seconds))
   },
   {
+    name: 'sculta_phys_sim_rip',
+    description: "Pull, cut or punch a hole in the running tear fabric. at is a world point; the nearest fabric is used. pull drags it by move and lets go; far enough and it rips. cut slices from at along move. hole punches one of the given radius. Then use sculta_render to look.",
+    inputSchema: {"type": "object", "properties": {"tool": {"type": "string", "enum": ["pull", "cut", "hole"]}, "at": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}, "move": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "world distance, for pull and cut"}, "radius": {"type": "number", "minimum": 0.005, "maximum": 0.3, "description": "in model sizes"}, "seconds": {"type": "number", "minimum": 0, "maximum": 5, "description": "how long to run, default 1"}, "hold": {"type": "boolean", "description": "keep holding after a pull"}}, "required": ["at"]},
+    handler: simTool((sim, args) => sim.rip(args))
+  },
+  {
     name: 'sculta_phys_sim_end',
-    description: "Finish the preview. keep true makes the result real as undoable edits (bent model, new cloth part or new liquid part); keep false throws it away.",
+    description: "Finish the preview. keep true makes the result real as undoable edits (bent model, new cloth, fabric or liquid part); keep false throws it away.",
     inputSchema: {"type": "object", "properties": {"keep": {"type": "boolean"}}, "required": ["keep"]},
     handler: simTool((sim, args) => sim.end(args.keep === true))
   },
@@ -1631,23 +1637,28 @@ export function registerPhysicsPanel(host) {
   }
 
   function simControls(doc) {
-    const { box, select, slider, buttons: row } = controlBox(doc, 'sim', 'Jelly, cloth and liquid');
-    const kind = select('sim-kind', 'Make', [['soft', 'Jelly: the whole model'], ['soft-selected', 'Jelly: the selected part'], ['cloth', 'Cloth over the model'], ['liquid', 'Liquid poured on the model'], ['liquid-selected', 'Liquid poured on the selected part']]);
+    const { box, select, slider, buttons: row } = controlBox(doc, 'sim', 'Jelly, cloth, liquid and tearing');
+    const kind = select('sim-kind', 'Make', [['soft', 'Jelly: the whole model'], ['soft-selected', 'Jelly: the selected part'], ['cloth', 'Cloth over the model'], ['tear', 'Tight fabric you can rip: whole model'], ['tear-selected', 'Tight fabric you can rip: selected part'], ['tear-curtain', 'Hanging fabric you can rip'], ['liquid', 'Liquid poured on the model'], ['liquid-selected', 'Liquid poured on the selected part']]);
     const softness = slider('sim-softness', 'Softness', 0, 1, 0.5, 0.05);
     const fabric = select('sim-fabric', 'Fabric', [['cotton', 'Cotton'], ['silk', 'Silk'], ['denim', 'Denim'], ['leather', 'Leather'], ['canvas', 'Canvas']]);
     const size = slider('sim-size', 'Sheet size', 0.5, 2.5, 1.6, 0.1), wind = slider('sim-wind', 'Wind', 0, 15, 0, 1);
     const liquid = select('sim-liquid', 'Liquid', [['water', 'Water'], ['honey', 'Honey'], ['slime', 'Slime'], ['chocolate', 'Chocolate'], ['lava', 'Lava']]);
     const amount = select('sim-amount', 'Amount', [['medium', 'Medium'], ['small', 'Small'], ['large', 'Large, slower']]);
-    const only = () => { for (const [group, list] of [['soft', [softness]], ['cloth', [fabric, size, wind]], ['liquid', [liquid, amount]]]) for (const c of list) c.parentElement.style.display = kind.value.startsWith(group) ? 'grid' : 'none'; };
+    const ripped = select('sim-rip-fabric', 'Rip fabric', [['tights', 'Tights, sheer and ladders'], ['cotton', 'Cotton'], ['denim', 'Denim'], ['rubber', 'Rubber, very stretchy'], ['paper', 'Paper']]);
+    const color = select('sim-rip-color', 'Fabric color', [['', 'Normal'], ['#17171c', 'Black'], ['#f2f2f2', 'White'], ['#b3202c', 'Red'], ['#2456b8', 'Blue'], ['#2f8f4e', 'Green'], ['#d9729b', 'Pink'], ['#c79a6b', 'Tan']]);
+    const finger = select('sim-rip-tool', 'Finger', [['pull', 'Pull until it rips'], ['cut', 'Cut'], ['hole', 'Punch a hole']]);
+    finger.addEventListener('change', () => { host.sim.tool = finger.value; });
+    const only = () => { for (const [group, list] of [['tear', [ripped, color, finger]], ['soft', [softness]], ['cloth', [fabric, size, wind]], ['liquid', [liquid, amount]]]) for (const c of list) c.parentElement.style.display = kind.value.startsWith(group) ? 'grid' : 'none'; };
     kind.addEventListener('change', only); only();
     row([
       ['sim-btn', 'Start', () => {
         const [name, selected] = kind.value.split('-');
-        const args = { soft: { softness: Number(softness.value), what: selected ?? 'whole' }, cloth: { fabric: fabric.value, size: Number(size.value), wind: Number(wind.value) }, liquid: { liquid: liquid.value, amount: amount.value, aim: selected ?? 'middle' } }[name];
+        const args = { soft: { softness: Number(softness.value), what: selected ?? 'whole' }, cloth: { fabric: fabric.value, size: Number(size.value), wind: Number(wind.value) }, liquid: { liquid: liquid.value, amount: amount.value, aim: selected ?? 'middle' }, tear: { fabric: ripped.value, ...(color.value && { color: color.value }), shape: selected === 'curtain' ? 'curtain' : 'wrap', what: selected === 'selected' ? 'selected' : 'whole' } }[name];
         host.startSim(name, args);
         running = false;
         host.sim.play((error) => setStatus(error.message));
-        setStatus('Running. Your model is safe until you tap Keep.');
+        host.sim.tool = finger.value;
+        setStatus(name === 'tear' ? 'Drag the fabric with one or two fingers. Drag beside it to turn the view.' : 'Running. Your model is safe until you tap Keep.');
       }],
       ['sim-pause-btn', 'Pause', () => {
         if (host.sim.playing) { host.sim.pause(); setStatus('Paused. Tap Pause again to go on.'); }
