@@ -4,7 +4,7 @@ import {placeBeside} from './starter-models.mjs';
 import {encodeGif} from './gif.mjs';
 import {encodeMedia,probeMediaCodecs} from './media-codecs.mjs';
 import {AUDIO_PRESETS} from './vfx-audio-library.mjs';
-import {FLIP_LIMITS,LAYERS,PAGES,between,camera,drawingMesh,erase,frameOf,isEmpty,limit,newFlipbook,normalizeFlipbook,paintStrokes,showKeys,soundtrack,straight,taper,timeline} from './flipbook-core.mjs';
+import {FLIP_LIMITS,LAYERS,MUSIC,packMusic,PAGES,between,camera,drawingMesh,erase,frameOf,isEmpty,limit,newFlipbook,normalizeFlipbook,paintStrokes,showKeys,soundtrack,straight,taper,timeline} from './flipbook-core.mjs';
 
 let book=newFlipbook(),undo=[],redo=[],changed=()=>{},mcp=null;
 export const flipbookData=()=>isEmpty(book)?undefined:book;
@@ -25,6 +25,7 @@ const PANEL=`
 <div class="flip-row"><button data-do="add">+ Frame</button><button data-do="copy">Copy frame</button><button data-do="remove">Delete</button><button data-do="left">◀ Earlier</button><button data-do="right">Later ▶</button></div>
 <details><summary>More</summary><div class="flip-grid">
 <label>Sound on this frame<select id="flip-sound"><option value="">None</option></select></label>
+<label>Your own music or voice, up to 60 seconds<input id="flip-music" type="file" accept="audio/*"></label><button data-do="quiet">Remove my sound</button>
 <label><input id="flip-taper" type="checkbox"> Thin line ends, like ink</label>
 <label>Hold this frame<input id="flip-hold" type="number" min="1" max="60"></label>
 <label>Frames per second<input id="flip-fps" type="number" min="1" max="30"></label>
@@ -218,6 +219,7 @@ export function bindFlipbook({view,busy,checkpoint,refresh,save,render}) {
     remove:()=>set({...book,frames:book.frames.filter((_,i)=>i!==at)}),left:()=>swapWith(-1),right:()=>swapWith(1),
     between:()=>{ const n=el('between').valueAsNumber; set(insert(at+1,between(now(),book.frames[at+1],n))); say(`${n} in-betweens added. Press Play.`); },
     front:()=>{ turn=tilt=0; el('depth').value=0; draw(); },clear:()=>{ set({...book,frames:[{hold:1,strokes:[]}]}); at=0; draw(); say('Cleared. Undo brings it back.'); },
+    quiet:()=>{ const {music,...rest}=book; if(!music) return say('There is no sound of yours yet.'); set(rest); say('Your sound is removed.'); },
     gif:()=>job('gif'),video:()=>job('video'),scene:()=>job('scene')
   };
   dialog.addEventListener('click',e=>{ const name=e.target.closest('[data-do]')?.dataset.do; if(!name||(working&&name!=='close')) return; if(name!=='play') stop(); try { acts[name](); } catch(error) { say(error.message); } });
@@ -228,6 +230,16 @@ export function bindFlipbook({view,busy,checkpoint,refresh,save,render}) {
   const change=(id,use)=>el(id).addEventListener('change',()=>{ stop(); try { use(); say(''); } catch(error) { say(error.message); } draw(); });
   change('hold',()=>setFrame(frameOf({...now(),hold:el('hold').valueAsNumber}))); change('fps',()=>set(normalizeFlipbook({...book,fps:el('fps').valueAsNumber})));
   change('paper-shape',()=>set({...book,page:el('paper-shape').value})); change('paper',()=>set({...book,paper:el('paper').value})); change('onion',()=>{}); change('color',()=>{});
+  el('music').addEventListener('change',async()=>{
+    const file=el('music').files[0]; el('music').value=''; if(!file||working) return;
+    stop(); working=true; say('Reading the sound...');
+    try {
+      if(file.size>40e6) throw Error('That file is over 40 MB. Use a shorter one.');
+      const sound=await new OfflineAudioContext(1,1,MUSIC.rate).decodeAudioData(await file.arrayBuffer()).catch(()=>{ throw Error('This phone cannot read that sound file. Try MP3 or WAV.'); });
+      const mix=new OfflineAudioContext(1,Math.max(1,Math.ceil(Math.min(sound.duration,MUSIC.seconds)*MUSIC.rate)),MUSIC.rate),source=mix.createBufferSource(); source.buffer=sound; source.connect(mix.destination); source.start();
+      set({...book,music:packMusic((await mix.startRendering()).getChannelData(0),file.name)}); say(`${file.name} plays under the film${sound.duration>MUSIC.seconds?', first 60 seconds':''}.`);
+    } catch(error) { say(error.message); } finally { working=false; draw(); }
+  });
   change('sound',()=>{ const {sound,...rest}=now(),id=el('sound').value; setFrame(id?{...rest,sound:id}:rest); }); change('taper',()=>{});
   change('trace',()=>{ still=null; stillFor=0; }); el('turn').addEventListener('input',()=>{ stop(); turn=el('turn').valueAsNumber; draw(); });
   dialog.addEventListener('close',()=>{ live=null; stop(); }); new ResizeObserver(()=>{ if(dialog.open&&!player) drawPage(); }).observe(el('stage'));
@@ -235,7 +247,7 @@ export function bindFlipbook({view,busy,checkpoint,refresh,save,render}) {
 
   // MCP
   const index=n=>{ if(!Number.isInteger(n)||n<1||n>book.frames.length) throw Error(`Frame must be from 1 to ${book.frames.length}.`); return n-1; };
-  const facts=()=>({fps:book.fps,page:book.page,paper:book.paper,ratio:wide(),seconds:timeline(book).length/book.fps,frames:book.frames.map((f,i)=>({frame:i+1,hold:f.hold,strokes:f.strokes.length,...(f.sound?{sound:f.sound}:{})}))});
+  const facts=()=>({fps:book.fps,page:book.page,paper:book.paper,ratio:wide(),seconds:timeline(book).length/book.fps,...(book.music?{music:book.music.name}:{}),frames:book.frames.map((f,i)=>({frame:i+1,hold:f.hold,strokes:f.strokes.length,...(f.sound?{sound:f.sound}:{})}))});
   const edits={
     set:a=>setFrame(frameOf({hold:a.hold??book.frames[index(a.frame)].hold,strokes:a.strokes??[],sound:a.sound??book.frames[index(a.frame)].sound}),index(a.frame)),
     add:a=>set(insert(a.frame===undefined?book.frames.length:index(a.frame)+1,[frameOf({hold:a.hold,strokes:a.strokes??[],sound:a.sound})])),
