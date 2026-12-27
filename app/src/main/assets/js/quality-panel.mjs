@@ -2,6 +2,7 @@ import * as T from '../vendor/three/build/three.module.js';
 import {
   assetChanges,
   surface,
+  inspectUV,
   inventory,
   animation,
   stress,
@@ -191,6 +192,15 @@ export function mountQuality({ host, write, restore, busy, changed }) {
  <button id="q-glb">Compare GLB</button><button id="q-fbx">Compare FBX</button>
  <button id="q-save">Save checkpoint</button><button id="q-restore">Recover checkpoint</button></details>
  <div id="q-images"></div><div id="q-actions" hidden><button id="q-apply">Apply preview</button><button id="q-cancel">Cancel</button></div>
+ <details><summary>UV and texture diagnostics</summary>
+ <label>UV channel<select id="q-channel"><option>0</option><option>1</option><option>2</option><option>3</option></select></label>
+ <label>Highlight<select id="q-uv-mode">
+ <option value="mirrored">Mirrored orientation</option><option value="flatUV">Flattened</option>
+ <option value="overlaps">Overlapping</option><option value="stretched">Stretched</option>
+ <option value="densityOutliers">Density outside ½–2× median</option><option value="bleed">Close charts</option>
+ <option value="borderRisk">Near map border</option><option value="badTangents">Invalid tangents</option>
+ </select></label><button id="q-uv">Inspect UVs</button>
+ <p>Red points mark the chosen finding. Mirrors can be intentional. Spacing uses two texels of the smallest mipmapped map before texture transforms.</p></details>
  <strong id="q-overview"></strong><pre id="q-output" role="status">Scan the scene to check export risks and inspect the selected mesh.</pre>`;
   document.getElementById('preflight').append(panel);
   const el = (k) => panel.querySelector('#q-' + k),
@@ -242,6 +252,15 @@ export function mountQuality({ host, write, restore, busy, changed }) {
       };
     }
     if (id === 'glb' || id === 'fbx') return inspectFile(v, id, write);
+    if (id === 'uv') {
+      if (!m?.isMesh) throw Error('Select a mesh first');
+      const report = inspectUV(m, Number(val('channel'))), mode = val('uv-mode');
+      const vertices = mode === 'badTangents' ? report.badTangents :
+        report[mode].flat().flatMap((face) => [0, 1, 2].map((j) =>
+          m.geometry.index?.getX(face * 3 + j) ?? face * 3 + j));
+      clear = mark(v, m, vertices);
+      return { mode, marked: new Set(vertices.slice(0, 10000)).size, limited: vertices.length > 10000, ...compact(report) };
+    }
     if (id === 'pose') {
       if (v.animationPlaying || v.sculptStroke || v.paint || v.weights)
         throw Error('Pause playback and finish edits');

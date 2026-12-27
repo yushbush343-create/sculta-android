@@ -1408,7 +1408,9 @@ export function registerPhysicsPanel(host) {
             const ts = typeof now === 'number' && Number.isFinite(now) ? now : Date.now();
             const dt = localLastFrameTime == null ? localWorld.fixedDt : Math.min(0.1, Math.max(0, (ts - localLastFrameTime) / 1000));
             localLastFrameTime = ts;
-            const r = guardStep(localWorld,dt > 0 ? dt : localWorld.fixedDt);
+            let r;
+            try { r = guardStep(localWorld, dt > 0 ? dt : localWorld.fixedDt); }
+            catch (error) { running = false; stopLocalLoop(); setStatus(error.message); return; }
             if (r.steps > 0) {
               const nextScene = syncWorldToScene(localWorld, getCurrentScene());
               stepCount = localWorld.stepCount;
@@ -1428,7 +1430,9 @@ export function registerPhysicsPanel(host) {
           localLoopKind = 'interval';
           localLoopHandle = setInterval(() => {
             if (!running) return;
-            const out = stepLocalWorld(1);
+            let out;
+            try { out = stepLocalWorld(1); }
+            catch (error) { running = false; stopLocalLoop(); setStatus(error.message); return; }
             const summary = formatLiveBodySummary(out.scene);
             setStatus(`Playing (steps: ${stepCount}${summary ? `, ${summary}` : ''})`);
           }, ms);

@@ -336,3 +336,44 @@ test('fit reports skipped penetration and measures stored seam movement', () => 
   assert.ok(Math.abs(r.seams.maxMovement - 0.15) < 1e-6);
   assert.equal(r.seams.maxSeparation, 0);
 });
+
+test('UV inspection isolates channels and identifies two-texel chart gaps without editing mirrors', async () => {
+  const { inspectUV } = await import('../app/src/main/assets/js/quality.mjs');
+  const m = mesh(), g = m.geometry;
+  g.setIndex([0, 1, 2, 3, 4, 5]);
+  const uv = new T.Float32BufferAttribute([.2,.2,.4,.2,.2,.4,.41,.2,.41,.4,.61,.2], 2);
+  g.setAttribute('uv2', uv);
+  m.material.normalMap = new T.Texture({ width: 128, height: 128 });
+  m.material.normalMap.channel = 2;
+  const before = uv.array.slice();
+  const r = inspectUV(m, 2);
+  assert.deepEqual(r.mirrored, [1]);
+  assert.deepEqual(r.bleed, [[0, 1]]);
+  assert.deepEqual(r.overlaps, []);
+  assert.deepEqual(uv.array, before);
+  assert.throws(() => inspectUV(m, 1), /Missing UV1/);
+  m.material.normalMap.image = null;
+  assert.deepEqual(inspectUV(m, 2).missingMaps, ['0.normalMap']);
+  const plane = new T.Mesh(new T.PlaneGeometry(), m.material);
+  m.material.normalMap.channel = 0;
+  m.material.normalMap.image = {width:128,height:128};
+  assert.deepEqual(inspectUV(plane, 0).bleed, []);
+});
+
+test('rotated static boxes stop tunneling and invalid cache telemetry fails before stepping', () => {
+  let x = -2;
+  const w = {
+    snapshot: () => ({ bodies: [
+      { position: [x,0,0], group: 1, mask: 1 },
+      { mode: 'static', shape: 'box', position: [0,0,0], halfExtents: [1,.05,1],
+        rotation: [0,0,Math.SQRT1_2,Math.SQRT1_2], group: 1, mask: 1 },
+    ] }),
+    restore: s => x = s.bodies[0].position[0],
+    step: () => x = 2,
+  };
+  assert.throws(() => guardStep(w, .1), /tunneling/);
+  assert.equal(x, -2);
+  assert.throws(() => guardStep(w, .1, {cacheBytes: -1}), /cache/);
+  assert.throws(() => guardStep(w, .1, {limit: NaN}), /cache/);
+  assert.equal(x, -2);
+});

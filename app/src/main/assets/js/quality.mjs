@@ -796,3 +796,67 @@ export async function recover(db) {
   }
   throw Error('No intact local checkpoint');
 }
+
+// Read one channel without swapping attributes on the live geometry.
+export function inspectUV(mesh, channel) {
+  const g = mesh.geometry, p = g.attributes.position;
+  const uv = g.attributes[channel === 0 ? 'uv' : 'uv' + channel];
+  if (!uv) throw Error('Missing UV' + channel);
+  if (uv.itemSize !== 2 || uv.count !== p.count || p.count > 30000 || (g.index || p).count > 90000)
+    throw Error('Check UV dimensions or select a smaller part (30k vertices and triangles)');
+  const missingMaps = [], sizes = [];
+  [mesh.material].flat().forEach((m, i) => {
+    for (const [key, t] of Object.entries(m || {})) {
+      if (!t?.isTexture || t.channel !== channel || key === 'envMap') continue;
+      if (!t.image?.width || !t.image?.height) missingMaps.push(i + '.' + key);
+      else if (t.generateMipmaps) sizes.push(Math.min(t.image.width, t.image.height));
+    }
+  });
+  const padding = 2 / Math.min(...sizes);
+  const proxy = Object.create(g);
+  proxy.attributes = { ...g.attributes, uv };
+  const { mirrored, flatUV, stretched, badTangents, density } = surface({ geometry: proxy });
+  const fs = faces(g), parent = fs.map((_, i) => i), links = new Map();
+  const root = (i) => {
+    while (parent[i] !== i) i = parent[i] = parent[parent[i]];
+    return i;
+  };
+  const coords = Array.from({ length: p.count }, (_, i) => new T.Vector2().fromBufferAttribute(uv, i));
+  // A chart must share a whole edge in both mesh space and texture space.
+  const keys = coords.map((t, i) => point(p, i).toArray().concat(t.toArray()).join(','));
+  const borderRisk = [], faceDensity = [];
+  const rows = fs.map((f, i) => {
+    for (const [a, b] of edges(f)) {
+      const k = [keys[a], keys[b]].sort().join('|');
+      if (links.has(k)) parent[root(i)] = root(links.get(k));
+      else links.set(k, i);
+    }
+    const t = f.map((v) => coords[v]), box = new T.Box2().setFromPoints(t);
+    if (padding && t.some(({x,y}) => Math.min(x,y,1-x,1-y) < padding)) borderRisk.push(i);
+    const area = new T.Triangle(...f.map((v) => point(p, v))).getArea();
+    if (area > 0) faceDensity.push([i, Math.sqrt(Math.abs(cross(...t)) / (2 * area))]);
+    return { i, t, box };
+  }).sort((a, b) => a.box.min.x - b.box.min.x);
+  const median = faceDensity.sort((a,b) => a[1]-b[1])[Math.floor(faceDensity.length / 2)]?.[1];
+  const densityOutliers = faceDensity.filter(([,d]) => d < median / 2 || d > median * 2).map(([i]) => i);
+  const near = (a,b) => edges(a).some(([u,v]) => {
+    const d = v.clone().sub(u);
+    return b.some((x) => {
+      const t = T.MathUtils.clamp(x.clone().sub(u).dot(d) / (d.lengthSq() || 1), 0, 1);
+      return u.clone().addScaledVector(d,t).distanceToSquared(x) < padding ** 2;
+    });
+  });
+  const overlaps = [], bleed = [];
+  let partial = false, pairs = 0;
+  outer: for (const [i,a] of rows.entries()) {
+    for (let j = i + 1; j < rows.length && rows[j].box.min.x <= a.box.max.x + padding; j++) {
+      if (++pairs > 250000 || overlaps.length + bleed.length >= 2000) { partial = true; break outer; }
+      const b = rows[j];
+      if (a.box.max.y + padding < b.box.min.y || b.box.max.y + padding < a.box.min.y) continue;
+      if (overlap(a.t,b.t)) overlaps.push([a.i,b.i]);
+      else if (padding && root(a.i) !== root(b.i) && (near(a.t,b.t) || near(b.t,a.t))) bleed.push([a.i,b.i]);
+    }
+  }
+  return { channel, missingMaps, padding, mirrored, flatUV, stretched, density, densityOutliers,
+    badTangents, borderRisk, bleed, overlaps, partial };
+}

@@ -55,6 +55,15 @@ with sync_playwright() as p:
       window.onNativeImport('repair.scultaproject','',bytesToBase64(b instanceof Uint8Array?b:new Uint8Array(b)))}''')
     page.wait_for_timeout(2500); page.evaluate("()=>{const v=__gap14.view();v.selectObject(v.sceneItems.find(i=>i.type==='Mesh').id)}")
     again = call('ai_inspect_repair_plan'); print('reopened', again['changed'], again['after']); assert not again['changed'] and again['after']['windingEdges'] == 0
+    page.locator('#q-uv-mode').select_option('mirrored')
+    page.evaluate("""async()=>{const {Float32BufferAttribute}=await import('./vendor/three/build/three.module.js');const g=__gap14.view().selectedObject.geometry;g.setAttribute('uv2',new Float32BufferAttribute(new Float32Array(g.attributes.position.count*2),2))}""")
+    page.locator('#q-channel').select_option('2')
+    raw = press('uv')
+    assert raw.startswith('{'), raw
+    uv = json.loads(raw)
+    assert uv['channel'] == 2 and uv['mode'] == 'mirrored' and uv['flatUV']['count'] == 672
+    page.locator('#q-channel').select_option('3')
+    assert 'Missing UV3' in press('uv')
     # Edge flow and bending on a real rigged character.
     call('ai_create_character', {'type': 'human', 'replace': True})
     page.evaluate("()=>{const v=__gap14.view();let m;v.modelRoot.traverse(o=>{if(o.isSkinnedMesh&&(!m||o.geometry.attributes.position.count>m.geometry.attributes.position.count))m=o});v.selectObject(m.id)}")
