@@ -5,8 +5,8 @@ import {TREE_PRESETS} from './tree-presets.mjs';
 
 export const TREE_KINDS=Object.keys(TREE_PRESETS);
 export const MAKE_LIMITS={letters:80,copies:500,triangles:100000};
-function check(ok,message) { if(!ok) throw Error(message); }
-function within(value,low,high,name) {
+export function check(ok,message) { if(!ok) throw Error(message); }
+export function within(value,low,high,name) {
   const n=Number(value);
   check(value!==null&&value!==''&&Number.isFinite(n)&&n>=low&&n<=high,`${name} must be between ${low} and ${high}.`);
   return n;
@@ -14,7 +14,7 @@ function within(value,low,high,name) {
 export function random(seed) { // mulberry32
   return ()=>{ seed=seed+0x6D2B79F5|0; let t=Math.imul(seed^seed>>>15,1|seed); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; };
 }
-function floor(positions) { // centre on x and z, stand on y=0
+export function floor(positions) { // centre on x and z, stand on y=0
   const low=[Infinity,Infinity,Infinity],high=[-Infinity,-Infinity,-Infinity];
   for(let i=0;i<positions.length;i++) { low[i%3]=Math.min(low[i%3],positions[i]); high[i%3]=Math.max(high[i%3],positions[i]); }
   const shift=[(low[0]+high[0])/2,low[1],(low[2]+high[2])/2];
@@ -23,7 +23,7 @@ function floor(positions) { // centre on x and z, stand on y=0
 }
 
 // The triangulator skips points on a straight line but the walls keep them, which would leave slits.
-function corners(points) {
+export function corners(points) {
   let list=points.filter((p,i)=>p.distanceTo(points[(i+1)%points.length])>0),count;
   do {
     count=list.length;
@@ -33,6 +33,18 @@ function corners(points) {
     }
   } while(list.length<count);
   return list;
+}
+
+/** One closed solid from flat outlines. */
+export function extrude(shapes,{depth,bevel,size}) {
+  const solid=new ExtrudeGeometry(shapes,{depth,bevelEnabled:bevel>0,bevelThickness:bevel,bevelSize:bevel*.6,bevelSegments:1});
+  // The corner points of a letter must match exactly, or it is not one closed solid.
+  const raw=solid.attributes.position.array;for(let i=0;i<raw.length;i++) raw[i]=Math.fround(Math.round(raw[i]/size*1e5)/1e5*size);
+  const g=mergeVertices(solid,1e-6*size),p=g.attributes.position,at=id=>new Vector3().fromBufferAttribute(p,id);
+  const indices=[];
+  for(let i=0;i<g.index.count;i+=3) { const t=[0,1,2].map(k=>g.index.getX(i+k)); if(at(t[1]).sub(at(t[0])).cross(at(t[2]).sub(at(t[0]))).lengthSq()>0) indices.push(...t); }
+  check(indices.length/3<=MAKE_LIMITS.triangles,'That is too detailed. Use fewer letters or a simpler outline.');
+  return {positions:Array.from(p.array),normals:Array.from(g.attributes.normal.array),uv:Array.from(g.attributes.uv.array),indices};
 }
 
 /** `font` is a three.js typeface file. Capital letters come out about `size` tall. */
@@ -71,14 +83,9 @@ export function textMesh(font,{text,size=1,depth=.25,bevel=.03}) {
   });
   check(!missing.size,`This font has no ${[...missing].slice(0,5).join(' ')}. Try other letters.`);
   check(shapes.length,'Type some text first.');
-  const solid=new ExtrudeGeometry(shapes,{depth,bevelEnabled:bevel>0,bevelThickness:bevel,bevelSize:bevel*.6,bevelSegments:1});
-  // The corner points of a letter must match exactly, or it is not one closed solid.
-  const raw=solid.attributes.position.array;for(let i=0;i<raw.length;i++) raw[i]=Math.fround(Math.round(raw[i]/size*1e5)/1e5*size);
-  const g=mergeVertices(solid,1e-6*size),p=g.attributes.position,at=id=>new Vector3().fromBufferAttribute(p,id);
-  const indices=[];
-  for(let i=0;i<g.index.count;i+=3) { const t=[0,1,2].map(k=>g.index.getX(i+k)); if(at(t[1]).sub(at(t[0])).cross(at(t[2]).sub(at(t[0]))).lengthSq()>0) indices.push(...t); }
-  check(indices.length/3<=MAKE_LIMITS.triangles,'That text is too detailed. Use fewer letters.');
-  return {positions:floor(Array.from(p.array)),normals:Array.from(g.attributes.normal.array),uv:Array.from(g.attributes.uv.array),indices};
+  const mesh=extrude(shapes,{depth,bevel,size});
+  floor(mesh.positions);
+  return mesh;
 }
 
 /**

@@ -784,15 +784,15 @@ body.focus-view { overflow:hidden; }
 #landscape #land-create { background:var(--accent); color:#1e1c27; font-weight:700 }
 @media(max-width:360px) { #landscape .sculpt-actions { grid-template-columns:1fr } }
 
-:is(#library,#surface,#starter-models,#make) { font-size:1rem; line-height:1.5; overflow-wrap:anywhere }
-:is(#library,#surface,#starter-models,#make) label { display:block; margin-top:.65rem }
-:is(#library,#surface,#starter-models,#make) :is(input,select,button,textarea) { display:block; width:100%; min-height:48px; padding:.5rem; margin:.3rem 0; color:var(--accent); background:#201e2a; border:1px solid #908bb1; border-radius:.5rem; font-size:1rem }
-:is(#library,#surface,#starter-models,#make) :focus-visible { outline:3px solid var(--accent) }
+:is(#library,#surface,#starter-models,#make,#sketch) { font-size:1rem; line-height:1.5; overflow-wrap:anywhere }
+:is(#library,#surface,#starter-models,#make,#sketch) label { display:block; margin-top:.65rem }
+:is(#library,#surface,#starter-models,#make,#sketch) :is(input,select,button,textarea) { display:block; width:100%; min-height:48px; padding:.5rem; margin:.3rem 0; color:var(--accent); background:#201e2a; border:1px solid #908bb1; border-radius:.5rem; font-size:1rem }
+:is(#library,#surface,#starter-models,#make,#sketch) :focus-visible { outline:3px solid var(--accent) }
 #asset-status { color:var(--accent) }
 #asset-preview { width:min(100%,224px); border-radius:.5rem }
-:is(#library,#surface,#starter-models,#make) #asset-use:enabled { background:var(--accent); color:#1e1c27 }
-:is(#library,#surface,#starter-models,#make) button:disabled { opacity:.6 }
-@media(max-width:360px) { :is(#library,#surface,#starter-models,#make) .sculpt-actions { grid-template-columns:1fr } }
+:is(#library,#surface,#starter-models,#make,#sketch) #asset-use:enabled { background:var(--accent); color:#1e1c27 }
+:is(#library,#surface,#starter-models,#make,#sketch) button:disabled { opacity:.6 }
+@media(max-width:360px) { :is(#library,#surface,#starter-models,#make,#sketch) .sculpt-actions { grid-template-columns:1fr } }
 #surface #patch-extend { display:inline-block; width:1.3rem; min-height:1.3rem; vertical-align:middle }
 
 
@@ -900,3 +900,4 @@ body.focus-view { overflow:hidden; }
 #starter-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.5rem }
 #starter-grid button { margin:0; padding:.35rem; font-size:.85rem; line-height:1.25 }
 #starter-grid img { display:block; width:100%; aspect-ratio:1; margin-bottom:.3rem; border-radius:.4rem }
+#sketch-pad { display:block; width:100%; max-width:420px; aspect-ratio:1; margin:8px auto; touch-action:none; background:#14121b; border:1px solid #8d86b5; border-radius:8px; }
