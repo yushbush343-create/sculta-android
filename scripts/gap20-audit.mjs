@@ -173,8 +173,9 @@ for (const row of rows) {
     const key = row.name.slice(7);
     if (!Object.hasOwn(operations.rows, key)) throw Error('Missing operation ' + key);
     const { scene, outcome, offDenied, readOnlyDenied, badInputRejected } = operations.rows[key];
-    row.liveContract = { scene, outcome, offDenied, readOnlyDenied, badInputRejected };
-    if (outcome?.startsWith('OK WITHOUT CHANGE'))
+    const followUp = operations.rows[key].followUp;
+    row.liveContract = { scene, outcome, offDenied, readOnlyDenied, badInputRejected, followUp };
+    if (outcome?.startsWith('OK WITHOUT CHANGE') && !followUp?.verified)
       row.flags.push('review successful call with unchanged scene');
     if (outcome?.startsWith('REFUSED BUT CHANGED')) issues.push(row.name);
   }

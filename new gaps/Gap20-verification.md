@@ -123,3 +123,36 @@ python tests/gap20-operations.py /tmp/operations.json
 node scripts/gap14-mcp-inventory.mjs > /tmp/inventory.json
 node scripts/gap20-audit.mjs --live --operations /tmp/operations.json < /tmp/inventory.json > /tmp/audit.json
 ```
+
+### Targeted checks for the 17 unchanged replies
+
+All 17 passed focused checks in a fresh 390×844 Chromium session. The original outcomes remain in the report. The targeted tests exercise valid inputs and explicit preconditions. They cannot establish that every earlier generic call produced the desired result. A chain rig verifies a facial control evaluation only. Physical deformation, every conditional editor control, external worker workflows and full individual test coverage remain open.
+
+| MCP operation | Verified effect |
+|---|---|
+| sculta_select | Selected UUID after clearing selection |
+| sculta_rig_autorig_humanoid | Unbound inference returned hips |
+| sculta_weight_lock_bone | Locked and unlocked slot zero in the live rig |
+| sculta_rig_face_pose | Evaluated jaw control at 0.4 |
+| sculta_phys_sim_start | Created preview points at time zero |
+| sculta_phys_sim_step | Preview clock advanced |
+| sculta_phys_set_settings | New seed read through scene inspector |
+| sculta_phys_play | Running and nonzero step count at pause |
+| sculta_phys_pause | Paused with positive step count |
+| sculta_phys_step | Three additional steps |
+| sculta_phys_reset | Step count returned to zero |
+| sculta_phys_undo | Previous seed restored |
+| sculta_phys_redo | New seed restored |
+| sculta_phys_export | Nonempty snapshot with matching schema and expected seed |
+| sculta_vfx_tune | Effect readback changed after explicit size setting |
+| sculta_ai_inspect_cleanup_apply | 13 triangles to 12 on a copy, clean repeat unchanged |
+| sculta_ai_physics_step_apply | Plan unchanged, approved snapshot changed exported bodies |
+
+Run after generating the inventory and operations reports above. The updated audit keeps the broad result and adds the narrower observation under `liveContract.followUp`.
+
+```sh
+python tests/gap20-outcomes.py /tmp/operations.json /tmp/annotated.json
+node scripts/gap20-audit.mjs --live --operations /tmp/annotated.json < /tmp/inventory.json > /tmp/audit.json
+```
+
+All 29 Gap 20 Node tests passed. Only audit scripts, tests and documentation changed.
