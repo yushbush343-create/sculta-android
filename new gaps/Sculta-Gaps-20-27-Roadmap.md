@@ -178,4 +178,4 @@ Evaluate candidates on identical scenes. Record pinned revision, code license, s
 
 | Item | Status and supported scope | SHA and test command | Fixture and baseline | Observed result | Evidence link | Remaining issue and next action |
 |---|---|---|---|---|---|---|
-| G20.01 | Pending | — | Integrated checkout | — | — | Inventory editor and MCP actions first |
+| G20.01 | Partial | 77833be5 | 1,851 controls and 260 MCP operations | 29 focused tests | 17 unchanged replies | [Audit and remaining checks](Gap20-verification.md#g2001-follow-up-on-77833be5) |

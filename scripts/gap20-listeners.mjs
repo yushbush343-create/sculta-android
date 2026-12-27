@@ -1,3 +1,4 @@
+import { checkHistory } from './gap20-change.mjs';
 // Test browser only. Record source locations and HTML constraints without collecting field values.
 import { open } from '../tests/gap8-browser-kit.mjs';
 
@@ -6,6 +7,24 @@ export async function listenerSnapshot() {
   try {
     await page.addInitScript(() => {
       const registry = new WeakMap();
+      const accesses = new WeakMap();
+      // Record only code locations. Never read user field contents.
+      for (const key of ['createElement', 'getElementById', 'querySelector']) {
+        const method = Document.prototype[key];
+        Document.prototype[key] = function (...args) {
+          const element = method.apply(this, args);
+          if (element?.matches?.('input,textarea,button,select,canvas')) {
+            const locations = [...new Error().stack.matchAll(/\/js\/([\w-]+\.mjs:\d+:\d+)/g)].slice(0, 3);
+            if (locations.length) {
+              const set = accesses.get(element) ?? new Set();
+              if (set.size < 8) set.add(key + ' ' + locations.map((m) => m[1]).join(' '));
+              accesses.set(element, set);
+            }
+          }
+          return element;
+        };
+      }
+      window.qualityAccess = (e) => [...(accesses.get(e) || [])];
       function record(target, type) {
         if (
           !(target instanceof HTMLElement) ||
@@ -56,7 +75,7 @@ export async function listenerSnapshot() {
         throw Error(message);
       console.warn(message);
     }
-    return await page.evaluate(() =>
+    const controls = await page.evaluate(() =>
       Array.from(
         document.querySelectorAll(
           'button,input:not([type=hidden]),select,textarea,canvas[tabindex],input[type=file]',
@@ -72,10 +91,35 @@ export async function listenerSnapshot() {
           for (const k of ['min', 'max', 'step', 'maxlength', 'accept', 'required', 'multiple'])
             if (e.hasAttribute(k)) limits[k] = e.getAttribute(k);
           if (e.tagName === 'SELECT') limits.options = e.options.length;
-          return { id: e.id || null, tag: e.tagName.toLowerCase(), direct, ancestors, limits };
+          const label = (
+            e.getAttribute('aria-label') ||
+            e.labels?.[0]?.textContent?.trim() ||
+            e.title ||
+            e.textContent?.trim() ||
+            e.placeholder ||
+            e.id ||
+            e.getAttribute('name') ||
+            e.tagName.toLowerCase()
+          )
+            .trim()
+            .slice(0, 200);
+          return {
+            label,
+            dialog: e.form?.method === 'dialog',
+            id: e.id || null,
+            tag: e.tagName.toLowerCase(),
+            direct,
+            ancestors,
+            limits,
+            access: window.qualityAccess(e),
+            keys: Object.keys(e.dataset),
+            field: e.name || null,
+            clean: e.dataset.clean ?? null,
+          };
         },
       ),
     );
+    return { controls, probes: await checkHistory(page) };
   } finally {
     await close();
   }

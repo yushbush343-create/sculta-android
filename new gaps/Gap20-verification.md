@@ -88,3 +88,38 @@ A fault in 04 turned up here. The pose tester matched none of Sculta's own leg b
 | 02, 03 | `python tests/gap20-repair-touch.py folder` | Touch, cancel, apply, undo, redo, read-only denial, save and reopen, human elbow and squat |
 
 On a 28,800 triangle knot, Node took 0.7 s to repair and 0.5 s for edge flow, with 166 MB heap in use. This is a desktop figure and says nothing about a phone. Not covered: a phone, Roblox Studio, a second reviewer.
+
+### G20.01 follow-up on 77833be5
+
+The fresh 390×844 Chromium inventory mapped 1,851 initial controls and 260 phone operations to candidate sources. The previous 562 unresolved rows are superseded. 1,104 controls had direct registrations and 261 had possible ancestor delegation. Other evidence includes DOM construction or lookup, dynamic field readers, native dialog behavior and literal references. None proves correct output alone. 1222 entries lack a literal test match. Conditional controls and individual behavior verification remain open.
+
+All 29 focused tests passed. All 260 operations rejected malformed arguments in the contract test. The live denial pass excluded the capabilities query and covered 259 operations. Five scene fixtures recorded 54 changed edits, 75 refusals, 17 successful replies with no observed change and 10 unrun edits. No refusal changed the tracked state. The terrain probe verified denial, insertion, undo and redo against one mesh, 8,960 triangles and one history step. Chromium still warns about the frame-ancestors meta directive.
+
+Review these unchanged replies against their intended outputs. Selection, exports and transient simulation state may leave the project fingerprint unchanged.
+
+- `sculta_select`
+- `sculta_rig_autorig_humanoid`
+- `sculta_weight_lock_bone`
+- `sculta_rig_face_pose`
+- `sculta_phys_sim_start`
+- `sculta_phys_sim_step`
+- `sculta_phys_set_settings`
+- `sculta_phys_play`
+- `sculta_phys_pause`
+- `sculta_phys_step`
+- `sculta_phys_reset`
+- `sculta_phys_undo`
+- `sculta_phys_redo`
+- `sculta_phys_export`
+- `sculta_vfx_tune`
+- `sculta_ai_inspect_cleanup_apply`
+- `sculta_ai_physics_step_apply`
+
+Run with CHROMIUM set to the installed executable.
+
+```sh
+node --test tests/gap20*.test.mjs
+python tests/gap20-operations.py /tmp/operations.json
+node scripts/gap14-mcp-inventory.mjs > /tmp/inventory.json
+node scripts/gap20-audit.mjs --live --operations /tmp/operations.json < /tmp/inventory.json > /tmp/audit.json
+```
