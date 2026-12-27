@@ -1,3 +1,4 @@
+import {guardStep} from './quality-physics.mjs';
 // Gap 7 (G7.05): Standalone Physics Scene Editor Panel + Typed MCP Tools.
 // Exports PHYSICS_MCP_TOOLS (validated with validatePhysicsMcpTools) and
 // registerPhysicsPanel(host) (guarded with assertPhysicsPanelHost).
@@ -1062,7 +1063,7 @@ export const PHYSICS_MCP_TOOLS = Object.freeze([
       }
       const scene = getSceneFromCtx(ctx);
       const world = createWorldFromPhysicsScene(scene);
-      world.stepN(steps);
+      guardStep(world,steps,{count:true});
       const nextScene = syncWorldToScene(world, scene);
       if (typeof ctx?.setScene === 'function') {
         ctx.setScene(nextScene, { label: `step:${steps}` });
@@ -1358,7 +1359,7 @@ export function registerPhysicsPanel(host) {
       if (stepCount === 0) initialSnapshot = snapshotScene(cur);
       localWorld = createWorldFromPhysicsScene(cur);
     }
-    localWorld.stepN(steps);
+    guardStep(localWorld,steps,{count:true});
     const nextScene = syncWorldToScene(localWorld, cur);
     stepCount = localWorld.stepCount;
     host.setScene(nextScene, { label: `sim-step:${steps}`, fromSim: true });
@@ -1407,7 +1408,7 @@ export function registerPhysicsPanel(host) {
             const ts = typeof now === 'number' && Number.isFinite(now) ? now : Date.now();
             const dt = localLastFrameTime == null ? localWorld.fixedDt : Math.min(0.1, Math.max(0, (ts - localLastFrameTime) / 1000));
             localLastFrameTime = ts;
-            const r = localWorld.step(dt > 0 ? dt : localWorld.fixedDt);
+            const r = guardStep(localWorld,dt > 0 ? dt : localWorld.fixedDt);
             if (r.steps > 0) {
               const nextScene = syncWorldToScene(localWorld, getCurrentScene());
               stepCount = localWorld.stepCount;

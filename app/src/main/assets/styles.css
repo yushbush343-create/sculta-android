@@ -920,3 +920,13 @@ body.focus-view { overflow:hidden; }
 .flip-grid { display:grid; gap:8px; }
 .flip-grid label { display:flex; gap:10px; align-items:center; justify-content:space-between; min-height:44px; }
 .flip-grid label:has([type=checkbox]) { justify-content:flex-start; }
+
+#quality { margin-top: 12px; border-top: 1px solid #77808055; min-width: 0; }
+#quality label { display:grid; gap:4px; margin:8px 0; }
+#quality :is(input,select,button) { min-height:44px; min-width:0; max-width:100%; }
+#quality button { margin:3px; }
+#quality img { width:46%; }
+#q-output { white-space:pre-wrap; overflow-wrap:anywhere; overflow:auto; max-height:42vh; font:13px/1.55 monospace; }
+#q-overview { display:block; line-height:1.55; color:var(--accent); }
+#quality button { border:1px solid #767283; border-radius:8px; background:#292735; color:#f7f5fb; }
+#quality :is(#q-scan,#q-apply) { background:var(--accent); color:#151419; font-weight:600; }

@@ -1,0 +1,235 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as T from '../app/src/main/assets/vendor/three/build/three.module.js';
+import {
+  surface,
+  weights,
+  fit,
+  stress,
+  animation,
+  compare,
+  summary,
+  guardStep,
+  checkpoint,
+  recover,
+} from '../app/src/main/assets/js/quality.mjs';
+function mesh() {
+  const g = new T.BufferGeometry();
+  g.setAttribute(
+    'position',
+    new T.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0, 0.2, 0.2, -1, 0.2, 0.2, 1, 0.4, 0.2, 0], 3),
+  );
+  g.setAttribute('uv', new T.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 1, 0], 2));
+  return new T.Mesh(g);
+}
+test('crossing faces and mirrored overlaps located without UV mutation', () => {
+  const m = mesh(),
+    before = m.geometry.attributes.uv.array.slice(),
+    r = surface(m);
+  assert.deepEqual(r.crossings, [[0, 1]]);
+  assert.deepEqual(r.overlaps, [[0, 1]]);
+  assert.deepEqual(r.mirrored, [1]);
+  assert.deepEqual(m.geometry.attributes.uv.array, before);
+  m.geometry.setIndex([0, 1, 2, 0, 1, 3, 0, 1, 4, 1, 1, 2]);
+  const bad = surface(m);
+  assert.ok(bad.nonmanifold.includes('0:1'));
+  assert.deepEqual(bad.degenerate, [3]);
+});
+test('crossed arms transfer respects locks, region and selection', () => {
+  const data = {
+    weights: [0.25, 0.25, 0, 0],
+    indices: [0, 1, 2, 3],
+    bones: ['Spine', 'RightArm', 'LeftArm', 'LeftHand'],
+    region: 'left',
+    locks: [0],
+  };
+  const r = weights(data);
+  assert.deepEqual(r.after, [0.25, 0, 0.75, 0]);
+  assert.equal(r.sum, 0.5);
+  assert.deepEqual(r.wrong, [1]);
+  assert.throws(() => weights({ ...data, locks: [1] }));
+  assert.throws(() => weights({ ...data, region: 'other' }));
+});
+test('local fit moves through surface only for selected points', () => {
+  const body = mesh();
+  body.geometry.setIndex([0, 1, 2]);
+  const coat = mesh();
+  const r = fit(coat, body, [3], 0.05, 2);
+  assert.ok(Math.abs(r.after[11] - 0.05) < 1e-6);
+  assert.equal(r.after[14], 1);
+  assert.equal(coat.geometry.attributes.position.getZ(3), -1);
+  assert.ok(r.residual < 1e-6);
+});
+test('timeline detects antipodes without reporting a false rotation cut', () => {
+  const root = mesh();
+  root.name = 'Foot';
+  const tracks = [
+    new T.QuaternionKeyframeTrack('Foot.quaternion', [0, 1], [0, 0, 0, 1, 0, 0, 0, -1]),
+    new T.VectorKeyframeTrack('Absent.position', [0, 1], [0, 0, 0, 1, 0, 0]),
+  ];
+  const r = animation(root, [new T.AnimationClip('test', 1, tracks)]);
+  assert.ok(r.some((i) => i.issue === 'flip'));
+  assert.ok(r.some((i) => i.issue === 'target'));
+  assert.ok(!r.some((i) => i.issue === 'loop' && i.track.startsWith('Foot')));
+});
+test('reimport loses UV and transform, blockers override aggregate', () => {
+  const a = mesh(),
+    b = mesh();
+  b.position.x = 1;
+  b.geometry.deleteAttribute('uv');
+  const c = compare(a, b);
+  assert.equal(c.uv, 'omitted');
+  assert.equal(c.transforms, 'changed');
+  assert.equal(c.motion, 'unverified');
+  assert.equal(
+    summary([
+      { name: 'a', errors: ['x'] },
+      { name: 'b', errors: [] },
+    ]).score,
+    null,
+  );
+});
+test('bad physics step restores snapshot', () => {
+  let x = 0;
+  const w = {
+    snapshot: () => ({ bodies: [{ position: [x, 0, 0] }] }),
+    restore: (s) => (x = s.bodies[0].position[0]),
+    step: () => (x = NaN),
+  };
+  assert.throws(() => guardStep(w, 0.01));
+  assert.equal(x, 0);
+});
+test('interrupted project write recovers intact previous revision', async () => {
+  const db = new Map();
+  await checkpoint(db, 'one');
+  await checkpoint(db, 'two');
+  db.set('current', '{');
+  assert.equal(await recover(db), 'one');
+  db.set('previous', '{}');
+  await assert.rejects(recover(db));
+});
+test('pose probe preserves rest transform and reports stretching vertices and collisions', () => {
+  const m = mesh(),
+    p = m.geometry.attributes.position;
+  const sk = new T.SkinnedMesh(m.geometry, m.material);
+  const root = new T.Bone(),
+    arm = new T.Bone();
+  root.name = 'Centre';
+  arm.name = 'LeftForeArm';
+  root.add(arm);
+  sk.add(root);
+  m.geometry.setAttribute(
+    'skinIndex',
+    new T.Uint16BufferAttribute(
+      Array.from({ length: p.count }, (_, i) => [i === 2 ? 1 : 0, 0, 0, 0]).flat(),
+      4,
+    ),
+  );
+  m.geometry.setAttribute(
+    'skinWeight',
+    new T.Float32BufferAttribute(Array.from({ length: p.count }, () => [1, 0, 0, 0]).flat(), 4),
+  );
+  sk.bind(new T.Skeleton([root, arm]));
+  const before = arm.quaternion.toArray(),
+    result = stress(sk);
+  assert.equal(result.length, 6);
+  assert.equal(result.filter((x) => x.untested).length, 5);
+  assert.equal(result[2].vertices.length, 2);
+  assert.deepEqual(arm.quaternion.toArray(), before);
+  assert.ok(Number.isFinite(result[2].penetration));
+});
+test('UV mismatch on same channels cannot pass as preserved', () => {
+  const a = mesh(),
+    b = mesh();
+  b.geometry.attributes.uv.setX(1, 0.4);
+  assert.equal(compare(a, b).uv, 'changed');
+});
+test('tunneling rollback respects ignored collision groups and cache budget', () => {
+  let x = -1;
+  const w = {
+    snapshot: () => ({
+      bodies: [
+        { position: [x, 0, 0], group: 1, mask: 1 },
+        { mode: 'static', shape: 'box', position: [0, 0, 0], halfExtents: [0.1, 1, 1], group: 1, mask: 1 },
+      ],
+    }),
+    restore: (s) => (x = s.bodies[0].position[0]),
+    step: () => (x = 1),
+  };
+  assert.throws(() => guardStep(w, 0.1), /tunneling/);
+  assert.equal(x, -1);
+  assert.throws(() => guardStep(w, 0.1, { cacheBytes: 2048, limit: 1024 }));
+  assert.equal(x, -1);
+  const snap = w.snapshot;
+  w.snapshot = () => {
+    const s = snap();
+    s.bodies[0].mask = 0;
+    return s;
+  };
+  guardStep(w, 0.1);
+  assert.equal(x, 1);
+});
+import { prepare, swapQuality } from '../app/src/main/assets/js/quality-edit.mjs';
+test('wrong-side nearest donor is excluded and exact weights survive history', () => {
+  const obj = mesh(),
+    g = obj.geometry,
+    root = new T.Group();
+  root.add(obj);
+  obj.skeleton = {
+    bones: ['Spine', 'RightArm', 'LeftArm', 'LeftHand'].map((name) => ({ name, userData: {} })),
+  };
+  const j = [0, 1, 3, 2];
+  g.setAttribute('skinIndex', new T.Uint16BufferAttribute(Array(6).fill(j).flat(), 4));
+  const w = new T.Float32BufferAttribute(
+    [[0.25, 0.75, 0, 0], [0, 1, 0, 0], [0, 0, 0, 1], ...[3, 4, 5].map(() => [0, 1, 0, 0])].flat(),
+    4,
+  );
+  g.setAttribute('skinWeight', w);
+  const v = {
+    selectedObject: obj,
+    modelRoot: root,
+    editHistory: [],
+    trimEditHistory() {},
+    describeEditState() {},
+    onEditChange() {},
+  };
+  const plan = prepare(v, { type: 'weight', selection: '0', region: 'left', locks: '0' });
+  assert.equal(plan.report.examples[0].regional, 2);
+  assert.notEqual(plan.report.examples[0].nearest, 2);
+  plan.apply();
+  assert.deepEqual([...w.array.slice(0, 4)], [0.25, 0, 0, 0.75]);
+  const redo = swapQuality(v, v.editHistory.pop());
+  assert.deepEqual([...w.array.slice(0, 4)], [0.25, 0.75, 0, 0]);
+  swapQuality(v, redo);
+  assert.deepEqual([...w.array.slice(0, 4)], [0.25, 0, 0, 0.75]);
+});
+test('duplicate root channels and texture border risks are explicit', () => {
+  const m = mesh();
+  m.name = 'Root';
+  m.material.map = new T.Texture({ width: 256, height: 256 });
+  const t = new T.VectorKeyframeTrack('Root.position', [0, 1], [0, 0, 0, 1, 0, 0]);
+  assert.ok(
+    animation(m, [new T.AnimationClip('Walk', 1, [t, t.clone()])]).some(
+      (r) => r.issue === 'duplicate root channel',
+    ),
+  );
+  assert.equal(surface(m).borderRisk.length, 2);
+});
+test('factory flange split normal seam is contact, not a crossing', () => {
+  const m = mesh(),
+    a = [-0.01, -0.004, -1.22464679e-18],
+    b = [-0.009807853, -0.004, -0.0019509032];
+  m.geometry.attributes.position.array.set([
+    -0.02550559,
+    -0.004,
+    -0.010333289,
+    ...b,
+    ...a,
+    ...a,
+    ...b,
+    -0.009807853,
+    0.004,
+    -0.0019509032,
+  ]);
+  assert.deepEqual(surface(m).crossings, []);
+});

@@ -59,6 +59,15 @@ let activeCtx = null;
 
 // shortcut: bone metadata, landmarks and locks last for the session; save them in the project when users ask to reopen them.
 const rigExtras = new WeakMap();
+export function lockedSkinSlots(mesh) {
+  const ids = new Set(rigExtras.get(mesh)?.lockedBones || []);
+  return (mesh.skeleton?.bones || []).flatMap((bone, i) => {
+    for (let node = bone; node; node = node.parent) {
+      if (ids.has(node.userData?.scultaBoneId)) return [i];
+    }
+    return [];
+  });
+}
 const NO_RIG = 'Select a rigged mesh first, or add a rig with sculta_rig.';
 
 function extrasFor(mesh) {

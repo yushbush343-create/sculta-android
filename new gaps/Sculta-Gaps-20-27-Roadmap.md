@@ -1,6 +1,6 @@
 # Sculta Android | Master roadmap for Gaps 20–27
 
-**Status — proposed.** Start with G20.01. No implementation credit is implied by this plan. The reference snapshot is [gap14 at a6c3d425](https://github.com/yushbush343-create/sculta-android/tree/a6c3d4254862342104929e95f5a2720231121662). Recheck current limits on the chosen development head before changing code.
+**Status — Gap 20 in progress.** See [diagnostics, acceptance gaps and device checklist](Gap20-verification.md). The reference snapshot is [gap14 at a6c3d425](https://github.com/yushbush343-create/sculta-android/tree/a6c3d4254862342104929e95f5a2720231121662). Recheck current limits on the chosen development head before changing code.
 
 **First production milestone.** Fit a shirt and jacket to three body shapes. Animate each through six poses. Locate a bad sleeve binding, repair only that region, undo and redo, reopen offline, then compare the exported character in Blender and Roblox Studio. Keep a report of any data lost or baked.
 
@@ -28,6 +28,8 @@
 
 ### 01–16 | Diagnostic systems
 
+The first implementation covers bounded cases across 01–15. Keep those items open for the exclusions in the verification record. Item 16 has a reproducible static visual benchmark.
+
 - [ ] **G20.01 Comprehensive tool audit.** Map every editor command and MCP operation to its implementation, supported inputs, failure modes, owner and test. Flag actions that appear to succeed without changing the intended output.
 - [ ] **G20.02 Mesh diagnostics and automatic repair.** Locate duplicate vertices, degenerate faces, nonmanifold edges, inverted normals and self-intersections. Preserve intentional openings, separate shells and UV seams.
 - [ ] **G20.03 Topology and edge-flow analysis.** Overlay poles, collapsed loops, stretched triangles and joint flow. Compare neutral and bent meshes.
@@ -43,7 +45,7 @@
 - [ ] **G20.13 Project Dependency Manager, integrity and recovery.** Collect textures, audio, caches and linked assets into a portable package. Reopen on a clean offline installation. Detect corrupt chunks, missing dependencies, stale links and failed migrations. Recover a prior intact revision after an interrupted write.
 - [ ] **G20.14 AI Change Preview.** Show changed objects, fields, geometry, costs and affected frames. Reject stale previews and prove denied edits have no side effects.
 - [ ] **G20.15 Unified quality dashboard.** Combine diagnostics with automatic 3D model quality scoring and built-in asset version comparison. Show raw measurements, confidence and untested categories. Never hide a blocking failure behind an average.
-- [ ] **G20.16 Automated regression and visual benchmarks.** Pin fixture hashes, lighting, camera, output settings and software versions. Compare before/after stills and normal-speed and slow-motion playback.
+- [x] ~~**G20.16 Automated regression and visual benchmarks.** Pin fixture hashes, lighting, camera, output settings and software versions. Compare before/after stills and normal-speed and slow-motion playback.~~ [Fixture and results](Gap20-verification.md#reproduction)
 
 ### 17–31 | Expand existing limits safely
 

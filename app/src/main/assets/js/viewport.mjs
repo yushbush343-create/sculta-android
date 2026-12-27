@@ -1,3 +1,4 @@
+import {swapQuality} from './quality-edit.mjs';
 import {swapAiMotionHistory} from './ai-motion.mjs';
 import {validateMotionEvents} from './asset-library-motion.mjs';
 import {PickContactGesture} from './gap17-edit-contacts.mjs';
@@ -4190,6 +4191,7 @@ export class ScultaViewport {
     if(entry.kind==='gap16-management')return undoManagedSceneEdit(this,entry,source,destination);
     if(entry.kind==='ai-motion'){const inverse=swapAiMotionHistory(this,entry);source.pop();destination.push(stamp(inverse,entry));this.hasEdits=Boolean(entry.hadEdits||this.editHistory.length||this.sculptUndoHistory.length);this.onAnimationChange(this.describeAnimation());this.onEditChange(this.describeEditState());return true;}
     if(entry.kind==='gap5-rig'){const inverse=swapRigDocHistory(this,entry);source.pop();destination.push(stamp(inverse,entry));this.hasEdits=Boolean(entry.hadEdits||this.editHistory.length||this.sculptUndoHistory.length);this.onAnimationChange(this.describeAnimation());this.onEditChange(this.describeEditState());return true;}
+    if(entry.kind==='quality'){const inverse=swapQuality(this,entry);source.pop();destination.push(stamp(inverse,entry));this.hasEdits=Boolean(entry.hadEdits||this.editHistory.length||this.sculptUndoHistory.length);this.onEditChange(this.describeEditState());return true;}
     if(entry.kind==='ai-weight-brush'){const inverse=swapReviewedWeightHistory(this,entry);source.pop();destination.push(stamp(inverse,entry));this.hasEdits=Boolean(entry.hadEdits||this.editHistory.length||this.sculptUndoHistory.length);this.onEditChange(this.describeEditState());return true;}
     if(entry.kind==='ai-rig-key'||entry.kind==='ai-rig-pose'||entry.kind==='ai-rig-ik'){const inverse=swapReviewedRigHistory(this,entry);source.pop();destination.push(stamp(inverse,entry));this.hasEdits=Boolean(entry.hadEdits||this.editHistory.length||this.sculptUndoHistory.length);this.onAnimationChange(this.describeAnimation());this.onEditChange(this.describeEditState());return true;}
     if(entry.kind==='ai-batch')return undoBatch(this,entry,source,destination);

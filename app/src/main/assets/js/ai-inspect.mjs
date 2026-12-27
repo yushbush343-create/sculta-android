@@ -1,3 +1,4 @@
+import {surface} from './quality.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {diagnoseMesh,repairMesh,selectedMeshData} from './ai-geometry.mjs';
 import {bytesToBase64} from './core.mjs';
@@ -275,7 +276,14 @@ export const tools=[
  {name:'ai_inspect_cleanup_plan',description:'Evaluate bounded safe cleanup on a detached mesh and compare before/after geometry diagnostics. Does not change scene.',properties:{intent:{type:'string',maxLength:1000},maxIterations:{type:'integer',minimum:1,maximum:7}},required:['intent'],read:true,async run(host,args){const plan=await reviewCleanup(host,args);try{return plan.summary;}finally{plan.candidate?.dispose();}}},
  {name:'ai_inspect_cleanup_apply',description:'Insert an objectively improved repaired copy in one undoable edit, keeping the original. Rejects regression, stale target and unsupported protected meshes.',properties:{intent:{type:'string',maxLength:1000},maxIterations:{type:'integer',minimum:1,maximum:7}},required:['intent'],read:false,async run(host,args,granted){const plan=await reviewCleanup(host,args);try{return plan.summary.improved?applyCleanup(host,plan,granted):plan.summary;}finally{plan.candidate?.dispose();}}}
 ];
-function qualityTool(host,args){return qualityReport(host,args.intent,args.constraints);}
+function qualityTool(host,args){
+ const report=qualityReport(host,args.intent,args.constraints);
+ try{
+  const findings=surface(host.view().selectedObject);
+  report.surface=Object.fromEntries(Object.entries(findings).map(([key,value])=>[key,Array.isArray(value)?{count:value.length,examples:value.slice(0,8)}:value]));
+ }catch(error){report.surface={untested:error.message};}
+ return report;
+}
 function element(tag,text){const el=document.createElement(tag);if(text)el.textContent=text;return el;}
 export function mount(root,host){
  const help=element('p','Review actual geometry and material views. Safe cleanup tests detached candidates against measurable topology defects; aesthetic judgment remains with you.');

@@ -1,3 +1,4 @@
+import {mountQuality} from './quality-panel.mjs';
 import {encodeRadianceHDR,encodeAOV} from './production-render-formats.mjs';
 import {mountRenderProduction} from './render-production-ui.mjs';
 import {mountMediaSequence} from './media-sequence-ui.mjs';
@@ -2548,6 +2549,7 @@ window.__gap14=bindAiPanel({view:()=>viewport,notify,checkpoint:()=>scheduleChec
     const url=URL.createObjectURL(new Blob([bytes],{type:mime}));
     const link=document.createElement('a');link.href=url;link.download=safeFilename(name);link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }});
+mountQuality({host:window.__gap14,write:format=>mcpContext.export(format),restore:async data=>{const {project,bytes}=unpackProject(data);await openProject(project,bytes);},busy:()=>appBusy,changed:()=>{currentRevision++;scheduleCheckpoint();updateHistoryButtons();}});
 const saveExport=(name,type,text)=>{
   const bytes=typeof text==='string'?new TextEncoder().encode(text):text;
   if(globalThis.NativeBridge?.saveExport) NativeBridge.saveExport(name,type,bytesToBase64(bytes));
