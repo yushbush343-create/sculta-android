@@ -83,3 +83,17 @@ test('always allow edits without review and stops when access is lowered',async(
  await assert.rejects(pending,/changed/);
  assert.equal(state.count,1);
 });
+
+test('review and preview share a read-only transform diff and refuse changed starting state', async()=>{
+ const {changePreview}=await import('../app/src/main/assets/js/mcp-access.mjs');
+ const mesh={uuid:'object',name:'Cube',position:{toArray:()=>[1,2,3]},rotation:{toArray:()=>[0,0,0]},scale:{toArray:()=>[1,1,1]}};
+ let called=0, preview;
+ const api=createAccess({changed(){},mode:()=> 'review',target:()=> 'same',preview:(n,a)=>changePreview(mesh,n,a),
+   review:async s=>{preview=s.impact;mesh.position.toArray=()=>[2,2,3];return true;},
+   snapshot:async()=>called++,run:async()=>called++});
+ const x=await api.call('sculta_transform',{...args,previewOnly:true});
+ assert.deepEqual(x.impact.changes[0].after,[3,2,3]);
+ await assert.rejects(api.call('sculta_transform',args),/changed/);
+ assert.deepEqual(x.impact,preview);
+ assert.equal(called,0);
+});

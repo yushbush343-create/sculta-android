@@ -34,6 +34,18 @@ with sync_playwright() as p:
     }""")
     state="""()=>{const v=__gap14.view(),m=v.selectedObject;return [v.modelRoot.children.length,v.editHistory.length,m.name,m.geometry.index.count,...m.geometry.attributes.position.array]}"""
     initial=page.evaluate(state)
+    move = dict(operation='move',x=1,y=0,z=0)
+    impact = call('transform',dict(move,previewOnly=True))['impact']
+    assert impact['changes'][0]['after'][0] == impact['changes'][0]['before'][0]+1
+    page.evaluate("()=>{const s=document.querySelector('#mcp-access');s.value='review';s.dispatchEvent(new Event('change',{bubbles:true}))}")
+    page.evaluate("a=>{window.result=null;window.__scultaMcpDispatch('sculta_transform',a,'move')}",move)
+    page.locator('#mcp-reject').wait_for()
+    assert json.loads(page.locator('#mcp-review-data').inner_text())['impact'] == impact
+    page.locator('#mcp-reject').tap()
+    page.wait_for_function('()=>window.result!==null')
+    assert not page.evaluate('window.result.ok') and page.evaluate(state)==initial
+    assert page.evaluate('()=>__gap14.view().selectedObject.position.toArray()') == impact['changes'][0]['before']
+    page.evaluate("()=>{const s=document.querySelector('#mcp-access');s.value='read';s.dispatchEvent(new Event('change',{bubbles:true}))}")
     report=call('ai_inspect_quality')
     denied=call('ai_inspect_cleanup_apply',{'intent':'Remove degenerate triangles'},False)
     assert 'read-only' in denied

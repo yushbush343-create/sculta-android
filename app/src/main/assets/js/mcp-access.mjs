@@ -59,6 +59,8 @@ export function createAccess(api){
       }
       const target=api.target(),epoch=generation;
       const summary={name,description:tool.description,target,args};
+      if(api.preview) summary.impact=api.preview(name,args);
+      const reviewed=JSON.stringify(summary.impact);
       if(previewOnly) return {...summary,previewOnly:true};
       if(!canEdit(local)) throw Error('MCP is read-only. Enable review or always allow on the phone.');
       const rollback=name==='sculta_rollback';
@@ -69,7 +71,7 @@ export function createAccess(api){
       }
       function verify(){
         granted();
-        if(target!==api.target())
+        if(target!==api.target() || (api.preview && reviewed!==JSON.stringify(api.preview(name,args))))
           throw Error('Access or selection changed. Request cancelled.');
       }
       verify();
@@ -104,4 +106,41 @@ export function createAccess(api){
     }
   }
   return {call,revoke(){generation++;}};
+}
+
+// Only predict operations whose arithmetic is defined by the viewport.
+// Keep unknown effects explicit instead of treating absent estimates as zero.
+export function changePreview(mesh, name, args) {
+  const g = mesh?.geometry;
+  const impact = {
+    selection: mesh ? { id: mesh.uuid, name: mesh.name } : null,
+    requestedFields: Object.keys(args),
+    selectedGeometry: g?.attributes?.position ? {
+      vertices: g.attributes.position.count,
+      corners: (g.index || g.attributes.position).count,
+      positionBytes: g.attributes.position.array.byteLength,
+      version: g.attributes.position.version,
+    } : null,
+    affectedFrames: 'Unverified',
+    geometryChange: 'Unverified',
+    changes: [],
+  };
+  if (name === 'sculta_select') {
+    impact.changes.push({field:'selection', after:args.id});
+    impact.geometryChange = 'None';
+    impact.affectedFrames = 'None';
+  }
+  if (name === 'sculta_keyframe') impact.requestedTime = args.time;
+  if (!mesh || !['sculta_transform','sculta_sequence'].includes(name)) return impact;
+  const state = {move:mesh.position.toArray(),scale:mesh.scale.toArray(),
+    rotate:mesh.rotation.toArray().slice(0,3).map(x => x * 180 / Math.PI)};
+  for (const step of name === 'sculta_sequence' ? args.steps : [args]) {
+    const field = step.operation, before = state[field];
+    const after = [step.x,step.y,step.z].map((n,i) => field === 'scale' ? before[i] * n : before[i] + n);
+    impact.changes.push({object:mesh.uuid,field,before,after});
+    state[field] = after;
+  }
+  impact.affectedFrames = 'Object pose, no direct keyframe edits';
+  impact.geometryChange = 'Transform only, no vertex buffer edits';
+  return impact;
 }

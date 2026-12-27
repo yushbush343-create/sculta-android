@@ -1,6 +1,6 @@
 import {PG_MCP_TOOL_NAMES,runPgMcpTool} from './pg-mcp.mjs';
 import {plan} from './landscape-core.mjs';
-import {createAccess} from './mcp-access.mjs';
+import {createAccess,changePreview} from './mcp-access.mjs';
 import {executeScultaTool} from './mcp-tools.mjs';
 import {GAP5_MCP_TOOL_NAMES,runGap5McpTool} from './gap5-rig-host.mjs';
 import {GAP7_MCP_TOOL_NAMES,runGap7McpTool} from './gap7-physics-host.mjs';
@@ -93,6 +93,7 @@ export function bindMcpEditor({view,context,prepareSurface,snapshot,restore,refr
   let deny;
   const access=createAccess({
     mode:()=>mode.value,
+    preview:(name,args)=>changePreview(view()?.selectedObject,name,args),
     target:()=>{
       const v=view(),m=v?.selectedObject;
       if(busy()||v?.renderingFilm||v?.sculptStroke||v?.paint?.drawing||v?.weights||v?.retopo||v?.animationPlaying)
@@ -114,7 +115,7 @@ export function bindMcpEditor({view,context,prepareSurface,snapshot,restore,refr
         description=args.operation+' · '+list(from)+' → '+list(to)+(args.operation==='rotate'?' degrees':'');
       }
       el('review-description').textContent=target.project+' · '+selected+'\n'+description;
-      el('review-data').textContent=JSON.stringify(args,null,2);
+      el('review-data').textContent=JSON.stringify({impact:summary.impact,args},null,2);
       el('approve').disabled=el('reject').disabled=false;
       modal.showModal();
       return new Promise(resolve=>{

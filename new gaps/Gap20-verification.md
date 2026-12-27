@@ -231,3 +231,9 @@ node --test tests/gap20*.test.mjs
 - [x] ~~Resolve Python helpers that build selectors from literal prefixes.~~ The audit now finds 15 additional candidate test associations without treating them as live behavior. Five audit tests passed. Reused the inventory and live resolver commands above without optional evidence files.
 - 1,857 editor controls and 260 MCP operations had source candidates. 1,104 direct registrations and 267 potential delegated registrations were observed. Four runtime probes returned three verified changes and one unchanged rejection.
 - [ ] 1,204 rows still have no literal test association. A candidate source or a contract test does not verify its intended behavior. Dynamic panels and all valid argument combinations have not been exhaustively exercised.
+
+### MCP change previews
+
+- [x] ~~Expose a common impact record in previewOnly and phone approval.~~ Report selected geometry counts and position bytes, requested fields and exact object transform steps. Recompute before mutation, including after asynchronous snapshots. Selection changes and requested keyframe times are explicit. Unknown effects stay unverified.
+- 93 tests passed with `node --test tests/mcp*.test.mjs tests/gap20*.test.mjs`. Chromium `python tests/gap20-review.py` matched the phone preview to the MCP result and rejected the transform with position and history unchanged.
+- [ ] Exact diffs for every specialized AI operation remain open. Geometry bytes here describe current selection, not predicted allocation.
