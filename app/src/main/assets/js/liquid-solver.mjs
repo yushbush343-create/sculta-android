@@ -15,6 +15,7 @@
 //   The host owns obstacle integration; the liquid only reads position/velocity.
 //   Obstacle boxes are axis-aligned; capsules are Y-aligned.
 
+import { sampleField } from './sim-field.mjs';
 import { createSeededRng, okResult, failResult, makePhysicsIssue, createBakeSampleContract } from './physics-contract.mjs';
 import { extractLiquidSurface, classifyLiquidParticles } from './liquid-surface.mjs';
 
@@ -200,7 +201,8 @@ export function addLiquidDrain(sim, dr) {
 
 export function addLiquidObstacle(sim, o) {
   const shape = o.shape;
-  if (!['sphere', 'box', 'capsule'].includes(shape)) throw new RangeError('obstacle.shape must be sphere, box or capsule.');
+  if (!['sphere', 'box', 'capsule', 'field'].includes(shape)) throw new RangeError('obstacle.shape must be sphere, box, capsule or field.');
+  if (shape === 'field' && (!o.field?.dist || sim.config.coupling === 'two-way')) throw new RangeError('A field obstacle needs a distance grid and one-way coupling.');
   const ob = {
     id: String(o.id ?? `obstacle-${sim.obstacles.length}`),
     shape,
@@ -209,6 +211,7 @@ export function addLiquidObstacle(sim, o) {
     mass: fin(o.mass ?? 1, 'obstacle.mass')
   };
   if (shape === 'box') ob.halfExtents = vec3(o.halfExtents, 'obstacle.halfExtents');
+  else if (shape === 'field') ob.field = o.field;
   else ob.radius = pos(o.radius, 'obstacle.radius');
   if (shape === 'capsule') ob.halfHeight = fin(o.halfHeight ?? 0.1, 'obstacle.halfHeight');
   sim.obstacles.push(ob);
@@ -302,6 +305,7 @@ function neighborLists(sim, P, n) {
 const sdfOut = new Float64Array(4);
 function obstacleSdf(o, c, px, py, pz) {
   const dx = px - c[0], dy = py - c[1], dz = pz - c[2];
+  if (o.shape === 'field') return sampleField(o.field, dx, dy, dz, sdfOut);
   if (o.shape === 'sphere' || o.shape === 'capsule') {
     let ey = dy;
     if (o.shape === 'capsule') ey = dy - Math.max(-o.halfHeight, Math.min(o.halfHeight, dy));

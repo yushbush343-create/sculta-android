@@ -1,6 +1,8 @@
 // Coordinator-owned bridge mounting Gap 7 Physics & Simulation panel and routing MCP tools.
 // Keeps shared-file edits to app.mjs, index.html, and mcp-editor.mjs minimal.
 
+import { breakModel } from './model-break.mjs';
+import { createModelSim } from './model-sim.mjs';
 import { createPhysicsScene, snapshotScene, restoreScene } from './physics-contract.mjs';
 import {
   registerPhysicsPanel,
@@ -137,6 +139,7 @@ function carryEdit(start, before, after) {
 
 export function createGap7PhysicsHost(getViewport = () => null, onChanged = null, rootEl = null, options = {}) {
   const poser = createModelPoser(getViewport);
+  const sim = createModelSim(getViewport);
   const surface = (body) => modelSurface(getViewport(), body);
   let scene = createStarterScene();
   let initialSnapshot = snapshotScene(scene);
@@ -280,9 +283,24 @@ export function createGap7PhysicsHost(getViewport = () => null, onChanged = null
     },
     park: () => poser.park(),
     get hasModel() { return scene.bodies.some((b) => b?.visuals); },
+    sim,
+    /** Jelly, cloth or liquid on the visible model. */
+    startSim: (kind, args) => {
+      if (host.hasModel) host.endModel(false);
+      stopLoop();
+      return sim.start(kind, args);
+    },
+    breakModel: async (args = {}) => {
+      sim.stop();
+      if (host.hasModel) host.endModel(false);
+      const result = await breakModel(getViewport(), args);
+      if (args.drop) { host.dropModel({ mode: 'parts', lift: args.lift, tilt: 0, burst: args.burst ?? 0.4 }); result.falling = true; }
+      return result;
+    },
     /** Replace the scene with bodies made from the visible model. */
     dropModel: (args) => {
       stopLoop();
+      sim.stop();
       poser.putBack();
       let next;
       try { next = modelPhysicsScene(getViewport(), args); } catch (error) { poser.show(scene.bodies); throw error; }
