@@ -784,15 +784,15 @@ body.focus-view { overflow:hidden; }
 #landscape #land-create { background:var(--accent); color:#1e1c27; font-weight:700 }
 @media(max-width:360px) { #landscape .sculpt-actions { grid-template-columns:1fr } }
 
-:is(#library,#surface,#starter-models,#make,#sketch,#flipbook-panel) { font-size:1rem; line-height:1.5; overflow-wrap:anywhere }
-:is(#library,#surface,#starter-models,#make,#sketch,#flipbook-panel) label { display:block; margin-top:.65rem }
-:is(#library,#surface,#starter-models,#make,#sketch,#flipbook-panel) :is(input,select,button,textarea) { display:block; width:100%; min-height:48px; padding:.5rem; margin:.3rem 0; color:var(--accent); background:#201e2a; border:1px solid #908bb1; border-radius:.5rem; font-size:1rem }
-:is(#library,#surface,#starter-models,#make,#sketch,#flipbook-panel) :focus-visible { outline:3px solid var(--accent) }
+:is(#library,#surface,#starter-models,#make,#sketch,#flipbook-panel,#quick-motion) { font-size:1rem; line-height:1.5; overflow-wrap:anywhere }
+:is(#library,#surface,#starter-models,#make,#sketch,#flipbook-panel,#quick-motion) label { display:block; margin-top:.65rem }
+:is(#library,#surface,#starter-models,#make,#sketch,#flipbook-panel,#quick-motion) :is(input,select,button,textarea) { display:block; width:100%; min-height:48px; padding:.5rem; margin:.3rem 0; color:var(--accent); background:#201e2a; border:1px solid #908bb1; border-radius:.5rem; font-size:1rem }
+:is(#library,#surface,#starter-models,#make,#sketch,#flipbook-panel,#quick-motion) :focus-visible { outline:3px solid var(--accent) }
 #asset-status { color:var(--accent) }
 #asset-preview { width:min(100%,224px); border-radius:.5rem }
-:is(#library,#surface,#starter-models,#make,#sketch,#flipbook-panel) #asset-use:enabled { background:var(--accent); color:#1e1c27 }
-:is(#library,#surface,#starter-models,#make,#sketch,#flipbook-panel) button:disabled { opacity:.6 }
-@media(max-width:360px) { :is(#library,#surface,#starter-models,#make,#sketch,#flipbook-panel) .sculpt-actions { grid-template-columns:1fr } }
+:is(#library,#surface,#starter-models,#make,#sketch,#flipbook-panel,#quick-motion) #asset-use:enabled { background:var(--accent); color:#1e1c27 }
+:is(#library,#surface,#starter-models,#make,#sketch,#flipbook-panel,#quick-motion) button:disabled { opacity:.6 }
+@media(max-width:360px) { :is(#library,#surface,#starter-models,#make,#sketch,#flipbook-panel,#quick-motion) .sculpt-actions { grid-template-columns:1fr } }
 #surface #patch-extend { display:inline-block; width:1.3rem; min-height:1.3rem; vertical-align:middle }
 
 

@@ -758,7 +758,7 @@
           <button id="sketch-draw" type="button">Make it 3D</button>
           <h3>Extra shapes</h3>
           <label>Shape<select id="sketch-kind"></select></label>
-          <label>Teeth, points, turns or steps<input id="sketch-count" type="number" min="1" max="128" placeholder="Automatic"></label>
+          <label>Teeth, turns, posts, links, rows or steps<input id="sketch-count" type="number" min="1" max="128" placeholder="Automatic"></label>
           <label>Thickness, %<input id="sketch-thickness" type="number" min="5" max="100" value="50"></label>
           <button id="sketch-add" type="button">Add shape</button>
           <p id="sketch-status" role="status"></p>
@@ -767,6 +767,16 @@
           <summary>Flipbook: draw frame by frame</summary>
           <p>Draw in 2D or turn the page and draw in 3D. Save it as a GIF or video, or put it in the scene.</p>
           <button id="flipbook-open" type="button">Open flipbook</button>
+        </details>
+        <details id="quick-motion" class="sculpt-panel">
+          <summary>Quick motion</summary>
+          <p>Select a part, choose a motion, and tap Add. It loops. It replaces the keys that part had.</p>
+          <label>Motion<select id="quick-motion-kind"></select></label>
+          <label>Seconds for one loop<input id="quick-motion-seconds" type="number" min="0.1" max="60" step="0.1" value="2"></label>
+          <label>Strength, %<input id="quick-motion-strength" type="number" min="5" max="500" value="100"></label>
+          <label>Loops<input id="quick-motion-times" type="number" min="1" max="50" value="1"></label>
+          <button id="quick-motion-add" type="button">Add motion</button>
+          <p id="quick-motion-status" role="status"></p>
         </details>
         <details id="make" class="sculpt-panel">
           <summary>Text, trees and scatter</summary>
@@ -978,6 +988,9 @@
             <button data-add-mod="bulge" id="add-bulge-modifier">+ Bulge</button>
             <button data-add-mod="stretch" id="add-stretch-modifier">+ Stretch</button>
             <button data-add-mod="shear" id="add-shear-modifier">+ Shear</button>
+            <button data-add-mod="ripple" id="add-ripple-modifier">+ Ripple</button>
+            <button data-add-mod="melt" id="add-melt-modifier">+ Melt</button>
+            <button data-add-mod="explode" id="add-explode-modifier">+ Explode</button>
             <button data-add-mod="wave" id="add-wave-modifier">+ Wave</button>
             <button data-add-mod="noise" id="add-noise-modifier">+ Noise</button>
             <button data-add-mod="spherify" id="add-spherify-modifier">+ Round</button>

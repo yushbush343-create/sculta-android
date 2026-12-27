@@ -3535,6 +3535,38 @@ export class ScultaViewport {
     this.refreshRemeshSelection(added[0], false);
   }
 
+  /** Give a part a whole new track, as one undo step. `make` gets the part in its first pose. */
+  setQuickMotion(object, make) {
+    const id = this.animationObjectId(object, true), before = this.animationTracks.get(id) ?? null;
+    const pose = () => ({position:object.position.toArray(), quaternion:object.quaternion.toArray(), scale:object.scale.toArray()});
+    const old = pose(), first = before?.keyframes[0]?.transform;
+    let after;
+    try {
+      if (first) this.setPose(object, first);
+      after = make(object);
+    } catch (error) { this.setPose(object, old); throw error; }
+    const entry = {kind:'quick-motion', hadEdits:this.hasEdits, object, id, before, after, old, pose:after.keyframes[0].transform, time:this.animationCurrentTime};
+    this.installQuickMotion(entry, true);
+    this.editHistory.push(entry);
+    this.trimEditHistory();
+    this.hasEdits = true;
+    this.setSelection(object);
+    this.onEditChange(this.describeEditState());
+  }
+
+  setPose(object, {position, quaternion, scale}) {
+    object.position.fromArray(position); object.quaternion.fromArray(quaternion); object.scale.fromArray(scale);
+    object.updateMatrixWorld(true);
+  }
+
+  installQuickMotion({object, id, before, after, old, pose, time}, forward) {
+    const track = forward ? after : before;
+    if (track) this.animationTracks.set(id, track); else this.animationTracks.delete(id);
+    this.setPose(object, forward ? pose : old);
+    this.seekAnimation(forward ? 0 : time);
+    this.selectionBox?.update();
+  }
+
   installSwap({removed, added, tracks = []}, forward) {
     for (const track of tracks) {
       if (forward) this.animationTracks.set(track.objectId, track);
@@ -4189,6 +4221,16 @@ export class ScultaViewport {
       this.hasEdits=undo?entry.hadEdits:true;
       this.refreshRemeshSelection(undo?entry.previous:entry.mesh,false);
       if(entry.rig){this.applyAnimationPose(this.animationCurrentTime);this.onAnimationChange(this.describeAnimation());}
+      return true;
+    }
+    if (entry.kind === 'quick-motion') {
+      source.pop();
+      destination.push(entry);
+      this.stopAnimation();
+      this.installQuickMotion(entry, !undo);
+      this.hasEdits = undo ? entry.hadEdits : true;
+      this.setSelection(entry.object);
+      this.onEditChange(this.describeEditState());
       return true;
     }
     if (entry.kind === 'swap') {

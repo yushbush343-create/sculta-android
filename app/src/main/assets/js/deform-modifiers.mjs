@@ -7,6 +7,7 @@ export const deformDefaults={
   twist:{axis:'y',angle:90},bend:{axis:'y',angle:60},taper:{axis:'y',amount:-.5},
   bulge:{axis:'y',amount:.5},stretch:{axis:'y',amount:.5},shear:{axis:'y',amount:.5},
   wave:{axis:'x',amount:.05,waves:2},noise:{amount:.05,scale:.25,seed:1},spherify:{strength:.5},
+  ripple:{axis:'y',amount:.05,waves:4},melt:{axis:'y',amount:.5},explode:{amount:.5,size:.2,seed:1},
   ring:{axis:'y',count:6,radius:1},wireframe:{thickness:.02}
 };
 export const deformRanges={
@@ -14,6 +15,7 @@ export const deformRanges={
   twist:{angle:[-1440,1440]},bend:{angle:[-360,360]},taper:{amount:[-.99,4]},
   bulge:{amount:[-.95,4]},stretch:{amount:[-.9,9]},shear:{amount:[-5,5]},
   wave:{amount:[-1,1],waves:[.1,20]},noise:{amount:[-1,1],scale:[.02,4],seed:[0,9999,true]},spherify:{strength:[0,1]},
+  ripple:{amount:[-1,1],waves:[.1,20]},melt:{amount:[0,1]},explode:{amount:[0,5],size:[.05,1],seed:[0,9999,true]},
   ring:{count:[2,64,true],radius:[0,20]},wireframe:{thickness:[.001,.2]}
 };
 
@@ -28,7 +30,7 @@ function hash(x,y,z,seed) {
   h=Math.imul(h^h>>>13,1274126177);
   return ((h^h>>>16)>>>0)/2147483648-1;
 }
-function noiseAt(x,y,z,seed) {
+export function noiseAt(x,y,z,seed) {
   const i=Math.floor(x),j=Math.floor(y),k=Math.floor(z),s=t=>t*t*(3-2*t),u=s(x-i),v=s(y-j),w=s(z-k);
   let sum=0;
   for(let c=0;c<8;c++) sum+=hash(i+(c&1),j+(c>>1&1),k+(c>>2),seed)*(c&1?u:1-u)*(c>>1&1?v:1-v)*(c>>2?w:1-w);
@@ -97,6 +99,8 @@ export function deform(mesh,m,{adjacency,output,budget}) {
   if(m.type==='subsurf') return smoothSubdivide(mesh,m,{adjacency,output,budget});
   if(m.type==='wireframe') return wireframe(mesh,m,{adjacency,output,budget});
 
+  if(m.type==='explode') return explode(mesh,m,{output,budget});
+
   // A plain box has no points between its corners, so give it some to move.
   mesh=refine(mesh,frame(mesh.positions).reach/28);
   const {middle,size,reach}=frame(mesh.positions),p=Float32Array.from(mesh.positions),rad=Math.PI/180;
@@ -128,6 +132,11 @@ export function deform(mesh,m,{adjacency,output,budget}) {
       const k=1+m.amount; d[axis]*=k; d[n1]/=Math.sqrt(k); d[n2]/=Math.sqrt(k);
     } else if(m.type==='shear') {
       d[n1]+=m.amount*d[axis];
+    } else if(m.type==='ripple') { // rings run out from the middle
+      d[axis]+=m.amount*reach*Math.cos(2*Math.PI*m.waves*Math.hypot(d[n1],d[n2])/reach);
+    } else if(m.type==='melt') { // sinks onto its base and spreads there
+      const up=along+.5,k=1+m.amount*1.5*(1-up)**3+.08*m.amount*noiseAt(4*d[0]/reach,4*d[1]/reach,4*d[2]/reach,7);
+      d[n1]*=k; d[n2]*=k; d[axis]=size[axis]*(up*(1-.6*m.amount)-.5);
     } else if(m.type==='wave') {
       d[axis===1?0:1]+=m.amount*reach*Math.sin(2*Math.PI*m.waves*along);
     } else if(m.type==='spherify') {
@@ -141,6 +150,28 @@ export function deform(mesh,m,{adjacency,output,budget}) {
     for(let k=0;k<3;k++) p[i+k]=middle[k]+d[k];
   }
   return output(p,mesh.indices,mesh.uv);
+}
+
+// Every triangle becomes a small solid shard, so it still shows from behind.
+function explode(mesh,m,{output,budget}) {
+  mesh=refine(mesh,frame(mesh.positions).reach*m.size);
+  const {middle,reach}=frame(mesh.positions),count=mesh.indices.length/3,p=[],indices=[],uv=mesh.uv&&[];
+  budget(count*6,count*8);
+  for(let f=0;f<count;f++) {
+    const ids=mesh.indices.slice(3*f,3*f+3),[a,b,c]=Array.from(ids,i=>new Vector3().fromArray(mesh.positions,3*i));
+    const normal=b.clone().sub(a).cross(c.clone().sub(a)); if(normal.lengthSq()<1e-24*reach**4) continue;
+    normal.normalize();
+    const center=a.clone().add(b).add(c).divideScalar(3),r=k=>hash(f,k,0,m.seed),base=p.length/3;
+    const away=center.clone().sub(new Vector3(...middle)); if(away.lengthSq()<1e-12*reach**2) away.copy(normal);
+    away.normalize().addScaledVector(normal,.5).add(new Vector3(r(1),r(2),r(3)).multiplyScalar(.35)).multiplyScalar(m.amount*reach*.5*(1+.5*r(4)));
+    const axis=new Vector3(r(5),r(6),r(7)+1e-3).normalize(),turn=r(8)*Math.PI*Math.min(1,m.amount),deep=Math.min(.03*reach,.4*Math.sqrt(a.distanceTo(b)*a.distanceTo(c)));
+    for(const back of [0,deep]) [a,b,c].forEach((q,k)=>{
+      p.push(...q.clone().addScaledVector(normal,-back).sub(center).applyAxisAngle(axis,turn).add(center).add(away).toArray());
+      if(uv) uv.push(mesh.uv[2*ids[k]],mesh.uv[2*ids[k]+1]);
+    });
+    indices.push(...[0,1,2, 5,4,3, 0,3,4,0,4,1, 1,4,5,1,5,2, 2,5,3,2,3,0].map(i=>i+base));
+  }
+  return output(p,indices,uv);
 }
 
 function wireframe(mesh,m,{adjacency,output,budget}) {

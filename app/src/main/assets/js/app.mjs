@@ -30,6 +30,7 @@ import {bindSurface} from './surface.mjs';
 import {bindLibrary} from './library.mjs';
 import {bindStarterModels} from './starter-models.mjs';
 import {bindMakeTools} from './make-tools.mjs';
+import {bindQuickMotion} from './quick-motion.mjs';
 import {bindFlipbook,flipbookData,loadFlipbook} from './flipbook.mjs';
 import {bindLandscape} from './landscape.mjs';
 import {bindEffects,loadEffects,effectsFor} from './effects.mjs';
@@ -2400,6 +2401,7 @@ bindSurface(()=>viewport,createBase,scheduleCheckpoint,()=>appBusy);
 bindLibrary(()=>viewport,()=>appBusy,scheduleCheckpoint,renderMaterialPanel);
 bindStarterModels(()=>viewport,()=>appBusy,scheduleCheckpoint,renderMaterialPanel);
 bindMakeTools(()=>viewport,()=>appBusy,scheduleCheckpoint,renderMaterialPanel);
+bindQuickMotion(()=>viewport,()=>appBusy,scheduleCheckpoint);
 motionEventsPanel=mountMotionEvents(el('rig-motion-events-root'),{getState:()=>viewport?.riggedMeshes.get(viewport.selectedObject),playhead:()=>viewport?.animationCurrentTime??0,onChange:()=>{if(viewport){viewport.hasEdits=true;scheduleCheckpoint();}}});
 assetHost=createAssetHost({
  captureMotion:async(kind,name)=>{const {captureMotionFromViewport}=await import('./asset-library-motion.mjs');return captureMotionFromViewport(viewport,{kind,name});},
