@@ -98,7 +98,7 @@ function roblox(root, category) {
   const issues = [],
     names = new Set(),
     objects = [];
-  root.traverse((o) => objects.push(o));
+  root.traverseVisible((o) => objects.push(o));
   for (const m of objects.filter((o) => o.isMesh)) {
     const name = m.name || '#' + m.id,
       g = m.geometry,
@@ -110,7 +110,10 @@ function roblox(root, category) {
     if ((g.index || g.attributes.position).count / 3 > cap) fail('Triangle cap ' + cap);
     if (category === 'layered' && !/_(Inner|Outer)Cage$/.test(name))
       for (const k of ['_InnerCage', '_OuterCage'])
-        if (!root.getObjectByName(name + k)) fail('Missing ' + name + k);
+        if (!objects.some((o) => o.isMesh && o.name === name + k)) fail('Missing ' + name + k);
+    if (category === 'layered' && /_(Inner|Outer)Cage$/.test(name) &&
+        !objects.some((o) => o.isMesh && o.name === name.replace(/_(Inner|Outer)Cage$/, '')))
+      fail('No matching accessory mesh');
   }
   if (category !== 'general' && !objects.some((o) => /Attachment$/.test(o.name)))
     issues.push('No named attachment found');
@@ -171,6 +174,8 @@ export function mountQuality({ host, write, restore, busy, changed }) {
   panel.id = 'quality';
   panel.innerHTML = `<summary>Quality dashboard</summary>
  <label>Delivery profile<select id="q-profile"><option value="general">General mesh</option><option value="layered">Layered accessory</option><option value="avatar">Avatar</option></select></label>
+ <div id="q-links" hidden><label>Studio findings<select id="q-issues"></select></label>
+ <button id="q-locate">Select affected mesh</button></div>
  <div><button id="q-scan">Scan scene</button><button id="q-pin">Pin baseline</button><button id="q-pose">Stress poses</button><button id="q-clear">Clear markers</button></div>
  <details><summary>Preview a repair</summary>
  <button id="q-mend">Repair this mesh</button>
@@ -252,6 +257,12 @@ export function mountQuality({ host, write, restore, busy, changed }) {
       };
     }
     if (id === 'glb' || id === 'fbx') return inspectFile(v, id, write);
+    if (id === 'locate') {
+      const target = root.getObjectByProperty('uuid', val('issues'));
+      if (!target?.isMesh) throw Error('Scan the current scene again');
+      v.selectObject(target.id);
+      return el('issues').selectedOptions[0].textContent;
+    }
     if (id === 'uv') {
       if (!m?.isMesh) throw Error('Select a mesh first');
       const report = inspectUV(m, Number(val('channel'))), mode = val('uv-mode');
@@ -361,11 +372,29 @@ export function mountQuality({ host, write, restore, busy, changed }) {
       if (o.isMesh && o !== m) options.push(new Option(o.name || '#' + o.id, o.uuid));
     });
     el('body').replaceChildren(...options);
+    el('links').hidden = true;
+    el('issues').replaceChildren();
     for (const format of ['glb', 'binaryfbx', 'roblox']) {
       try {
         const { errors, warnings, animations = [] } = preflight(v, format);
         rows.push({ name: format, errors, warnings });
-        if (format === 'roblox') errors.push(...roblox(root, val('profile')));
+        if (format === 'roblox') {
+          errors.push(...roblox(root, val('profile')));
+          const findings = new Map();
+          for (const message of [...errors, ...warnings]) {
+            const sep = message.indexOf(' — ');
+            if (sep < 0) continue;
+            const label = message.slice(0, sep);
+            if (!findings.has(label)) findings.set(label, []);
+            findings.get(label).push(message);
+          }
+          root.traverseVisible((o) => {
+            if (!o.isMesh) return;
+            const messages = findings.get(o.name || '#' + o.id);
+            if (messages) el('issues').add(new Option(messages.join(' · '), o.uuid));
+          });
+          el('links').hidden = !el('issues').length;
+        }
         if (format === 'glb') {
           const findings = animation(root, animations);
           rows.push({

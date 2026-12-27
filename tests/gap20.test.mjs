@@ -377,3 +377,18 @@ test('rotated static boxes stop tunneling and invalid cache telemetry fails befo
   assert.throws(() => guardStep(w, .1, {limit: NaN}), /cache/);
   assert.equal(x, -2);
 });
+
+test('fidelity distinguishes baked static transforms, lost tracks and retimed clips', () => {
+  const a = mesh(), b = mesh();
+  a.position.x = 2;
+  b.geometry.translate(2, 0, 0);
+  const clip = (duration, names) => new T.AnimationClip('test', duration, names.map(name =>
+    new T.NumberKeyframeTrack(name, [0, duration], [0, 1])));
+  const src = [clip(1, ['a.x', 'b.x'])];
+  assert.equal(compare(a, b).transforms, 'baked');
+  b.geometry.attributes.position.setX(0, 3);
+  assert.equal(compare(a, b).transforms, 'changed');
+  assert.equal(compare(a, b, src, [clip(2, ['a.x', 'b.x'])]).motion, 'changed');
+  assert.equal(compare(a, b, src, [clip(1, ['a.x'])]).motion, 'omitted');
+  assert.equal(compare(a, b, src, [clip(1, ['b.x', 'a.x'])]).motion, 'preserved');
+});

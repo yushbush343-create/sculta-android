@@ -728,21 +728,41 @@ export function compare(a, b, sourceClips = [], targetClips = []) {
           : 'changed';
   }
   out.uv = matchUV(a, b);
-  const sample = (clips) =>
-    clips.map((c) =>
-      c.tracks.map((t) => {
-        const it = t.createInterpolant();
-        return [
-          t.name,
-          ...[0, 0.25, 0.5, 0.75, 1].flatMap((f) =>
-            Array.from(it.evaluate(f * c.duration), (x) => Math.round(x * 1e4)),
-          ),
-        ];
-      }),
-    );
-  out.motion = !sourceClips.length
+  if (out.transforms === 'changed' && left.length === right.length && !sourceClips.length && !targetClips.length) {
+    const collect = (root) => {
+      const meshes = [];
+      root.traverse((o) => { if (o.isMesh) meshes.push(o); });
+      return meshes;
+    };
+    const targets = collect(b);
+    const baked = collect(a).every((m, i) => {
+      const n = targets[i];
+      if (m.matrixWorld.equals(n.matrixWorld)) return true;
+      if ([m,n].some((o) => o.isSkinnedMesh || o.isInstancedMesh || o.morphTargetInfluences?.length)) return false;
+      const g = m.geometry, h = n.geometry, x = g.attributes.position, y = h.attributes.position;
+      const count = (g.index || x).count;
+      if (!count || count !== (h.index || y).count) return false;
+      const u = new T.Vector3(), v = new T.Vector3();
+      for (let j = 0; j < count; j++) {
+        u.fromBufferAttribute(x, g.index?.getX(j) ?? j).applyMatrix4(m.matrixWorld);
+        v.fromBufferAttribute(y, h.index?.getX(j) ?? j).applyMatrix4(n.matrixWorld);
+        if (!(u.distanceToSquared(v) <= 1e-10)) return false;
+      }
+      return true;
+    });
+    if (baked) out.transforms = 'baked';
+  }
+  const sample = (clips) => clips.map((c) => [
+    c.name, Math.round(c.duration * 1e5),
+    ...c.tracks.slice().sort((a,b) => a.name.localeCompare(b.name)).map((t) => {
+      const it = t.createInterpolant();
+      return [t.name, ...[0, 0.25, 0.5, 0.75, 1].flatMap((f) =>
+        Array.from(it.evaluate(f * c.duration), (x) => Math.round(x * 1e4)))];
+    }),
+  ]);
+  out.motion = !sourceClips.some(c => c.tracks.length)
     ? 'unverified'
-    : !targetClips.length
+    : sourceClips.some((c, i) => c.tracks.length > (targetClips[i]?.tracks.length ?? 0))
       ? 'omitted'
       : JSON.stringify(sample(sourceClips)) === JSON.stringify(sample(targetClips))
         ? 'preserved'

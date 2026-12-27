@@ -30,6 +30,13 @@ with sync_playwright() as p:
     assert first['confidence']=='limited' and first['changes']==[]
     assert not first['blocked'],first
     assert first['delta']['vertices']==0 and 'Selected mesh' not in first['untested']
+    page.locator('#q-profile').select_option('layered')
+    layered=json.loads(press('scan'))
+    assert layered['blocked'] and page.locator('#q-issues option').count() > 0
+    expected=page.locator('#q-issues').input_value()
+    press('locate')
+    assert page.evaluate('()=>__gap14.view().selectedObject.uuid') == expected
+    page.locator('#q-profile').select_option('general')
     def capture(label):
         if not folder:
             return
@@ -57,7 +64,7 @@ with sync_playwright() as p:
         page.screenshot(path=str(folder/'dashboard.png'))
         (folder/'scan.json').write_text(json.dumps(first,indent=2))
         capture('baseline')
-    page.locator('#quality details summary').last.tap()
+    page.locator('#quality summary', has_text='Delivery and recovery').tap()
     for name in ['glb','fbx']:
         result=json.loads(press(name))
         assert result['meshes']==[1,1] and result['transforms']=='preserved'
