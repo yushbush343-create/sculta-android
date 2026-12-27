@@ -183,18 +183,26 @@ export function bend(mesh, pose) {
     lines = [],
     hot = new Map(),
     { skinIndex, skinWeight } = mesh.geometry.attributes;
-  const blame = (v) => {
+  const dominant = (v) => {
     let best = 0;
     for (let c = 1; c < 4; c++) if (skinWeight.getComponent(v, c) > skinWeight.getComponent(v, best)) best = c;
-    const name = mesh.skeleton.bones[skinIndex.getComponent(v, best)]?.name;
+    return mesh.skeleton.bones[skinIndex.getComponent(v, best)]?.name;
+  };
+  const blame = (v) => {
+    const name = dominant(v);
     hot.set(name, (hot.get(name) || 0) + 1);
   };
-  const r = { stretchedEdges: 0, compressedEdges: 0, collapsedFaces: 0, stretchedFaces: 0 };
-  for (const f of fs) {
+  const r = { stretchedEdges: 0, compressedEdges: 0, collapsedFaces: 0, stretchedFaces: 0, collapseSamples: [] };
+  for (const [face, f] of fs.entries()) {
     const was = area(f, rest);
     if (was > 1e-12) {
       const k = area(f, posed) / was;
-      if (k < 0.2) r.collapsedFaces++;
+      if (k < 0.2) {
+        r.collapsedFaces++;
+        r.collapseSamples.push({ face, vertices: f, areaRatio: k, dominantBones: f.map(dominant) });
+        r.collapseSamples.sort((a, b) => a.areaRatio - b.areaRatio);
+        if (r.collapseSamples.length > 16) r.collapseSamples.pop();
+      }
       if (k > 2) r.stretchedFaces++;
     }
     for (const [a, b] of edges(f)) {

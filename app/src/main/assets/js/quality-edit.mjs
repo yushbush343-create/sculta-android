@@ -140,7 +140,7 @@ export function prepare(v, { type, selection, region, locks, body, gap, depth })
     ]);
   const original = stamp(),
     before = attr.array.slice();
-  let after, changes, residual;
+  let after, changes, residual, skippedDepth, seams;
   if (type === 'fit') {
     if (
       !body?.isMesh ||
@@ -151,7 +151,7 @@ export function prepare(v, { type, selection, region, locks, body, gap, depth })
       !mesh.matrixWorld.determinant()
     )
       throw Error('Fit static meshes with invertible transforms');
-    ({ after, changes, residual } = fit(mesh, body, chosen, gap, depth));
+    ({ after, changes, residual, skippedDepth, seams } = fit(mesh, body, chosen, gap, depth));
     const moved = new Set(changes.map((c) => c.vertex));
     const coords = new Map();
     for (let i = 0; i < a.position.count; i++) {
@@ -191,6 +191,8 @@ export function prepare(v, { type, selection, region, locks, body, gap, depth })
       changed: changes.length,
       examples: changes.slice(0, 16),
       residual,
+      skippedDepth,
+      seams,
       bytes: after.byteLength,
     },
     apply() {

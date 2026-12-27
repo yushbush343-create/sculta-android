@@ -194,8 +194,13 @@ export function surface(mesh) {
   }
   return r;
 }
-export const side = (name) =>
-  /left|[._-]l$/i.test(name) ? 'left' : /right|[._-]r$/i.test(name) ? 'right' : '';
+// Match compact Sculta labels explicitly. A trailing r alone can mean "shoulder".
+const compactLimb = /^(?:eye|clavicle(?:Lift)?|(?:shoulder|hip)(?:Half|Roll)?|(?:elbow|hand|knee|foot)(?:Half)?|forearmTwist|toes|(?:thumb|index|middle|ring|pinky)[123])([LR])$/i;
+export function side(name) {
+  const suffix = compactLimb.exec(name)?.[1].toUpperCase();
+  if (suffix) return suffix === 'L' ? 'left' : 'right';
+  return /left|[._-]l$/i.test(name) ? 'left' : /right|[._-]r$/i.test(name) ? 'right' : '';
+}
 export function weights({ weights: w, indices, bones, region, locks = [] }) {
   if (
     !['left', 'right', 'any'].includes(region) ||
@@ -246,7 +251,9 @@ export function fit(coat, body, selection, gap, maxDepth) {
     );
   const after = p.array.slice(),
     changes = [];
-  let residual = 0;
+  const seams = { movedGroups: 0, maxMovement: 0, maxSeparation: 0 };
+  const samples = new Map();
+  let residual = 0, skippedDepth = 0;
   function closest(q) {
     let best = Infinity,
       result;
@@ -264,13 +271,27 @@ export function fit(coat, body, selection, gap, maxDepth) {
   for (const i of selection) {
     const q = point(p, i).applyMatrix4(coat.matrixWorld),
       { n, depth, distance } = closest(q);
-    if (depth <= 0 || distance > maxDepth || !n.lengthSq()) continue;
-    const next = q.clone().addScaledVector(n, depth);
-    residual = Math.max(residual, closest(next).depth);
+    if (depth <= 0) continue;
+    if (distance > maxDepth || !n.lengthSq()) {
+      skippedDepth++;
+      residual = Math.max(residual, depth);
+      continue;
+    }
+    q.clone().addScaledVector(n, depth).applyMatrix4(inverse).toArray(after, i * 3);
+    // Measure what the packed position buffer retains after rounding.
+    const stored = new T.Vector3().fromArray(after, i * 3).applyMatrix4(coat.matrixWorld);
+    residual = Math.max(residual, closest(stored).depth);
     changes.push({ vertex: i, depth });
-    next.applyMatrix4(inverse).toArray(after, i * 3);
+    const key = p.array.subarray(i * 3, i * 3 + 3).join(',');
+    const first = samples.get(key);
+    if (!first) samples.set(key, { stored, count: 1 });
+    else {
+      if (++first.count === 2) seams.movedGroups++;
+      seams.maxMovement = Math.max(seams.maxMovement, q.distanceTo(stored));
+      seams.maxSeparation = Math.max(seams.maxSeparation, first.stored.distanceTo(stored));
+    }
   }
-  return { after, changes, residual };
+  return { after, changes, residual, skippedDepth, seams };
 }
 // Segment length beyond the intersected triangle, in posed mesh coordinates.
 // This is a local crossing measure, not a whole-body signed distance field.

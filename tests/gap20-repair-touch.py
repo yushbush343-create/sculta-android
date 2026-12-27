@@ -73,6 +73,44 @@ with sync_playwright() as p:
     assert lines() == 1; press('clear'); assert lines() == 0
     m = call('ai_inspect_topology', {'pose': 'Squat'}); assert m['bend']['pose'] == 'Squat' and 'lines' not in m['bend'] and len(json.dumps(m)) < 60000
     assert page.locator('#q-mend').bounding_box()['height'] >= 44
+    assert len(b['collapseSamples']) == min(16, b['collapsedFaces'])
+    assert all(x['areaRatio'] < .2 and len(x['vertices']) == 3 for x in b['collapseSamples'])
+    # Seed a crossed influence on the generated human, retaining its live skeleton.
+    i, left, right = page.evaluate("""()=>{
+      const m=__gap14.view().selectedObject, a=m.geometry.attributes,
+        bone=name=>m.skeleton.bones.findIndex(b=>b.name===name),
+        left=bone('elbowL'), right=bone('elbowR');
+      let i=0;
+      while(i<a.position.count && a.skinIndex.getX(i)!==left) i++;
+      if(i===a.position.count || right<0) throw Error('elbow missing');
+      a.skinIndex.setXYZW(i,left,right,0,0);
+      a.skinWeight.setXYZW(i,.25,.75,0,0);
+      a.skinIndex.needsUpdate=a.skinWeight.needsUpdate=true;
+      return [i,left,right];
+    }""")
+    page.locator('#q-ids').fill(str(i))
+    page.locator('#q-side').select_option('left')
+    def row():
+        return page.evaluate("""i=>{
+          const m=__gap14.view().selectedObject, a=m.geometry.attributes;
+          return [0,1].map(k=>[m.skeleton.bones[a.skinIndex.getComponent(i,k)].name,a.skinWeight.getComponent(i,k)]);
+        }""",i)
+    before = row()
+    preview = json.loads(press('weight'))
+    assert preview['examples'][0]['wrong'] == [1] and row() == before
+    press('apply')
+    fixed = row()
+    assert fixed == [['elbowL',1],['elbowR',0]], fixed
+    call('undo'); assert row() == before
+    call('redo'); assert row() == fixed
+    print('generated elbow repair', i, before, fixed)
+    page.evaluate("""async()=>{const {bytesToBase64}=await import('./js/core.mjs');const b=await __gap14.context.export('scultaproject');
+      window.oldRoot=__gap14.view().modelRoot;
+      window.onNativeImport('elbow.scultaproject','',bytesToBase64(b instanceof Uint8Array?b:new Uint8Array(b)))}""")
+    page.wait_for_function('()=>__gap14.view().modelRoot && __gap14.view().modelRoot!==oldRoot')
+    page.evaluate("()=>{const v=__gap14.view();let m;v.modelRoot.traverse(o=>{if(o.isSkinnedMesh&&(!m||o.geometry.attributes.position.count>m.geometry.attributes.position.count))m=o});v.selectObject(m.id)}")
+    assert row() == fixed, row()
+    assert call('ai_inspect_topology', {'pose': 'Elbow bend'})['bend']['edges'] == b['edges']
     assert not errors, errors
     browser.close()
 server.shutdown(); print('gap20 repair and edge flow: PASS')

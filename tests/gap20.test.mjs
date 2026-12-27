@@ -311,3 +311,28 @@ test('six coordinated probes drive both halves of the gait cycle and restore eve
   assert.notDeepEqual(result[5].samples[0].angles, result[5].samples[1].angles);
   assert.ok(bones.every((b) => b.quaternion.w === 1 && b.rotation.x === 0));
 });
+
+test('Sculta compact limb names filter wrong influences without guessing neutral suffixes', () => {
+  const data = {
+    weights: [0.25, 0.75, 0, 0], indices: [0, 1, 2, 3],
+    bones: ['shoulder', 'elbowHalfR', 'forearmTwistL', 'index1L'], region: 'left', locks: [0],
+  };
+  assert.deepEqual(weights(data).after, [0.25, 0, 0.75, 0]);
+  assert.throws(() => weights({ ...data, locks: [1] }), /locked/);
+  assert.deepEqual(weights({ ...data, weights: [0, 0, 0, 0], bones: ['root', 'elbowR', 'handR', 'index1L'] }).after, [0, 0, 0, 1]);
+});
+
+test('fit reports skipped penetration and measures stored seam movement', () => {
+  const body = mesh(), coat = mesh();
+  body.geometry.setIndex([0, 1, 2]);
+  const p = coat.geometry.attributes.position;
+  p.setXYZ(0, 0.25, 0.25, -0.125);
+  p.copyAt(1, p, 0);
+  const r = fit(coat, body, [0, 1, 3], 0.025, 0.5);
+  assert.equal(r.changes.length, 2);
+  assert.equal(r.residual, 1.025);
+  assert.equal(r.skippedDepth, 1);
+  assert.equal(r.seams.movedGroups, 1);
+  assert.ok(Math.abs(r.seams.maxMovement - 0.15) < 1e-6);
+  assert.equal(r.seams.maxSeparation, 0);
+});

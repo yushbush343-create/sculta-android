@@ -145,6 +145,7 @@ test('joint loops are counted and a bent arm reports its elbow without moving th
   assert.match(topology(arm(4)).joints[0].advice, /Fewer than 3/);
   const rest = m.skeleton.bones[1].quaternion.toArray(),
     b = bend(m, 'Elbow bend');
+  assert.equal(b.collapseSamples.length, Math.min(16, b.collapsedFaces));
   assert.ok(b.stretchedEdges > 0 && b.compressedEdges > 0, JSON.stringify([b.stretchedEdges, b.compressedEdges]));
   assert.deepEqual(m.skeleton.bones[1].quaternion.toArray(), rest);
   assert.throws(() => bend(m, 'Neck turn'), /no bones/);
