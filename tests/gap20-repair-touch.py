@@ -60,7 +60,11 @@ with sync_playwright() as p:
     page.evaluate("()=>{const v=__gap14.view();let m;v.modelRoot.traverse(o=>{if(o.isSkinnedMesh&&(!m||o.geometry.attributes.position.count>m.geometry.attributes.position.count))m=o});v.selectObject(m.id)}")
     print(page.evaluate("()=>__gap14.view().selectedObject.skeleton.bones.map(b=>b.name).join()"))
     t = json.loads(press('flow')); print('quads', round(t['quadShare'], 2), 'poles', t['poles']['count'], [(j['joint'], j['loops']) for j in t['joints']][:20])
-    assert t['joints']; picture('edge-flow.png')
+    segments = sum(j['transition'] for j in t['joints'])
+    print('weight segments', segments)
+    assert t['basis'] == 'triangles' and segments > 0 and all(j['loops'] == 0 for j in t['joints'])
+    assert page.evaluate('()=>__gap14.view().scene.children.find(o=>o.isLineSegments && o.renderOrder===9998).geometry.attributes.position.count') == 2 * segments
+    picture('edge-flow.png')
     pose = lambda: page.evaluate("()=>JSON.stringify(__gap14.view().selectedObject.skeleton.bones.map(b=>b.quaternion.toArray()))")
     was = pose()
     page.locator('#q-bend-pose').select_option('Elbow bend'); b = json.loads(press('bend')); print({k: b[k] for k in b if k != 'bones'}); picture('bend.png')

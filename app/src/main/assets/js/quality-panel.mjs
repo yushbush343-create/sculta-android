@@ -115,7 +115,7 @@ function roblox(root, category) {
     issues.push('No named attachment found');
   return issues;
 }
-function mark(v, m, vertices) {
+function mark(v, m, vertices, size = 7) {
   const data = [];
   m.updateWorldMatrix(true, false);
   for (const i of new Set(vertices.slice(0, 10000)))
@@ -127,7 +127,7 @@ function mark(v, m, vertices) {
     g,
     new T.PointsMaterial({
       color: 0xff4455,
-      size: 7,
+      size,
       sizeAttenuation: false,
       depthTest: false,
       transparent: true,
@@ -186,7 +186,7 @@ export function mountQuality({ host, write, restore, busy, changed }) {
  <button id="q-flow">Show edge flow</button>
  <label>Pose<select id="q-bend-pose">${['Squat', 'Shoulder lift', 'Elbow bend', 'Wrist twist', 'Neck turn', 'Walk'].map((x) => `<option>${x}</option>`).join('')}</select></label>
  <button id="q-bend">Compare neutral and bent</button>
- <p>Edge flow: green lines are loops around a joint, red dots are poles. Bent: gray is neutral, blue is bent, red is stretched, yellow is squashed.</p></details>
+ <p>Edge flow: green lines are joint loops, cyan lines show equal parent and child weights on triangle meshes, red dots are poles. Bent: gray is neutral, blue is bent, red is stretched, yellow is squashed.</p></details>
  <details><summary>Delivery and recovery</summary>
  <button id="q-glb">Compare GLB</button><button id="q-fbx">Compare FBX</button>
  <button id="q-save">Save checkpoint</button><button id="q-restore">Recover checkpoint</button></details>
@@ -256,14 +256,16 @@ export function mountQuality({ host, write, restore, busy, changed }) {
     if (id === 'flow') {
       if (!m?.isMesh) throw Error('Select a mesh first');
       const t = topology(m),
-        p = m.geometry.attributes.position,
-        at = (i) => new T.Vector3().fromBufferAttribute(p, i);
+        at = (i) => m.getVertexPosition(i, new T.Vector3());
       const loops = overlay(
         v,
         m,
-        t.joints.flatMap((j) => j.loops.flatMap((l) => l.map((a, i) => [at(a), at(l[(i + 1) % l.length]), 0x22dd77]))),
+        t.joints.flatMap((j) => [
+          ...j.loops.flatMap((l) => l.map((a, i) => [at(a), at(l[(i + 1) % l.length]), 0x22dd77])),
+          ...j.transition.map(([a, b]) => [a, b, 0x00ddff]),
+        ]),
       );
-      const dots = mark(v, m, t.poles.map((x) => x.vertex));
+      const dots = mark(v, m, t.poles.map((x) => x.vertex), 2);
       clear = () => {
         loops();
         dots?.();

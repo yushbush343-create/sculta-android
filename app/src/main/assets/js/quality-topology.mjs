@@ -96,7 +96,8 @@ export function topology(mesh) {
     p = limits(g),
     at = positionIds(p),
     pts = Array.from({ length: p.count }, (_, i) => new T.Vector3().fromBufferAttribute(p, i)),
-    fs = faces(g)
+    original = faces(g),
+    fs = original
       .map((f) => f.map((i) => at[i]))
       .filter((f) => new Set(f).size === 3),
     { quads, triangles } = quadsOf(fs, pts),
@@ -126,17 +127,36 @@ export function topology(mesh) {
       const blend = new Set([...near.keys()].filter((v) => weight(v, a) > 0.05 && weight(v, b) > 0.05));
       if (!blend.size) return;
       const joint = new T.Vector3().setFromMatrixPosition(new T.Matrix4().copy(s.boneInverses[b]).invert()).applyMatrix4(mesh.bindMatrixInverse);
-      const around = loops.filter((l) => {
+      const around = regular === 6 ? [] : loops.filter((l) => {
         if (l.filter((v) => blend.has(v)).length < l.length * 0.8) return false;
         const c = l.reduce((x, v) => x.add(pts[v]), new T.Vector3()).divideScalar(l.length);
         return c.distanceTo(joint) < l.reduce((x, v) => x + pts[v].distanceTo(c), 0) / l.length * 2;
       });
+      // Trace equal parent/child influence through original corners, including split UV seams.
+      const transition = [];
+      if (regular === 6) {
+        const delta = new Float32Array(p.count);
+        for (let i = 0; i < p.count; i++) delta[i] = weight(i, b) - weight(i, a);
+        for (const f of original) {
+          if (!f.some((i) => delta[i] > 0) || !f.some((i) => delta[i] <= 0)) continue;
+          const line = [];
+          for (const [i, k] of edges(f)) {
+            if ((delta[i] > 0) === (delta[k] > 0)) continue;
+            const t = delta[i] / (delta[i] - delta[k]);
+            // Ignore crossings dominated by unrelated bones.
+            if (T.MathUtils.lerp(weight(i, b), weight(k, b), t) >= 0.25)
+              line.push(mesh.getVertexPosition(i, new T.Vector3()).lerp(mesh.getVertexPosition(k, new T.Vector3()), t));
+          }
+          if (line.length === 2 && !line[0].equals(line[1])) transition.push(line);
+        }
+      }
       const hurt = poles.filter((x) => blend.has(x.vertex)).map((x) => x.vertex);
       joints.push({
         joint: bone.name,
         parent: bone.parent.name,
         blendVertices: blend.size,
         loops: around,
+        transition,
         poles: hurt,
         untested: regular === 6,
         advice:
@@ -207,6 +227,6 @@ export function bend(mesh, pose) {
 export const brief = (t) => ({
   ...t,
   poles: { count: t.poles.length, examples: t.poles.slice(0, 12) },
-  joints: t.joints.map((j) => ({ ...j, loops: j.loops.length, poles: j.poles.length })),
+  joints: t.joints.map((j) => ({ ...j, transition: j.transition.length, loops: j.loops.length, poles: j.poles.length })),
 });
 export const briefBend = ({ rest, posed, lines, ...x }) => x;

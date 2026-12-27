@@ -85,6 +85,9 @@ export function repairGeometry(g) {
   const before = census(all, at),
     done = { collapsedRemoved: 0, duplicatesRemoved: 0, verticesWelded: 0, facesFlipped: 0, normalsFixed: 0 },
     kept = { locked: 0, thinTriangles: 0, backToBack: 0, cavities: 0, twistedShells: 0, layeredMaterials: 0 };
+  const attrs = [...Object.values(g.attributes), ...Object.values(g.morphAttributes).flat()];
+  const equal = (a, b) =>
+    attrs.every((x) => Array.from({ length: x.itemSize }, (_, c) => x.getComponent(a, c) === x.getComponent(b, c)).every(Boolean));
   const seen = new Map();
   let ids = [];
   all.forEach((f, i) => {
@@ -102,14 +105,17 @@ export function repairGeometry(g) {
       back = [turn[0], turn[2], turn[1]].join();
     const key = turn.join();
     if (!collapsed && seen.has(key)) {
-      if (seen.get(key) !== mat[i]) kept.layeredMaterials++;
+      const previous = seen.get(key);
+      if (previous.material !== mat[i]) kept.layeredMaterials++;
       else if (held(f)) kept.locked++;
       else {
+        if (f.some((v, j) => !equal(v, previous.face[(j - low + previous.low + 3) % 3])))
+          throw Error('Coincident faces have different vertex data. Nothing changed');
         done.duplicatesRemoved++;
         return;
       }
     } else if (!collapsed && seen.has(back)) kept.backToBack++;
-    if (!seen.has(key)) seen.set(key, mat[i]);
+    if (!seen.has(key)) seen.set(key, { material: mat[i], face: f, low });
     ids.push(i);
   });
   // Saved face regions are numbered by triangle, so removing one would shift every later region.
@@ -117,9 +123,6 @@ export function repairGeometry(g) {
   const fs = ids.map((i) => all[i].slice());
 
   // Weld across a shared edge only, and only when every stored value matches (UV seams differ).
-  const attrs = [...Object.values(g.attributes), ...Object.values(g.morphAttributes).flat()];
-  const equal = (a, b) =>
-    attrs.every((x) => Array.from({ length: x.itemSize }, (_, c) => x.getComponent(a, c) === x.getComponent(b, c)).every(Boolean));
   const parent = Array.from({ length: p.count }, (_, i) => i),
     root = (i) => {
       while (parent[i] !== i) i = parent[i] = parent[parent[i]];

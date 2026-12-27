@@ -186,3 +186,32 @@ test('protected regions are never flipped and never renumbered', () => {
   guard([]);
   assert.throws(() => repairGeometry(g), /face regions/);
 });
+
+test('coincident faces retain distinct UV and morph data across rotated corners', () => {
+  const g = mergeGeometries([box().toNonIndexed(), box().toNonIndexed()]);
+  g.setIndex([...Array.from({ length: 36 }, (_, i) => i), 37, 38, 36]);
+  assert.equal(repairGeometry(g).report.done.duplicatesRemoved, 1);
+  g.attributes.uv.setX(36, 0.25);
+  assert.throws(() => repairGeometry(g), /different vertex data/);
+  g.attributes.uv.copyAt(36, g.attributes.uv, 0);
+  g.morphAttributes.position = [g.attributes.position.clone()];
+  g.morphAttributes.position[0].setZ(37, 1);
+  assert.throws(() => repairGeometry(g), /different vertex data/);
+});
+
+test('triangle joint influence crossing follows the elbow without claiming quad loops', () => {
+  const m = arm(19), g = m.geometry;
+  m.skeleton.bones[0].position.x = 2;
+  m.updateMatrixWorld(true);
+  g.setIndex(Array.from(g.index.array).filter((_, i) => Math.floor(i / 6) % 19 === 9 || i % 6 < 3));
+  const t = topology(m);
+  assert.equal(t.basis, 'triangles');
+  const j = t.joints[0];
+  assert.equal(j.loops.length, 0);
+  assert.equal(j.transition.length, 24);
+  for (const [a, b] of j.transition) {
+    assert.ok(Math.abs(a.y) < 1e-6 && Math.abs(b.y) < 1e-6);
+    assert.ok(a.distanceTo(b) > 0);
+    assert.ok(a.x > 1.7 && b.x > 1.7);
+  }
+});
