@@ -105,6 +105,10 @@ test('repair is one edit with undo and redo, and a changed mesh makes the previe
   const g = mesh.geometry;
   g.setIndex(index);
   const late = prepareRepair(v);
+  const x = g.attributes.position.getX(0);
+  g.attributes.position.setX(0, x + 1);
+  assert.throws(() => late.apply(), /Stale/);
+  g.attributes.position.setX(0, x);
   g.attributes.position.needsUpdate = true;
   assert.throws(() => late.apply(), /Stale/);
 });
@@ -215,4 +219,17 @@ test('triangle joint influence crossing follows the elbow without claiming quad 
     assert.ok(a.distanceTo(b) > 0);
     assert.ok(a.x > 1.7 && b.x > 1.7);
   }
+});
+
+test('MCP applies only the exact reviewed mesh and refuses a new selection', async () => {
+  const { tools } = await import('../app/src/main/assets/js/ai-inspect.mjs');
+  const root = new T.Group(), mesh = new T.Mesh(flipFaces(box(), i => i === 0));
+  const other = new T.Mesh(mesh.geometry.clone());
+  root.add(mesh, other);
+  const v = { componentMode: 'object', modelRoot: root, selectedObject: mesh, editHistory: [], trimEditHistory() {}, onEditChange() {}, describeEditState() {} };
+  const run = name => tools.find(t => t.name === 'ai_inspect_repair_' + name).run({view:()=>v}, {}, () => {});
+  assert.ok((await run('plan')).changed);
+  v.selectedObject = other;
+  await assert.rejects(run('apply'), /Stale/);
+  assert.equal(v.editHistory.length, 0);
 });

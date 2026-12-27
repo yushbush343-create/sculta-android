@@ -231,13 +231,40 @@ export function prepare(v, { type, selection, region, locks, body, gap, depth })
     },
   };
 }
+export function watchGeometry(g) {
+  const list = () => [
+    ['index', g.index],
+    ...Object.entries(g.attributes),
+    ...Object.entries(g.morphAttributes).flatMap(([name, attrs]) =>
+      attrs.map((attr, i) => ['morph.' + name + '.' + i, attr])),
+  ].filter(([, attr]) => attr);
+  const layout = () => JSON.stringify([g.drawRange, g.groups, g.morphTargetsRelative]);
+  const initial = layout();
+  let bytes = 0;
+  const entries = list().map(([name, attr]) => {
+    bytes += attr.array.byteLength;
+    if (bytes > 16 * 1024 * 1024) throw Error('Geometry review exceeds 16 MiB');
+    return { name, attr, version: attr.version, data: attr.array.slice() };
+  });
+  return {
+    bytes,
+    changed() {
+      const current = list();
+      return layout() !== initial || entries.length !== current.length ||
+        entries.some(({ name, attr, version, data }, i) =>
+          name !== current[i][0] || attr !== current[i][1] || version !== attr.version ||
+          data.length !== attr.array.length || data.some((x, j) => x !== attr.array[j]));
+    },
+  };
+}
+
 export function prepareRepair(v) {
   const mesh = v.selectedObject;
   editable(v, mesh);
   if (v.componentMode !== 'object') throw Error('Leave point, edge and face mode first');
   const g = mesh.geometry,
     stamp = () => JSON.stringify([mesh.uuid, g.uuid, ...[g.index, ...Object.values(g.attributes)].map((x) => x?.version), [...(lockedVertices(g) || [])].join('')]),
-    from = [g.index, g.attributes.position],
+    guard = watchGeometry(g),
     original = stamp(),
     r = repairGeometry(g);
   const candidate = r.changed ? repairedCopy(g, r) : null,
@@ -246,12 +273,12 @@ export function prepareRepair(v) {
   return {
     mesh,
     copy: candidate,
-    report: { object: mesh.name, changed: r.changed, ...r.report, needsYou: remaining(probe || mesh) },
+    report: { object: mesh.name, objectId: mesh.uuid, guardBytes: guard.bytes, affectedFrames: 'All poses using this mesh', changed: r.changed, ...r.report, needsYou: remaining(probe || mesh) },
     dispose: () => candidate?.dispose(),
     apply() {
       if (!r.changed) throw Error('Nothing to repair');
       editable(v, mesh);
-      if (mesh.geometry !== g || g.index !== from[0] || g.attributes.position !== from[1] || original !== stamp())
+      if (mesh.geometry !== g || guard.changed() || original !== stamp())
         throw Error('Stale preview');
       v.editHistory.push(swapQuality(v, { mesh, field: 'topology', kind: 'quality', index: r.index, normal: r.normal, tangent: r.tangent, groups: r.groups }));
       v.hasEdits = true;

@@ -48,6 +48,10 @@ with sync_playwright() as p:
     assert page.evaluate("()=>[...__gap14.view().selectedObject.geometry.index.array].join()===fixed.join()")
     call('undo'); mode('read'); assert call('ai_inspect_repair_plan')['done']['facesFlipped'] > 0 and same()
     call('ai_inspect_repair_apply', ok=False); assert same()
+    mode('always')
+    page.evaluate('()=>__gap14.view().selectedObject.geometry.attributes.position.needsUpdate=true')
+    assert 'stale' in str(call('ai_inspect_repair_apply', ok=False)).lower() and same()
+    assert call('ai_inspect_repair_plan')['changed']
     mode('always'); done = call('ai_inspect_repair_apply'); assert done['applied'] and not same()
     assert call('ai_inspect_repair_apply')['applied'] is False
     # Save, reopen, still clean.

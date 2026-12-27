@@ -88,6 +88,11 @@ test('quality report and detached cleanup plan reject stale changes, commit exac
  g.attributes.position.needsUpdate=true;
  assert.throws(()=>applyCleanup(host,plan),/changed/);plan.candidate.dispose();
  const next=await planCleanup(host,{intent:'Remove broken faces'});
+ const x=g.attributes.position.getX(0);
+ g.attributes.position.setX(0,x+1);
+ assert.throws(()=>applyCleanup(host,next),/changed/);
+ assert.equal(root.children.length,1);
+ g.attributes.position.setX(0,x);
  assert.throws(()=>applyCleanup(host,next,()=>{throw Error('not approved')}),/not approved/);assert.equal(mesh.geometry,g);
  const result=applyCleanup(host,next);
  assert.ok(result.improved);assert.equal(root.children.length,2);assert.equal(mesh.geometry,g);assert.equal(root.children[1].geometry.index.count,3);

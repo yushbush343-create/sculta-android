@@ -209,3 +209,8 @@ node --test tests/gap20*.test.mjs
 
 - [x] ~~G20.09 live contact cache and divergence guards.~~ After a guarded step, count numeric warm-start contact payloads and pair keys against the 64 MiB default including caller-reported cache bytes. Reject nonfinite contacts. For enabled fixed, ball, hinge and cone-twist links, reject anchor gaps exceeding four times the largest of the previous gap, local anchor lengths and one scene unit. Restore the entire pre-step snapshot on failure.
 - `node --test tests/gap20*.test.mjs tests/*physics*.test.mjs` passed 69/69 including the 50-unit divergence and 32-byte cache budget fixtures. These are conservative diagnostics. Spring extension, slider limits, external streaming caches and moving obstacle sweeps remain untested.
+
+### Exact repair previews
+
+- [x] ~~G20.14 reviewed repair identity.~~ The MCP in-place repair now keeps one pending plan per editor and consumes it on apply. Switching selection, changing source buffers without a version bump, changing material groups or changing morph data invalidates review. Cleanup copies and in-place repairs report object IDs, affected pose scope and buffer costs. This scope does not cover all unrelated AI operations.
+- `node --test tests/gap20*.test.mjs tests/gap14-materials.test.mjs` passed 55/55 before the portable fixture was added. Chromium `tests/gap20-review.py` and `tests/gap20-repair-touch.py` passed, including read-only denial, stale MCP refusal, fresh plan application and undo.

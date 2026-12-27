@@ -1,5 +1,5 @@
 import {surface} from './quality.mjs';
-import {prepareRepair} from './quality-edit.mjs';
+import {prepareRepair,watchGeometry} from './quality-edit.mjs';
 import {topology,bend,brief,briefBend} from './quality-topology.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {diagnoseMesh,repairMesh,selectedMeshData} from './ai-geometry.mjs';
@@ -114,6 +114,7 @@ export async function planCleanup(host,{intent,maxIterations=3,signal}={}){
  if(typeof intent!=='string'||!intent.trim()||intent.length>1000)fallback('State a concrete review goal, e.g. remove duplicate triangles and broken normals.');
  // This is an explicit bounded safe repair policy, not an interpreter of arbitrary text.
  const {mesh,v}=checkRepair(host),geometry=mesh.geometry;
+ const guard=watchGeometry(geometry);
  const before=selectedMeshData(mesh,{repair:true}),original=diagnoseMesh(before);
  const result=await boundedImprove(before,{maxIterations,signal,measure:data=>score(diagnoseMesh(data)),propose:data=>{
   const metrics=diagnoseMesh(data);
@@ -128,9 +129,12 @@ export async function planCleanup(host,{intent,maxIterations=3,signal}={}){
  const summary={intent,before:original,after:improved?after:original,reason:risk?'geometry-regression':result.reason,steps:result.steps,improved,
   warnings:['Only safe duplicate/degenerate cleanup, unused vertex removal and bad-normal recomputation. No visual aesthetic guarantee.']};
  const candidate=improved?makeGeometry(result.best):null;
- return {v,mesh,geometry,summary,candidate,positions:mesh.geometry.attributes.position,positionVersion:mesh.geometry.attributes.position.version,index:mesh.geometry.index,indexVersion:mesh.geometry.index.version,material:mesh.material};
+ summary.preview={object:mesh.name,objectId:mesh.uuid,action:improved?'insert corrected copy':'none',
+  fields:candidate?['index',...Object.keys(candidate.attributes)]:[],affectedFrames:'No keyframe edits',
+  guardBytes:guard.bytes,geometryBytes:candidate?[candidate.index,...Object.values(candidate.attributes)].reduce((sum,a)=>sum+(a?.array.byteLength||0),0):0};
+ return {v,mesh,geometry,guard,summary,candidate,positions:mesh.geometry.attributes.position,positionVersion:mesh.geometry.attributes.position.version,index:mesh.geometry.index,indexVersion:mesh.geometry.index.version,material:mesh.material};
 }
-const fresh=(host,p)=>{const {mesh,v}=checkRepair(host,p.mesh);if(v!==p.v||mesh.geometry!==p.geometry||mesh.material!==p.material||mesh.geometry.attributes.position!==p.positions||p.positions.version!==p.positionVersion||mesh.geometry.index!==p.index||p.index.version!==p.indexVersion)fallback('Mesh changed during review; inspect again.');};
+const fresh=(host,p)=>{const {mesh,v}=checkRepair(host,p.mesh);if(v!==p.v||p.guard.changed()||mesh.geometry!==p.geometry||mesh.material!==p.material||mesh.geometry.attributes.position!==p.positions||p.positions.version!==p.positionVersion||mesh.geometry.index!==p.index||p.index.version!==p.indexVersion)fallback('Mesh changed during review; inspect again.');};
 export function applyCleanup(host,plan,granted=()=>{}){
  if(!plan?.candidate||!plan.summary.improved)fallback('No verified improvement to apply.');
  fresh(host,plan);granted();fresh(host,plan);
@@ -272,11 +276,25 @@ export async function captureTurntable(host,{size=128,count=12,fps=8,signal,onPr
   current();return {bytes:new Uint8Array(await encoder.finish().arrayBuffer()),count,size,fps,mimeType:'image/png'};
  }finally{target.dispose();}
 }
+// Keep at most one reviewed candidate per editor. Never silently replan an edit.
+const pendingRepair = new WeakMap();
 async function reviewRepair(host,apply,granted){
- const {v}=meshFor(host),plan=prepareRepair(v);
- try{
-  if(apply&&plan.report.changed){granted();plan.apply();return {...plan.report,applied:true};}
+ const {v,mesh}=meshFor(host), pending=pendingRepair.get(v);
+ pendingRepair.delete(v);
+ if(!apply){
+  pending?.dispose();
+  const plan=prepareRepair(v);
+  if(plan.report.changed)pendingRepair.set(v,plan);
+  else plan.dispose();
   return {...plan.report,applied:false};
+ }
+ const plan=pending || prepareRepair(v);
+ try{
+  if(!plan.report.changed)return {...plan.report,applied:false};
+  if(!pending || mesh!==plan.mesh)throw Error('Stale or missing repair preview. Run the repair plan again.');
+  granted();
+  plan.apply();
+  return {...plan.report,applied:true};
  }finally{plan.dispose();}
 }
 export const tools=[
