@@ -37,6 +37,7 @@ with sync_playwright() as p:
   return reply['result']['data']
  original=glb();print('Original GLB exported',flush=True)
  page.locator('#remesh-open').tap();print('Remesh dialog opened',flush=True)
+ page.uncheck('#remesh-detail') # snapped points are all exact floats, which would hide the OBJ route
  page.select_option('#remesh-density','16');page.tap('#remesh-preview')
  try:page.wait_for_function("()=>document.querySelector('#remesh-result').textContent.includes('GLB input')")
  except Exception:print('Preview status:',page.locator('#remesh-result').inner_text(),flush=True);raise

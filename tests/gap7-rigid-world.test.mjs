@@ -169,3 +169,87 @@ test('making a body with a triangleMesh collider dynamic is rejected', () => {
   assert.ok(updateRigidBody(doc, { id: 'terrain', patch: { mode: 'kinematic' } }).ok === false);
   assert.ok(updateRigidBody(doc, { id: 'terrain', patch: { friction: 0.9 } }).ok);
 });
+
+const quarter = (deg, axis = 2) => { const a = deg * Math.PI / 360, q = [0, 0, 0, Math.cos(a)]; q[axis] = Math.sin(a); return q; };
+const up = (q) => 1 - 2 * (q[0] * q[0] + q[2] * q[2]);
+
+test('a box dropped on its edge tips over and lies flat', () => {
+  const w = createRigidWorld({ bodies: [floor, { id: 'plank', halfExtents: [0.2, 1, 0.2], position: [0, 2, 0], rotation: quarter(25), friction: 0.6 }] });
+  w.stepN(400);
+  const b = w.getBody('plank');
+  assert.ok(Math.abs(b.position[1] - 0.2) < 0.02, `y=${b.position[1]}`);
+  assert.ok(Math.abs(up(b.rotation)) < 0.02);
+  assert.ok(w.isSleeping('plank'));
+});
+
+test('a rotated box collides at its real surface', () => {
+  const w = createRigidWorld({ bodies: [{ ...floor, halfExtents: [2, 0.5, 2], rotation: quarter(45, 1) }, { id: 'near', shape: 'sphere', radius: 0.2, position: [1.9, 1, 1.9] }, { id: 'on', shape: 'sphere', radius: 0.2, position: [2.5, 1, 0] }] });
+  w.stepN(90);
+  assert.ok(w.getBody('near').position[1] < -1, 'misses the empty corner of the bounds');
+  assert.ok(Math.abs(w.getBody('on').position[1] - 0.2) < 0.02);
+});
+
+test('a ramp holds a rough box and lets a slippery one go', () => {
+  const run = (friction) => {
+    const r = quarter(20), n = [-Math.sin(Math.PI / 9), Math.cos(Math.PI / 9), 0];
+    const w = createRigidWorld({ bodies: [{ id: 'ramp', mode: 'static', halfExtents: [10, 0.5, 5], rotation: r, friction }, { id: 'b', halfExtents: [0.5, 0.5, 0.5], position: n.map((v) => v * 1.0), rotation: r, friction }] });
+    w.stepN(120);
+    return Math.hypot(...w.getBody('b').position.map((v, i) => v - n[i]));
+  };
+  assert.ok(run(0.7) < 0.02, `rough ${run(0.7)}`);
+  assert.ok(run(0.05) > 3, `slippery ${run(0.05)}`);
+});
+
+test('an off-centre hit spins a box, and a point impulse does too', () => {
+  const w = createRigidWorld({ gravity: [0, 0, 0], bodies: [box('b', 0), { id: 's', shape: 'sphere', radius: 0.2, mass: 1, position: [-2, 0.4, 0], linearVelocity: [6, 0, 0] }] });
+  w.stepN(40);
+  assert.ok(w.getBody('b').angularVelocity[2] < -0.5, `${w.getBody('b').angularVelocity}`);
+  const k = createRigidWorld({ gravity: [0, 0, 0], bodies: [box('b', 0)] });
+  k.applyImpulse('b', [1, 0, 0], [0, 0.5, 0]);
+  assert.ok(k.getBody('b').angularVelocity[2] < -1);
+  assert.throws(() => k.applyImpulse('b', [1, 0, 0], [NaN, 0, 0]));
+});
+
+test('a 10-box tower stands and a fast ball never passes a thin wall', () => {
+  const bodies = [floor];
+  for (let i = 0; i < 10; i++) bodies.push(box('t' + i, 0.5 + i));
+  const w = createRigidWorld({ bodies });
+  w.stepN(600);
+  assert.ok(Math.abs(w.getBody('t9').position[1] - 9.5) < 0.08, `top ${w.getBody('t9').position}`);
+  assert.ok(up(w.getBody('t9').rotation) > 0.999);
+  for (const shape of [{ shape: 'sphere', radius: 0.1 }, { shape: 'box', halfExtents: [0.1, 0.1, 0.1] }]) {
+    const f = createRigidWorld({ gravity: [0, 0, 0], bodies: [{ id: 'wall', mode: 'static', halfExtents: [0.02, 2, 2], position: [0, 0, 0] }, { id: 'shot', ...shape, position: [-5, 0, 0], linearVelocity: [200, 0, 0] }] });
+    f.stepN(60);
+    assert.ok(f.getBody('shot').position[0] < 0, `${shape.shape} x=${f.getBody('shot').position[0]}`);
+  }
+});
+
+test('capsules, cylinders and hulls rest on their own surface', () => {
+  const tetra = [[1, 0, 0], [-0.5, 0, 0.87], [-0.5, 0, -0.87], [0, 1, 0]];
+  const w = createRigidWorld({ bodies: [floor,
+    { id: 'cap', shape: 'capsule', radius: 0.3, halfHeight: 0.6, position: [0, 2, 0], rotation: quarter(70) },
+    { id: 'can', shape: 'cylinder', radius: 0.5, halfHeight: 0.4, position: [4, 1, 0] },
+    { id: 'hull', shape: 'convexHull', points: tetra, position: [8, 0.5, 0] }] });
+  w.stepN(500);
+  assert.ok(Math.abs(w.getBody('cap').position[1] - 0.3) < 0.02, `capsule ${w.getBody('cap').position}`);
+  assert.ok(Math.abs(w.getBody('can').position[1] - 0.4) < 0.02);
+  assert.ok(Math.abs(w.getBody('hull').position[1]) < 0.02);
+  assert.ok(w.contacts().length >= 0);
+});
+
+test('bodies land on a static triangle mesh, not on the box around it', () => {
+  // A V-shaped valley along z: two sloping quads meeting at y=0.
+  const mesh = { positions: [-4, 4, -4, -4, 4, 4, 0, 0, -4, 0, 0, 4, 4, 4, -4, 4, 4, 4], indices: [0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4] };
+  const w = createRigidWorld({ bodies: [{ id: 'valley', mode: 'static', shape: 'triangleMesh', mesh }, { id: 'ball', shape: 'sphere', radius: 0.5, position: [-2, 5, 0], friction: 0.3 }, { id: 'crate', halfExtents: [0.4, 0.4, 0.4], position: [2.5, 5, 2], friction: 0.2 }] });
+  w.stepN(900);
+  const ball = w.getBody('ball').position, crate = w.getBody('crate').position;
+  assert.ok(Math.abs(ball[0]) < 0.2 && Math.abs(ball[1] - 0.5 * Math.SQRT2) < 0.06, `ball ${ball}`);
+  assert.ok(Math.abs(crate[0]) < 0.4 && crate[1] > 0.3 && crate[1] < 1, `crate ${crate}`);
+  assert.equal(normalizeBody({ id: 'm', shape: 'triangleMesh', mesh }).ok, false, 'a moving triangle mesh is refused');
+});
+
+test('ignored pairs overlap freely', () => {
+  const w = createRigidWorld({ bodies: [floor, box('a', 0.5, { ignore: ['b'] }), box('b', 0.5, { position: [0.3, 0.5, 0] })] });
+  w.stepN(60);
+  assert.ok(Math.abs(w.getBody('a').position[0]) < 1e-3 && Math.abs(w.getBody('b').position[0] - 0.3) < 1e-3);
+});

@@ -3429,7 +3429,7 @@ export class ScultaViewport {
         throw Error('Use indexed, static leaf meshes. Apply modifiers first.');
       triangles += geometry.index.count/3;
       vertices += position.count;
-      if (triangles > 40000 || vertices > 120000) throw Error('Input exceeds the mobile mesh limit.');
+      if (triangles > (baseTexture?40000:80000) || vertices > 120000) throw Error('Input exceeds the mobile mesh limit.');
       const slots=['map','normalMap','roughnessMap','metalnessMap','aoMap','emissiveMap','alphaMap'];
       let materials,materialIds;
       if(baseTexture&&Array.isArray(mesh.material)){

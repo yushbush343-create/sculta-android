@@ -10,6 +10,8 @@ import {
   runPhysicsBake
 } from './physics-panel.mjs';
 
+import { createModelPoser, modelPhysicsScene, modelSurface, visualTransform } from './physics-model.mjs';
+
 const ALL_GAP7_TOOLS = new Map(PHYSICS_MCP_TOOLS.map((t) => [t.name, t]));
 export const GAP7_MCP_TOOL_NAMES = Object.freeze([...ALL_GAP7_TOOLS.keys()]);
 
@@ -83,12 +85,13 @@ function applyTransformToObject(obj, position, rotation) {
   if (typeof obj.updateMatrixWorld === 'function') obj.updateMatrixWorld(true);
 }
 
-function syncViewportBodies(getViewport, scene) {
+function syncViewportBodies(getViewport, scene, poser) {
+  poser.show(scene?.bodies);
   const viewport = typeof getViewport === 'function' ? getViewport() : null;
   if (!viewport || !Array.isArray(scene?.bodies)) return;
   let touched = false;
   for (const body of scene.bodies) {
-    if (!body || !Array.isArray(body.position)) continue;
+    if (!body || body.visuals || body.surfaceOf || !Array.isArray(body.position)) continue;
     if (typeof viewport.setBodyTransform === 'function') {
       viewport.setBodyTransform(body.id, {
         position: [...body.position],
@@ -133,9 +136,11 @@ function carryEdit(start, before, after) {
 }
 
 export function createGap7PhysicsHost(getViewport = () => null, onChanged = null, rootEl = null, options = {}) {
+  const poser = createModelPoser(getViewport);
+  const surface = (body) => modelSurface(getViewport(), body);
   let scene = createStarterScene();
   let initialSnapshot = snapshotScene(scene);
-  let world = createWorldFromPhysicsScene(scene);
+  let world = createWorldFromPhysicsScene(scene, surface);
   const undoStack = [];
   const redoStack = [];
   const bakedClips = [];
@@ -152,6 +157,18 @@ export function createGap7PhysicsHost(getViewport = () => null, onChanged = null
     for (const fn of stepListeners) {
       try { fn(payload); } catch { /* ignore listener errors */ }
     }
+  }
+
+  /** Bake body motion as motion of the model parts it carries. */
+  function partTracks(tracks) {
+    return tracks.flatMap((track) => {
+      const body = scene.bodies.find((b) => b?.id === track.objectId);
+      if (!body?.visuals) return [track];
+      return body.visuals.map((visual) => ({ ...track, objectId: visual.uuid, keyframes: track.keyframes.map((key) => {
+        const { position, quaternion, scale } = visualTransform(visual, { position: key.transform.position, rotation: key.transform.quaternion });
+        return { ...key, transform: { position: position.toArray(), quaternion: quaternion.toArray(), scale: scale.toArray() } };
+      }) }));
+    });
   }
 
   function stopLoop() {
@@ -177,7 +194,7 @@ export function createGap7PhysicsHost(getViewport = () => null, onChanged = null
     world.stepN(steps);
     stepCount = world.stepCount;
     scene = syncWorldToScene(world, scene);
-    syncViewportBodies(getViewport, scene);
+    syncViewportBodies(getViewport, scene, poser);
     const result = {
       stepCount,
       steps,
@@ -202,9 +219,9 @@ export function createGap7PhysicsHost(getViewport = () => null, onChanged = null
     }
     scene = restoreScene(nextScene);
     initialSnapshot = snapshotScene(scene);
-    world = createWorldFromPhysicsScene(scene);
+    world = createWorldFromPhysicsScene(scene, surface);
     stepCount = 0;
-    syncViewportBodies(getViewport, scene);
+    syncViewportBodies(getViewport, scene, poser);
     if (!opts?.silent && typeof onChanged === 'function') onChanged();
     const out = snapshotScene(scene);
     notifyListeners({ event: 'reset', stepCount: 0, running: false, bodies: world.bodies(), scene: out });
@@ -226,7 +243,7 @@ export function createGap7PhysicsHost(getViewport = () => null, onChanged = null
       }
       const before = scene;
       scene = restoreScene(nextScene);
-      world = createWorldFromPhysicsScene(scene);
+      world = createWorldFromPhysicsScene(scene, surface);
       if (stepCount === 0 || opts?.updateInitial === true) {
         initialSnapshot = snapshotScene(scene);
         stepCount = 0;
@@ -234,7 +251,7 @@ export function createGap7PhysicsHost(getViewport = () => null, onChanged = null
         initialSnapshot = snapshotScene(Object.fromEntries(
           Object.keys(scene).map((key) => [key, carryEdit(initialSnapshot[key], before[key], scene[key])])));
       }
-      syncViewportBodies(getViewport, scene);
+      syncViewportBodies(getViewport, scene, poser);
       if (!opts?.silent && typeof onChanged === 'function') onChanged();
     },
     undo: () => {
@@ -242,10 +259,10 @@ export function createGap7PhysicsHost(getViewport = () => null, onChanged = null
       stopLoop();
       redoStack.push(snapshotScene(scene));
       scene = undoStack.pop();
-      world = createWorldFromPhysicsScene(scene);
+      world = createWorldFromPhysicsScene(scene, surface);
       stepCount = 0;
       initialSnapshot = snapshotScene(scene);
-      syncViewportBodies(getViewport, scene);
+      syncViewportBodies(getViewport, scene, poser);
       if (typeof onChanged === 'function') onChanged();
       return { ok: true, scene: snapshotScene(scene) };
     },
@@ -254,12 +271,33 @@ export function createGap7PhysicsHost(getViewport = () => null, onChanged = null
       stopLoop();
       undoStack.push(snapshotScene(scene));
       scene = redoStack.pop();
-      world = createWorldFromPhysicsScene(scene);
+      world = createWorldFromPhysicsScene(scene, surface);
       stepCount = 0;
       initialSnapshot = snapshotScene(scene);
-      syncViewportBodies(getViewport, scene);
+      syncViewportBodies(getViewport, scene, poser);
       if (typeof onChanged === 'function') onChanged();
       return { ok: true, scene: snapshotScene(scene) };
+    },
+    park: () => poser.park(),
+    get hasModel() { return scene.bodies.some((b) => b?.visuals); },
+    /** Replace the scene with bodies made from the visible model. */
+    dropModel: (args) => {
+      stopLoop();
+      poser.putBack();
+      let next;
+      try { next = modelPhysicsScene(getViewport(), args); } catch (error) { poser.show(scene.bodies); throw error; }
+      stepCount = 0;
+      host.setScene(next, { updateInitial: true });
+      return snapshotScene(scene);
+    },
+    /** End the drop: `keep` leaves parts where they landed (undoable), else they go home. */
+    endModel: (keep) => {
+      if (!host.hasModel) throw new Error('No model is in the physics scene.');
+      stopLoop();
+      const parts = keep ? poser.keep() : (poser.putBack(), 0);
+      stepCount = 0;
+      host.setScene(createStarterScene(), { updateInitial: true });
+      return { kept: Boolean(keep), undoSteps: parts };
     },
     onStep: (fn) => {
       if (typeof fn !== 'function') return () => {};
@@ -285,7 +323,7 @@ export function createGap7PhysicsHost(getViewport = () => null, onChanged = null
           if (r.steps > 0) {
             stepCount = world.stepCount;
             scene = syncWorldToScene(world, scene);
-            syncViewportBodies(getViewport, scene);
+            syncViewportBodies(getViewport, scene, poser);
             notifyListeners({
               event: 'step',
               stepCount,
@@ -325,10 +363,10 @@ export function createGap7PhysicsHost(getViewport = () => null, onChanged = null
     step: (steps = 1) => stepFixedCount(steps),
     reset: () => {
       stopLoop();
-      world = createWorldFromPhysicsScene(initialSnapshot);
+      world = createWorldFromPhysicsScene(initialSnapshot, surface);
       stepCount = 0;
       scene = syncWorldToScene(world, restoreScene(initialSnapshot));
-      syncViewportBodies(getViewport, scene);
+      syncViewportBodies(getViewport, scene, poser);
       const out = { running: false, stepCount: 0, bodies: world.bodies(), scene: snapshotScene(scene) };
       notifyListeners({ event: 'reset', ...out });
       return out;
@@ -378,9 +416,11 @@ export function createGap7PhysicsHost(getViewport = () => null, onChanged = null
       const baseScene = (stepCount > 0 && args.fromCurrentState !== true && hasInInitial)
         ? initialSnapshot
         : scene;
-      const res = runPhysicsBake(baseScene, args);
+      const res = runPhysicsBake(baseScene, args, surface);
       if (res.ok) {
-        host.addBakedClip?.(res.value.tracks, res.value.contract);
+        if (host.hasModel) stopLoop();
+        poser.putBack(); // keys belong on the resting model
+        host.addBakedClip?.(partTracks(res.value.tracks), res.value.contract);
         notifyListeners({
           event: 'bake',
           targetId: res.value.contract.targetId,

@@ -1,14 +1,17 @@
 // Gap 7 (G7.04) multi-object rigid-body world: deterministic pure-JS impulse solver.
-// This is the headless fallback/reference; Jolt (physics-core.mjs) remains the primary backend.
-// Collision shapes: sphere and box (box contacts use the rotated-box world bounds, so boxes are best
-// kept axis-aligned; sphere contacts are exact and spin through friction). Edit ops are pure.
+// Boxes, spheres, capsules, cylinders, convex hulls and static triangle meshes collide at their real,
+// rotated surface (physics-narrow.mjs) with up to four points a patch, so bodies tip, tumble and roll.
+// Fast bodies are caught before they pass through (speculative contacts). Edit ops are pure.
 import { createConstraint, prepareJoints } from './physics-constraints.mjs';
 import { advanceFixedSteps, createSeededRng, okResult, failResult, makePhysicsIssue, PHYSICS_CONVENTIONS } from './physics-contract.mjs';
-import { hasConcaveCollider, canCollide, rotateVec } from './physics-colliders.mjs';
+import { hasConcaveCollider, canCollide } from './physics-colliders.mjs';
+import { NARROW_LIMITS, contactsBetween, localPolytope, place, quatMatrix } from './physics-narrow.mjs';
 
 export const WORLD_LIMITS = Object.freeze({ bodies: 512, velocityIterations: 16 });
 export const SLEEP = Object.freeze({ linear: 0.05, angular: 0.05, time: 0.5 });
 const MODES = ['static', 'kinematic', 'dynamic'];
+const SHAPES = ['box', 'sphere', 'capsule', 'cylinder', 'convexHull', 'triangleMesh'];
+const SLOP = 0.001; // penetration left in place so a resting patch keeps touching
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const isVec = (v, n) => Array.isArray(v) && v.length === n && v.every(isNum) && v.every((x) => Math.abs(x) <= 1e6);
@@ -25,7 +28,7 @@ export function normalizeBody(input) {
   const mode = input.mode ?? input.motion ?? 'dynamic';
   if (!MODES.includes(mode)) issues.push(bad('BODY_MODE_INVALID', `mode must be one of ${MODES.join(', ')}.`, { id }));
   const shape = input.shape ?? 'box';
-  if (shape !== 'box' && shape !== 'sphere') issues.push(bad('BODY_SHAPE_INVALID', 'World bodies support "box" and "sphere" shapes.', { id }));
+  if (!SHAPES.includes(shape)) issues.push(bad('BODY_SHAPE_INVALID', `World bodies support ${SHAPES.join(', ')}.`, { id }));
   const b = {
     id, mode, shape,
     halfExtents: input.halfExtents ?? [0.5, 0.5, 0.5],
@@ -42,12 +45,28 @@ export function normalizeBody(input) {
     restitution: input.restitution ?? 0,
     group: input.group ?? 1,
     mask: input.mask ?? 0xffff,
+    ...(['capsule', 'cylinder'].includes(shape) ? { halfHeight: input.halfHeight } : {}),
+    ...(shape === 'convexHull' ? { points: input.points } : {}),
+    ...(shape === 'triangleMesh' ? { mesh: input.mesh } : {}),
+    ...(input.ignore ? { ignore: input.ignore } : {}),
     allowSleep: input.allowSleep ?? true,
     sleeping: false,
     sleepTime: 0
   };
   if (shape === 'box' && (!isVec(b.halfExtents, 3) || b.halfExtents.some((x) => x <= 0))) issues.push(bad('BODY_SIZE_INVALID', 'halfExtents must be 3 finite positive numbers.', { id }));
-  if (shape === 'sphere' && (!isNum(b.radius) || b.radius <= 0)) issues.push(bad('BODY_SIZE_INVALID', 'radius must be finite and > 0.', { id }));
+  if (['sphere', 'capsule', 'cylinder'].includes(shape) && (!isNum(b.radius) || b.radius <= 0)) issues.push(bad('BODY_SIZE_INVALID', 'radius must be finite and > 0.', { id }));
+  if (['capsule', 'cylinder'].includes(shape) && (!isNum(b.halfHeight) || b.halfHeight <= 0)) issues.push(bad('BODY_SIZE_INVALID', 'halfHeight must be finite and > 0.', { id }));
+  if (shape === 'convexHull' && (!Array.isArray(b.points) || b.points.length > NARROW_LIMITS.hullPoints || !b.points.every((p) => isVec(p, 3)) || !localPolytope({ shape, points: b.points }))) {
+    issues.push(bad('BODY_HULL_INVALID', `convexHull needs 4-${NARROW_LIMITS.hullPoints} finite points with volume.`, { id }));
+  }
+  if (shape === 'triangleMesh') {
+    const { positions, indices } = b.mesh ?? {};
+    if (mode !== 'static') issues.push(bad('BODY_MESH_DYNAMIC', 'triangleMesh bodies must be static.', { id }));
+    if (!positions?.length || positions.length % 3 || !positions.every(isNum) || !indices?.length || indices.length % 3 || indices.length > 3 * NARROW_LIMITS.meshTriangles || !indices.every((i) => Number.isInteger(i) && i >= 0 && i < positions.length / 3)) {
+      issues.push(bad('BODY_MESH_INVALID', `triangleMesh needs 1-${NARROW_LIMITS.meshTriangles} valid triangles.`, { id }));
+    }
+  }
+  if (b.ignore && (!Array.isArray(b.ignore) || !b.ignore.every((x) => typeof x === 'string'))) issues.push(bad('BODY_FILTER_INVALID', 'ignore must be a list of body ids.', { id }));
   if (!isNum(b.mass) || b.mass <= 0 || b.mass > 1e6) issues.push(bad('BODY_MASS_INVALID', 'mass must be finite in (0, 1e6].', { id }));
   if (!isVec(b.position, 3)) issues.push(bad('BODY_POSITION_INVALID', 'position must be 3 finite numbers.', { id }));
   if (!isVec(b.rotation, 4) || Math.hypot(...b.rotation) < 1e-6) issues.push(bad('BODY_ROTATION_INVALID', 'rotation must be a finite non-zero xyzw quaternion.', { id }));
@@ -62,7 +81,7 @@ export function normalizeBody(input) {
   }
   if (issues.length) return failResult(issues);
   const l = Math.hypot(...b.rotation);
-  b.rotation = b.rotation.map((x) => x / l);
+  b.rotation = Math.abs(l - 1) < 1e-12 ? [...b.rotation] : b.rotation.map((x) => x / l); // a restored snapshot must replay bit for bit
   b.position = [...b.position]; b.linearVelocity = [...b.linearVelocity]; b.angularVelocity = [...b.angularVelocity];
   b.halfExtents = [...b.halfExtents];
   b.inertia = inertia ? [...inertia] : inertiaTensor(b);
@@ -70,78 +89,20 @@ export function normalizeBody(input) {
   return okResult(b);
 }
 
-/** Principal moments of inertia (local frame) for a solid box or sphere. */
+/** Principal moments of inertia (local frame) of the solid shape. */
 export function inertiaTensor(b) {
   const m = b.mass;
   if (b.shape === 'sphere') { const i = 0.4 * m * b.radius * b.radius; return [i, i, i]; }
-  const [x, y, z] = b.halfExtents.map((h) => 2 * h);
+  if (b.shape === 'cylinder' || b.shape === 'capsule') {
+    // shortcut: a capsule counts as the cylinder of its full length; split off the caps if spin must be exact
+    const r2 = b.radius * b.radius, h = 2 * (b.halfHeight + (b.shape === 'capsule' ? b.radius : 0)), side = m * (3 * r2 + h * h) / 12;
+    return [side, m * r2 / 2, side];
+  }
+  let size = b.halfExtents.map((h) => 2 * h);
+  // shortcut: a hull spins like the box around it; integrate its volume if spin must be exact
+  if (b.shape === 'convexHull') size = [0, 1, 2].map((k) => Math.max(...b.points.map((p) => p[k])) - Math.min(...b.points.map((p) => p[k])));
+  const [x, y, z] = size;
   return [m * (y * y + z * z) / 12, m * (x * x + z * z) / 12, m * (x * x + y * y) / 12];
-}
-
-// ---------- geometry ----------
-
-function bounds(b) {
-  if (b.shape === 'sphere') return { min: b.position.map((p) => p - b.radius), max: b.position.map((p) => p + b.radius) };
-  const [hx, hy, hz] = b.halfExtents;
-  const axes = [[hx, 0, 0], [0, hy, 0], [0, 0, hz]].map((a) => rotateVec(b.rotation, a));
-  const e = [0, 1, 2].map((i) => Math.abs(axes[0][i]) + Math.abs(axes[1][i]) + Math.abs(axes[2][i]));
-  return { min: b.position.map((p, i) => p - e[i]), max: b.position.map((p, i) => p + e[i]) };
-}
-const centreOf = (a) => a.min.map((v, i) => (v + a.max[i]) / 2);
-
-/** Returns {normal (from a to b), depth, point} or null. */
-function narrow(a, b) {
-  if (a.shape === 'sphere' && b.shape === 'sphere') {
-    const d = b.position.map((v, i) => v - a.position[i]);
-    const len = Math.hypot(...d), r = a.radius + b.radius;
-    if (len >= r) return null;
-    const n = len > 1e-9 ? d.map((v) => v / len) : [0, 1, 0];
-    return { normal: n, depth: r - len, point: a.position.map((v, i) => v + n[i] * a.radius) };
-  }
-  if (a.shape === 'sphere' || b.shape === 'sphere') {
-    const flip = b.shape === 'sphere';
-    const s = flip ? b : a, o = flip ? a : b;
-    const box = bounds(o);
-    const closest = s.position.map((v, i) => Math.max(box.min[i], Math.min(v, box.max[i])));
-    const d = s.position.map((v, i) => v - closest[i]);
-    const len = Math.hypot(...d);
-    let n, depth;
-    if (len > 1e-9) {
-      if (len >= s.radius) return null;
-      n = d.map((v) => v / len); depth = s.radius - len; // n points box -> sphere
-    } else { // centre inside the box: push out the nearest face
-      let best = Infinity, axis = 1, sign = 1;
-      for (let i = 0; i < 3; i++) {
-        const lo = s.position[i] - box.min[i], hi = box.max[i] - s.position[i];
-        if (lo < best) { best = lo; axis = i; sign = -1; }
-        if (hi < best) { best = hi; axis = i; sign = 1; }
-      }
-      n = [0, 0, 0]; n[axis] = sign; depth = best + s.radius;
-    }
-    return { depth, point: closest, _n: n, _sphereIsA: !flip };
-  }
-  const A = bounds(a), B = bounds(b);
-  let best = Infinity, axis = 0;
-  for (let i = 0; i < 3; i++) {
-    const o = Math.min(A.max[i], B.max[i]) - Math.max(A.min[i], B.min[i]);
-    if (o <= 0) return null;
-    if (o < best) { best = o; axis = i; }
-  }
-  const n = [0, 0, 0];
-  n[axis] = centreOf(B)[axis] >= centreOf(A)[axis] ? 1 : -1;
-  const pt = [0, 1, 2].map((i) => (Math.max(A.min[i], B.min[i]) + Math.min(A.max[i], B.max[i])) / 2);
-  return { normal: n, depth: best, point: pt };
-}
-
-// sphere/box narrowphase helper returning a->b normals
-function collide(a, b) {
-  const r = narrow(a, b);
-  if (!r) return null;
-  if (r._n) {
-    // _n points box -> sphere. a->b: if a is the sphere, a->b is sphere->box = -_n; else a is box, a->b = _n.
-    return { normal: r._sphereIsA ? r._n.map((v) => -v) : [...r._n], depth: r.depth, point: r.point };
-  }
-  return r;
 }
 
 // ---------- world ----------
@@ -151,12 +112,18 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
 function invMass(b) { return b.mode === 'dynamic' ? 1 / b.mass : 0; }
-function invInertiaWorld(b, v) {
-  if (b.mode !== 'dynamic') return [0, 0, 0];
-  // Rotate v into local frame, scale by inverse principal moments, rotate back.
-  const conj = [-b.rotation[0], -b.rotation[1], -b.rotation[2], b.rotation[3]];
-  const l = rotateVec(conj, v);
-  return rotateVec(b.rotation, [l[0] / b.inertia[0], l[1] / b.inertia[1], l[2] / b.inertia[2]]);
+/** World inverse inertia (row major 3x3), or null when nothing can turn the body. */
+function inverseInertia(b) {
+  if (b.mode !== 'dynamic') return null;
+  const m = quatMatrix(b.rotation), out = new Array(9);
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) out[3 * r + c] = m[3 * r] * m[3 * c] / b.inertia[0] + m[3 * r + 1] * m[3 * c + 1] / b.inertia[1] + m[3 * r + 2] * m[3 * c + 2] / b.inertia[2];
+  return out;
+}
+const mul = (m, v) => [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]];
+/** Two unit directions across a contact normal. */
+function tangents(n) {
+  const a = Math.abs(n[0]) > 0.7 ? [0, 1, 0] : [1, 0, 0], u = cross(n, a), l = Math.hypot(...u), t = u.map((v) => v / l);
+  return [t, cross(n, t)];
 }
 
 function integrateQuat(q, w, dt) {
@@ -182,7 +149,7 @@ export function createRigidWorld(config = {}) {
   let stepCount = 0;
   let bodies = [];
   let contacts = [];
-  let prevImpulses = new Map();
+  let prevImpulses = new Map(); // pair key -> last step's points and impulses, for warm starting
   const initial = [];
 
   const find = (id) => bodies.find((b) => b.id === id);
@@ -214,7 +181,8 @@ export function createRigidWorld(config = {}) {
     // 2. broadphase (sorted by id => deterministic) + narrowphase
     const linked = new Set(working().filter((c) => !c.collideConnected).map((c) => [c.bodyA, c.bodyB].sort().join('|')));
     const order = [...bodies].sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
-    const boxes = new Map(order.map((b) => [b.id, bounds(b)]));
+    const placed = new Map(order.map((b) => [b.id, place(b)]));
+    const speed = new Map(order.map((b) => [b.id, Math.hypot(...b.linearVelocity)]));
     const found = [];
     for (let i = 0; i < order.length; i++) {
       for (let j = i + 1; j < order.length; j++) {
@@ -224,13 +192,12 @@ export function createRigidWorld(config = {}) {
         if (a.sleeping && b.mode !== 'dynamic') continue;
         if (b.sleeping && a.mode !== 'dynamic') continue;
         if (!canCollide({ layer: a.group, mask: a.mask }, { layer: b.group, mask: b.mask })) continue;
-        if (linked.has(`${a.id}|${b.id}`)) continue;
-        const A = boxes.get(a.id), B = boxes.get(b.id);
-        if (![0, 1, 2].every((k) => A.min[k] <= B.max[k] && B.min[k] <= A.max[k])) continue;
-        const c = collide(a, b);
-        if (!c) continue;
         const key = `${a.id}|${b.id}`;
-        found.push({ key, a, b, ...c, jn: prevImpulses.get(key) ?? 0, jt: [0, 0] });
+        if (linked.has(key) || a.ignore?.includes(b.id) || b.ignore?.includes(a.id)) continue;
+        const A = placed.get(a.id), B = placed.get(b.id), margin = 0.004 + (speed.get(a.id) + speed.get(b.id)) * dt;
+        if (!(A.min[0] - margin <= B.max[0] && B.min[0] - margin <= A.max[0] && A.min[1] - margin <= B.max[1] && B.min[1] - margin <= A.max[1] && A.min[2] - margin <= B.max[2] && B.min[2] - margin <= A.max[2])) continue;
+        const points = contactsBetween(A, B, margin);
+        if (points.length) found.push({ key, a, b, points });
       }
     }
     // Waking: an awake, moving body touching a sleeper wakes it.
@@ -252,44 +219,65 @@ export function createRigidWorld(config = {}) {
     }
     const active = found.filter((c) => !(c.a.sleeping && c.b.sleeping));
     // 3. sequential impulses with warm starting
-    active.sort((p, q) => p.point[1] - q.point[1]);
-    for (const c of active) {
-      const rv = sub(velAt(c.b, c.point), velAt(c.a, c.point));
-      c.vn0 = dot(rv, c.normal);
-      c.rest = c.vn0 < -1 ? Math.max(c.a.restitution, c.b.restitution) : 0;
-      c.mu = Math.sqrt(c.a.friction * c.b.friction);
-      if (c.jn > 0 && c.rest === 0) {
-        const j = c.normal.map((v) => v * c.jn);
-        applyImpulse(c.a, j.map((v) => -v), c.point);
-        applyImpulse(c.b, j, c.point);
-      } else {
-        c.jn = 0;
+    const inertia = new Map(bodies.map((b) => [b, b.sleeping ? null : inverseInertia(b)]));
+    const solving = [];
+    for (const pair of active) {
+      const old = [...(prevImpulses.get(pair.key) ?? [])];
+      for (const c of pair.points) {
+        c.a = pair.a; c.b = pair.b; c.ia = invMass(c.a); c.ib = invMass(c.b);
+        c.Ia = inertia.get(c.a); c.Ib = inertia.get(c.b);
+        c.ra = sub(c.point, c.a.position); c.rb = sub(c.point, c.b.position);
+        c.mu = Math.sqrt(c.a.friction * c.b.friction);
+        c.rows = [c.normal, ...tangents(c.normal)].map((dir) => {
+          const ta = cross(c.ra, dir), tb = cross(c.rb, dir), wa = c.Ia ? mul(c.Ia, ta) : [0, 0, 0], wb = c.Ib ? mul(c.Ib, tb) : [0, 0, 0];
+          return { dir, ta, tb, wa, wb, mass: 1 / (c.ia + c.ib + dot(ta, wa) + dot(tb, wb)), sum: 0 };
+        });
+        const vn = rowSpeed(c, c.rows[0]), bounce = Math.max(c.a.restitution, c.b.restitution);
+        // A gap may close this step but not go negative; a real hit leaves at the bounce speed.
+        c.target = c.depth < 0 ? c.depth / dt : 0;
+        if (vn < -1 && bounce > 0 && c.depth - vn * dt > 0) c.target = -bounce * vn;
+        else {
+          let near = -1, best = 0.0025 + 0.05 * Math.hypot(...c.ra);
+          old.forEach((p, i) => { const d = Math.hypot(...sub(p.point, c.point)); if (d < best) { best = d; near = i; } });
+          if (near >= 0) { const [p] = old.splice(near, 1); c.rows.forEach((row, i) => push(c, row, p.sums[i])); }
+        }
+        solving.push(c);
       }
     }
+    solving.sort((p, q) => p.point[1] - q.point[1]);
     const jointSolver = prepareJoints(joints.filter((c) => ![c.bodyA, c.bodyB].some((id) => find(id)?.sleeping)), find, dt);
     for (let it = 0; it < iterations; it++) {
       jointSolver.solve();
-      for (const c of active) solveContact(c, dt);
-      for (let q = active.length - 1; q >= 0; q--) solveContact(active[q], dt);
+      for (const c of solving) solveContact(c);
+      for (let q = solving.length - 1; q >= 0; q--) solveContact(solving[q]);
     }
     jointSolver.finish({ step: stepCount, time: stepCount * fixedDt });
-    const nextImpulses = new Map();
-    for (const c of active) if (c.jn > 0) nextImpulses.set(c.key, c.jn);
-    prevImpulses = nextImpulses;
+    prevImpulses = new Map();
+    for (const pair of active) {
+      const kept = pair.points.filter((c) => c.rows[0].sum > 0).map((c) => ({ point: c.point, sums: c.rows.map((row) => row.sum) }));
+      if (kept.length) prevImpulses.set(pair.key, kept);
+    }
     // 4. position correction (split impulse, mass weighted) and integration
+    const deepest = (points) => points.reduce((m, c) => (c.depth > m.depth ? c : m), points[0]);
     for (let pass = 0; pass < 4; pass++) {
-      for (const c of active) {
-        const fresh = pass === 0 ? c : collide(c.a, c.b);
-        if (!fresh) continue;
-        const ia = invMass(c.a), ib = invMass(c.b);
-        const total = ia + ib;
-        if (total === 0) continue;
-        const corr = Math.max(fresh.depth - 0.001, 0) * 0.5 / total;
+      const moved = new Set();
+      for (const pair of active) {
+        const { a, b } = pair;
+        if (pass > 0 && !pair.deep) continue;
+        const points = pass === 0 ? pair.points : contactsBetween(a.mode === 'dynamic' ? place(a) : placed.get(a.id), b.mode === 'dynamic' ? place(b) : placed.get(b.id));
+        const hit = points.length ? deepest(points) : null;
+        pair.deep = Boolean(hit && hit.depth > SLOP);
+        const total = invMass(a) + invMass(b);
+        if (!pair.deep || total === 0) continue;
+        moved.add(a).add(b);
+        const corr = (hit.depth - SLOP) * 0.5 / total;
         for (let k = 0; k < 3; k++) {
-          c.a.position[k] -= fresh.normal[k] * corr * ia;
-          c.b.position[k] += fresh.normal[k] * corr * ib;
+          a.position[k] -= hit.normal[k] * corr * invMass(a);
+          b.position[k] += hit.normal[k] * corr * invMass(b);
         }
       }
+      if (!moved.size) break;
+      for (const pair of active) if (moved.has(pair.a) || moved.has(pair.b)) pair.deep = true;
     }
     for (const b of bodies) {
       if (b.mode === 'static' || b.sleeping) continue;
@@ -311,10 +299,11 @@ export function createRigidWorld(config = {}) {
       if (dynIndex.has(c.bodyA) && dynIndex.has(c.bodyB)) unite(dynIndex.get(c.bodyA), dynIndex.get(c.bodyB));
     }
     const islands = new Map();
+    const touched = new Set(active.flatMap((c) => [c.a, c.b]));
     for (let i = 0; i < dynamicBodies.length; i++) {
       const b = dynamicBodies[i];
       if (b.sleeping) continue;
-      const touching = active.some((c) => c.a === b || c.b === b);
+      const touching = touched.has(b);
       const slow = Math.hypot(...b.linearVelocity) < SLEEP.linear && Math.hypot(...b.angularVelocity) < SLEEP.angular;
       if (b.allowSleep && slow && touching) b.sleepTime += dt;
       else b.sleepTime = 0;
@@ -327,66 +316,33 @@ export function createRigidWorld(config = {}) {
         for (const b of group) { b.sleeping = true; b.linearVelocity = [0, 0, 0]; b.angularVelocity = [0, 0, 0]; }
       }
     }
-    contacts = active.map((c) => ({ a: c.a.id, b: c.b.id, normal: c.normal, depth: c.depth, impulse: c.jn }));
+    contacts = active.map((pair) => ({ pair, hit: deepest(pair.points), impulse: pair.points.reduce((s, c) => s + c.rows[0].sum, 0) }))
+      .filter(({ hit, impulse }) => hit.depth >= 0 || impulse > 0)
+      .map(({ pair, hit, impulse }) => ({ a: pair.a.id, b: pair.b.id, normal: hit.normal, depth: hit.depth, impulse, points: pair.points.length }));
     stepCount++;
   }
 
-  function velAt(b, p) {
-    const r = sub(p, b.position);
-    const w = cross(b.angularVelocity, r);
-    return [b.linearVelocity[0] + w[0], b.linearVelocity[1] + w[1], b.linearVelocity[2] + w[2]];
+  /** Relative speed of B against A along one contact row. */
+  function rowSpeed({ a, b }, { dir, ta, tb }) {
+    return dot(dir, b.linearVelocity) + dot(tb, b.angularVelocity) - dot(dir, a.linearVelocity) - dot(ta, a.angularVelocity);
   }
 
-  function applyImpulse(b, j, p) {
-    const im = invMass(b);
-    if (im === 0) return;
-    for (let i = 0; i < 3; i++) b.linearVelocity[i] += j[i] * im;
-    // Boxes take contact impulses at the centre of mass (stable stacking); spheres spin from friction.
-    if (b.shape === 'sphere') {
-      const dw = invInertiaWorld(b, cross(sub(p, b.position), j));
-      for (let i = 0; i < 3; i++) b.angularVelocity[i] += dw[i];
+  function push({ a, b, ia, ib }, row, j) {
+    row.sum += j;
+    for (let i = 0; i < 3; i++) {
+      a.linearVelocity[i] -= row.dir[i] * j * ia; a.angularVelocity[i] -= row.wa[i] * j;
+      b.linearVelocity[i] += row.dir[i] * j * ib; b.angularVelocity[i] += row.wb[i] * j;
     }
   }
 
-  function solveContact(c, dt) {
-    const { a, b, normal: n } = c;
-    const ia = invMass(a), ib = invMass(b);
-    const effective = (dir) => {
-      let k = ia + ib;
-      for (const [body, im] of [[a, ia], [b, ib]]) {
-        if (im > 0 && body.shape === 'sphere') { const rc = cross(sub(c.point, body.position), dir); k += dot(cross(invInertiaWorld(body, rc), sub(c.point, body.position)), dir); }
-      }
-      return k;
-    };
-    const kn = effective(n);
-    if (kn <= 0) return;
-    // normal
-    let rv = sub(velAt(b, c.point), velAt(a, c.point));
-    const vn = dot(rv, n);
-    const bias = -c.rest * c.vn0;
-    let lambda = -(vn - Math.max(0, bias)) / kn;
-    const old = c.jn;
-    c.jn = Math.max(0, old + lambda);
-    lambda = c.jn - old;
-    const jn = n.map((v) => v * lambda);
-    applyImpulse(a, jn.map((v) => -v), c.point);
-    applyImpulse(b, jn, c.point);
-    // friction (Coulomb)
-    rv = sub(velAt(b, c.point), velAt(a, c.point));
-    const vt = rv.map((v, i) => v - n[i] * vn);
-    const vtl = Math.hypot(...vt);
-    if (vtl < 1e-9) return;
-    const t = vt.map((v) => v / vtl);
-    const kt = effective(t);
-    if (kt <= 0) return;
-    let jt = -vtl / kt;
-    const maxF = c.mu * c.jn;
-    const oldT = c.jt[0];
-    c.jt[0] = Math.max(-maxF, Math.min(maxF, oldT + jt));
-    jt = c.jt[0] - oldT;
-    const ji = t.map((v) => v * jt);
-    applyImpulse(a, ji.map((v) => -v), c.point);
-    applyImpulse(b, ji, c.point);
+  function solveContact(c) {
+    const [n, t, u] = c.rows;
+    push(c, n, Math.max(0, n.sum + (c.target - rowSpeed(c, n)) * n.mass) - n.sum);
+    // friction (Coulomb cone over both tangents)
+    let x = t.sum - rowSpeed(c, t) * t.mass, y = u.sum - rowSpeed(c, u) * u.mass;
+    const length = Math.hypot(x, y), limit = c.mu * n.sum;
+    if (length > limit) { x *= limit / length; y *= limit / length; }
+    push(c, t, x - t.sum); push(c, u, y - u.sum);
   }
 
   const view = (b) => ({
@@ -417,11 +373,14 @@ export function createRigidWorld(config = {}) {
       if (b.mode === 'static') throw new RangeError('Cannot set velocity of a static body.');
       b.linearVelocity = [...lin]; b.angularVelocity = [...ang]; wake(b);
     },
-    applyImpulse(id, impulse) {
+    /** Kick a body; with a world `point` off its centre it also spins. */
+    applyImpulse(id, impulse, point) {
       const b = find(id);
+      if (point !== undefined && !isVec(point, 3)) throw new RangeError('applyImpulse point must be a finite vec3.');
       if (!b || !isVec(impulse, 3)) throw new RangeError('applyImpulse needs an existing body and finite vec3.');
       if (b.mode !== 'dynamic') return;
       for (let i = 0; i < 3; i++) b.linearVelocity[i] += impulse[i] / b.mass;
+      if (point) mul(inverseInertia(b), cross(sub(point, b.position), impulse)).forEach((w, i) => { b.angularVelocity[i] += w; });
       wake(b);
     },
     stepFixed,

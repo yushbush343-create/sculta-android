@@ -39,7 +39,7 @@ async function simplifier(){
   return MeshoptSimplifier;
 }
 
-function finalizeReduction(surface,next,shape,voxel){
+function finalizeReduction(surface,next,shape,voxel,work){
   const {positions}=surface;
   const remap=new Uint32Array(positions.length/3).fill(0xffffffff),compact=[];
   for(let i=0;i<next.length;i++){
@@ -55,17 +55,17 @@ function finalizeReduction(surface,next,shape,voxel){
   try{signature=closedShellSignature(points,next);}catch{}
   if(shape!==signature)throw new SparseCapacityError('Density reduction would change the closed shell topology. Raise the budget.');
   const output={positions:points,indices:next};
-  return {...output,sampleDeviation:validateSurfaceDeviation(surface,output,voxel*.38)};
+  return {...output,sampleDeviation:validateSurfaceDeviation(surface,output,voxel*.38,work)};
 }
 
-export async function fitSparseTriangleBudget(surface,budget,voxel){
+export async function fitSparseTriangleBudget(surface,budget,voxel,work){
   const {positions,indices}=surface;
   if(indices.length/3<=budget)return {...surface,sampleDeviation:0};
   const meshopt=await simplifier(),shape=closedShellSignature(positions,indices),limit=voxel*.18;
   const [next,error]=meshopt.simplify(indices,positions,3,budget*3,limit,['LockBorder','ErrorAbsolute']);
   if(next.length<12||next.length>budget*3||!Number.isFinite(error)||error>limit*1.001)
     throw new SparseCapacityError('Cannot fit this triangle budget without exceeding the sparse detail tolerance.');
-  return finalizeReduction(surface,next,shape,voxel);
+  return finalizeReduction(surface,next,shape,voxel,work);
 }
 
 function chartSeams(indices,charts,vertices){

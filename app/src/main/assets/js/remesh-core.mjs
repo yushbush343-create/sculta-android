@@ -1,16 +1,21 @@
-import {transferRegions} from './region-transfer.mjs';
+import {fitSparseTriangleBudget} from './sparse-adaptive-density.mjs';
+import {createSurfaceProjection,nearestSurfacePlane,transferRegions} from './region-transfer.mjs';
+
+// Standard remeshing runs in the engine, so it can go finer than the pure-JS sparse preview.
+export const REMESH_CELLS=[16,24,40,64,96,128],RAW_TRIANGLES=200000,REMESH_LIMITS={triangles:80000,vertices:120000};
 // Keep the mobile grid bounded well below the engine's 128-cell maximum.
 export function planRemesh(parts, resolution, budget, {estimateScanlines=true}={}) {
-  if (![16,24,40].includes(resolution)) throw Error('Choose a supported resolution.');
-  if (!Number.isInteger(budget) || budget < 1000 || budget > 40000)
-    throw Error('Triangle budget must be a whole number from 1,000 to 40,000.');
+  const limit=estimateScanlines?REMESH_LIMITS.triangles:40000;
+  if (!(estimateScanlines?REMESH_CELLS:[16,24,40]).includes(resolution)) throw Error('Choose a supported resolution.');
+  if (!Number.isInteger(budget) || budget < 1000 || budget > limit)
+    throw Error(`Triangle budget must be a whole number from 1,000 to ${limit.toLocaleString('en')}.`);
   if (!parts.length || parts.length > 8) throw Error('Choose one to eight closed meshes.');
   const min = [Infinity,Infinity,Infinity], max = [-Infinity,-Infinity,-Infinity];
   let triangles = 0, vertices = 0;
   for (const {positions,indices} of parts) {
     triangles += indices.length / 3;
     vertices += positions.length / 3;
-    if (triangles > 40000 || vertices > 120000) throw Error('Input exceeds the mobile mesh limit.');
+    if (triangles > limit || vertices > 120000) throw Error('Input exceeds the mobile mesh limit.');
     if (!positions.length || positions.length % 3 || !indices.length || indices.length % 3 ||
         !indices.every(i => Number.isInteger(i) && i >= 0 && i < positions.length / 3))
       throw Error('Invalid triangle data.');
@@ -39,7 +44,7 @@ export function planRemesh(parts, resolution, budget, {estimateScanlines=true}={
       }
       const [w,h,d] = widths;
       visits += w*h + h*d + d*w;
-      if (visits > 3000000) throw Error('Scanline memory estimate too high. Try a coarser grid or fewer parts.');
+      if (visits > 12000000) throw Error('Scanline memory estimate too high. Try a coarser grid or fewer parts.');
     }
   }
   const [x,y,z] = size.map(v => v/voxel);
@@ -91,6 +96,11 @@ export function encodeRemeshAsset(part,plan,transport){
   for(const value of indices){if(Index===Uint16Array)view.setUint16(offset,value,true);else view.setUint32(offset,value,true);offset+=Index.BYTES_PER_ELEMENT;}
   return bytes;
 }
+function meshVolume({positions:p,indices:t}){
+  let sum=0;
+  for(let i=0;i<t.length;i+=3){const [a,b,c]=[t[i]*3,t[i+1]*3,t[i+2]*3];sum+=p[a]*(p[b+1]*p[c+2]-p[b+2]*p[c+1])+p[a+1]*(p[b+2]*p[c]-p[b]*p[c+2])+p[a+2]*(p[b]*p[c+1]-p[b+1]*p[c]);}
+  return Math.abs(sum)/6;
+}
 function decode(bytes, plan, scale, count) {
   const positions = [], indices = [];
   for (const line of new TextDecoder().decode(bytes).split('\n')) {
@@ -122,7 +132,31 @@ function decode(bytes, plan, scale, count) {
   return {positions:p,indices:new Uint32Array(indices)};
 }
 
-export function runRemesh(engine, parts, resolution, budget, preserve=false, {transport='auto'}={}) {
+// Voxel surfaces round off edges. Slide each vertex back to the original surface, at most
+// `reach`, and undo any move that would fold or collapse a triangle.
+export function restoreDetail(parts,output,reach){
+  const {positions:p,indices:t}=output,from=p.slice(),context=createSurfaceProjection(parts);
+  const normal=(q,i)=>{const [a,b,c]=[t[i]*3,t[i+1]*3,t[i+2]*3],u=[0,1,2].map(k=>q[b+k]-q[a+k]),v=[0,1,2].map(k=>q[c+k]-q[a+k]);return [u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];};
+  for(let i=0;i<p.length;i+=3){
+    const hit=nearestSurfacePlane(context,from.subarray(i,i+3),reach);
+    if(hit)p.set(hit.point,i);
+  }
+  for(let round=0;round<8;round++){
+    let folded=0;
+    for(let i=0;i<t.length;i+=3){
+      const a=normal(from,i),b=normal(p,i),la=Math.hypot(...a),lb=Math.hypot(...b);
+      if(lb>la*.05&&a[0]*b[0]+a[1]*b[1]+a[2]*b[2]>.3*la*lb)continue;
+      folded++;
+      // Half way back each round, then all the way: the voxel surface itself is known to be good.
+      for(let k=0;k<3;k++)for(let j=0;j<3;j++){const v=3*t[i+k]+j;p[v]=round<5?(p[v]+from[v])/2:from[v];}
+    }
+    if(!folded)return output;
+  }
+  p.set(from);
+  return output;
+}
+
+export function runRemesh(engine, parts, resolution, budget, preserve=false, {transport='auto',detail=false,raw=false}={}) {
   const plan = planRemesh(parts,resolution,budget);
   if(!['auto','glb','obj'].includes(transport))throw Error('Unsupported remesh transport.');
   // Auto preserves the older text semantics on geometry where normalization
@@ -156,19 +190,33 @@ export function runRemesh(engine, parts, resolution, budget, preserve=false, {tr
     if (!stats.watertight || stats.components !== 1 || !stats.consistent_winding ||
         stats.non_manifold_edges || stats.non_manifold_verts || stats.degenerate_faces ||
         !stats.tris || !(stats.volume>0)) throw Error('Invalid surface. Try another density.');
-    if (stats.tris > budget) throw Error(stats.tris+' triangles exceed the budget. Choose a coarser grid.');
+    if (stats.tris > (raw?RAW_TRIANGLES:budget)) throw Error(stats.tris+' triangles exceed the budget. Choose a coarser grid.');
     const scale = plan.span/2 * (preserve ? Math.cbrt(source.volume/stats.volume) : 1);
     start=performance.now();const outBytes=session.exportSceneBytes('obj');boundary.outputBytes=outBytes.byteLength;
     const output=decode(outBytes,plan,scale,stats.tris);boundary.decodeMs=performance.now()-start;
-    transferRegions(parts,output);
+    let volume=stats.volume*scale**3;
+    if(detail){restoreDetail(parts,output,plan.voxel*1.5);volume=meshVolume(output);}
+    if(!raw)transferRegions(parts,output);
     return {...output,
-      volume:stats.volume*scale**3, originalVolume:source.volume*(plan.span/2)**3,boundary};
+      volume, originalVolume:source.volume*(plan.span/2)**3,boundary};
   } catch(error) {
     // Auto transport safely retries legacy OBJ in a new isolated session.
     // Existing topology and budget errors remain governed by identical checks.
-    if(transport==='auto'&&selected==='glb'&&!sourceLoaded)return runRemesh(engine,parts,resolution,budget,preserve,{transport:'obj'});
+    if(transport==='auto'&&selected==='glb'&&!sourceLoaded)return runRemesh(engine,parts,resolution,budget,preserve,{transport:'obj',detail,raw});
     throw error;
   } finally {
     session.free();
   }
+}
+
+/** Remesh at full density, then thin out flat areas when the result is over the triangle budget. */
+export async function runFittedRemesh(engine,parts,resolution,budget,preserve=false,{detail=false}={}){
+  const full=runRemesh(engine,parts,resolution,budget,preserve,{detail,raw:true}),count=full.indices.length/3;
+  let output=full;
+  if(count>budget){
+    try{output=await fitSparseTriangleBudget({positions:full.positions,indices:full.indices},budget,planRemesh(parts,resolution,budget).voxel,25000000);}
+    catch{throw Error(`${count.toLocaleString('en')} triangles cannot shrink to ${budget.toLocaleString('en')} without losing detail. Raise the budget or choose a coarser grid.`);}
+  }
+  transferRegions(parts,output);
+  return {...full,...output,volume:count>budget?meshVolume(output):full.volume,...(count>budget?{rawTriangles:count}:{})};
 }
