@@ -3523,10 +3523,10 @@ export class ScultaViewport {
   }
 
   /** Replace whole parts by others, as one undo step. */
-  swapMeshes(removed, added) {
+  swapMeshes(removed, added, tracks = []) {
     this.setSculptMode(false);
     for (const mesh of added) this.prepareEditableMeshesFor(mesh);
-    const entry = {kind:'swap', hadEdits:this.hasEdits, added,
+    const entry = {kind:'swap', hadEdits:this.hasEdits, previous:this.selectedObject, added, tracks,
       removed:removed.map(mesh => ({mesh,parent:mesh.parent,order:mesh.parent.children.indexOf(mesh)}))};
     this.installSwap(entry, true);
     this.editHistory.push(entry);
@@ -3535,7 +3535,11 @@ export class ScultaViewport {
     this.refreshRemeshSelection(added[0], false);
   }
 
-  installSwap({removed, added}, forward) {
+  installSwap({removed, added, tracks = []}, forward) {
+    for (const track of tracks) {
+      if (forward) this.animationTracks.set(track.objectId, track);
+      else this.animationTracks.delete(track.objectId);
+    }
     if (forward) {
       for (const {mesh} of removed) mesh.removeFromParent();
       for (const mesh of added) this.modelRoot.add(mesh);
@@ -4193,7 +4197,8 @@ export class ScultaViewport {
       this.setSculptMode(false);
       this.installSwap(entry, !undo);
       this.hasEdits = undo ? entry.hadEdits : true;
-      this.refreshRemeshSelection(undo ? entry.removed[0].mesh : entry.added[0], false);
+      this.refreshRemeshSelection(undo ? entry.removed[0]?.mesh ?? entry.previous : entry.added[0], false);
+      if (entry.tracks?.length) this.onAnimationChange(this.describeAnimation());
       return true;
     }
     if (entry.kind === 'surface') {

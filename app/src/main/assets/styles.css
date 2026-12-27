@@ -784,15 +784,15 @@ body.focus-view { overflow:hidden; }
 #landscape #land-create { background:var(--accent); color:#1e1c27; font-weight:700 }
 @media(max-width:360px) { #landscape .sculpt-actions { grid-template-columns:1fr } }
 
-:is(#library,#surface,#starter-models,#make,#sketch) { font-size:1rem; line-height:1.5; overflow-wrap:anywhere }
-:is(#library,#surface,#starter-models,#make,#sketch) label { display:block; margin-top:.65rem }
-:is(#library,#surface,#starter-models,#make,#sketch) :is(input,select,button,textarea) { display:block; width:100%; min-height:48px; padding:.5rem; margin:.3rem 0; color:var(--accent); background:#201e2a; border:1px solid #908bb1; border-radius:.5rem; font-size:1rem }
-:is(#library,#surface,#starter-models,#make,#sketch) :focus-visible { outline:3px solid var(--accent) }
+:is(#library,#surface,#starter-models,#make,#sketch,#flipbook-panel) { font-size:1rem; line-height:1.5; overflow-wrap:anywhere }
+:is(#library,#surface,#starter-models,#make,#sketch,#flipbook-panel) label { display:block; margin-top:.65rem }
+:is(#library,#surface,#starter-models,#make,#sketch,#flipbook-panel) :is(input,select,button,textarea) { display:block; width:100%; min-height:48px; padding:.5rem; margin:.3rem 0; color:var(--accent); background:#201e2a; border:1px solid #908bb1; border-radius:.5rem; font-size:1rem }
+:is(#library,#surface,#starter-models,#make,#sketch,#flipbook-panel) :focus-visible { outline:3px solid var(--accent) }
 #asset-status { color:var(--accent) }
 #asset-preview { width:min(100%,224px); border-radius:.5rem }
-:is(#library,#surface,#starter-models,#make,#sketch) #asset-use:enabled { background:var(--accent); color:#1e1c27 }
-:is(#library,#surface,#starter-models,#make,#sketch) button:disabled { opacity:.6 }
-@media(max-width:360px) { :is(#library,#surface,#starter-models,#make,#sketch) .sculpt-actions { grid-template-columns:1fr } }
+:is(#library,#surface,#starter-models,#make,#sketch,#flipbook-panel) #asset-use:enabled { background:var(--accent); color:#1e1c27 }
+:is(#library,#surface,#starter-models,#make,#sketch,#flipbook-panel) button:disabled { opacity:.6 }
+@media(max-width:360px) { :is(#library,#surface,#starter-models,#make,#sketch,#flipbook-panel) .sculpt-actions { grid-template-columns:1fr } }
 #surface #patch-extend { display:inline-block; width:1.3rem; min-height:1.3rem; vertical-align:middle }
 
 
@@ -901,3 +901,22 @@ body.focus-view { overflow:hidden; }
 #starter-grid button { margin:0; padding:.35rem; font-size:.85rem; line-height:1.25 }
 #starter-grid img { display:block; width:100%; aspect-ratio:1; margin-bottom:.3rem; border-radius:.4rem }
 #sketch-pad { display:block; width:100%; max-width:420px; aspect-ratio:1; margin:8px auto; touch-action:none; background:#14121b; border:1px solid #8d86b5; border-radius:8px; }
+#flipbook { box-sizing:border-box; width:100vw; height:100dvh; max-width:none; max-height:none; margin:0; padding:max(8px,env(safe-area-inset-top)) 8px max(8px,env(safe-area-inset-bottom)); border:0; background:#1d1b26; color:#dedde8; font:14px system-ui,sans-serif; overflow:auto; }
+#flipbook[open] { display:flex; flex-direction:column; gap:6px; }
+#flipbook header, .flip-row { display:flex; gap:6px; align-items:center; flex:none; overflow-x:auto; }
+#flipbook header span { flex:1; text-align:center; }
+#flipbook button, #flipbook select, #flipbook input[type=number] { flex:none; min-width:44px; min-height:44px; padding:0 10px; border:1px solid #6b6690; border-radius:8px; background:#282633; color:#dedde8; font:inherit; }
+#flipbook button[aria-pressed=true] { border:2px solid var(--accent); color:#fff; }
+#flipbook button:disabled { opacity:.4; }
+#flipbook [data-color] { border-radius:50%; padding:0; width:44px; }
+#flipbook input[type=color] { flex:none; width:52px; height:44px; padding:2px; }
+#flipbook input[type=range] { min-height:44px; }
+.flip-row label { display:flex; gap:8px; align-items:center; flex:none; }
+#flip-stage { flex:1 1 auto; min-height:220px; display:grid; place-items:center; overflow:hidden; background:#0f0e14; }
+#flip-page { touch-action:none; }
+#flip-status { flex:none; min-height:18px; margin:0; }
+#flipbook #flip-frames button { display:grid; padding:4px; justify-items:center; }
+#flipbook summary { min-height:44px; line-height:44px; }
+.flip-grid { display:grid; gap:8px; }
+.flip-grid label { display:flex; gap:10px; align-items:center; justify-content:space-between; min-height:44px; }
+.flip-grid label:has([type=checkbox]) { justify-content:flex-start; }

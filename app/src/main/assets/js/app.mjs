@@ -30,6 +30,7 @@ import {bindSurface} from './surface.mjs';
 import {bindLibrary} from './library.mjs';
 import {bindStarterModels} from './starter-models.mjs';
 import {bindMakeTools} from './make-tools.mjs';
+import {bindFlipbook,flipbookData,loadFlipbook} from './flipbook.mjs';
 import {bindLandscape} from './landscape.mjs';
 import {bindEffects,loadEffects,effectsFor} from './effects.mjs';
 import { bindCustomRigPreview, refreshCustomRigPreview } from './custom-rig-preview.mjs';
@@ -790,7 +791,7 @@ async function snapshotProject(checkpoint = false, measureOnly = false, allowBla
     sceneSnapshot,
     animationTracks: scene ? animation.tracks : [],
     workspace: scene ? {
-      effects:effectsFor(viewport.modelRoot), vfx:vfxAsset(), vfxSheets:vfxSheets(), render:viewport.studio.options, mode:el('workspace').value, position: viewport.camera.position.toArray(), target: viewport.controls.target.toArray(), ...cinematic.savedView()
+      effects:effectsFor(viewport.modelRoot), vfx:vfxAsset(), vfxSheets:vfxSheets(), flipbook:flipbookData(), render:viewport.studio.options, mode:el('workspace').value, position: viewport.camera.position.toArray(), target: viewport.controls.target.toArray(), ...cinematic.savedView()
     } : undefined,
     importedClip: scene ? viewport.importedClip : 0,
     graphDraft: scene ? viewport.graphDraft : null,
@@ -823,6 +824,7 @@ async function openProject(project, bytes) {
     const restoredTracks = activeViewport.allAnimationTracks().filter(track => track.keyframes.length).length;
     loadEffects(activeViewport.modelRoot,project.workspace?.effects);
     await loadVfx(project.workspace?.vfx, project.workspace?.vfxSheets);
+    loadFlipbook(project.workspace?.flipbook);
     restoreStudio(activeViewport,project.workspace?.render);
     if (project.workspace) {
       el('workspace').value=project.workspace.mode || 'all';
@@ -2544,11 +2546,13 @@ window.__gap14=bindAiPanel({view:()=>viewport,notify,checkpoint:()=>scheduleChec
     const url=URL.createObjectURL(new Blob([bytes],{type:mime}));
     const link=document.createElement('a');link.href=url;link.download=safeFilename(name);link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }});
-bindVfxPanel(()=>viewport,scheduleCheckpoint,(name,type,text)=>{
+const saveExport=(name,type,text)=>{
   const bytes=typeof text==='string'?new TextEncoder().encode(text):text;
   if(globalThis.NativeBridge?.saveExport) NativeBridge.saveExport(name,type,bytesToBase64(bytes));
   else{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
-});
+};
+bindVfxPanel(()=>viewport,scheduleCheckpoint,saveExport);
+bindFlipbook({view:()=>viewport,busy:()=>appBusy,checkpoint:()=>scheduleCheckpoint(),refresh:renderMaterialPanel,save:saveExport,render:()=>mcpContext.render()});
 bindEffects(()=>viewport,scheduleCheckpoint,()=>appBusy,setBusy,bytes=>{
   NativeBridge.saveExport(safeFilename(el('project-name').value)+'.avi','video/x-msvideo',bytesToBase64(bytes));
 });
