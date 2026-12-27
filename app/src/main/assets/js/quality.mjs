@@ -1,16 +1,37 @@
 import * as T from '../vendor/three/build/three.module.js';
+import { bindFollowers, driveFollowers } from './followers.mjs';
 const point = (p, i) => new T.Vector3().fromBufferAttribute(p, i);
-const faces = (g) =>
+export const faces = (g) =>
   Array.from({ length: Math.floor((g.index || g.attributes.position).count / 3) }, (_, i) =>
     [0, 1, 2].map((j) => (g.index ? g.index.getX(i * 3 + j) : i * 3 + j)),
   );
-const edges = (f) => f.map((v, i) => [v, f[(i + 1) % 3]]);
+export const edges = (f) => f.map((v, i) => [v, f[(i + 1) % 3]]);
 const cross = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
 function overlap(a, b) {
   for (const [u, v] of [...edges(a), ...edges(b)]) {
     const x = a.map((p) => cross(u, v, p)),
       y = b.map((p) => cross(u, v, p));
     if (Math.max(...x) <= Math.min(...y) + 1e-12 || Math.max(...y) <= Math.min(...x) + 1e-12) return false;
+  }
+  return true;
+}
+// Faces on one plane that cover each other. The edge test above cannot see these.
+function stacked(a, b) {
+  const n = b[1].clone().sub(b[0]).cross(b[2].clone().sub(b[0])),
+    m = a[1].clone().sub(a[0]).cross(a[2].clone().sub(a[0])),
+    size = Math.sqrt(Math.max(n.length(), m.length()));
+  if (n.length() < 1e-12 || m.length() < 1e-12) return false;
+  n.normalize();
+  if (Math.abs(n.dot(m.normalize())) < 1 - 1e-6 || a.some((p) => Math.abs(p.clone().sub(b[0]).dot(n)) > size * 1e-5))
+    return false;
+  const drop = ['x', 'y', 'z'].reduce((x, y) => (Math.abs(n[y]) > Math.abs(n[x]) ? y : x)),
+    [u, v] = ['x', 'y', 'z'].filter((k) => k !== drop),
+    [s, t] = [a, b].map((f) => f.map((p) => ({ x: p[u], y: p[v] })));
+  for (const [c, d] of [...edges(s), ...edges(t)]) {
+    const e = size * 1e-5 * Math.hypot(d.x - c.x, d.y - c.y),
+      x = s.map((p) => cross(c, d, p)),
+      y = t.map((p) => cross(c, d, p));
+    if (Math.max(...x) <= Math.min(...y) + e || Math.max(...y) <= Math.min(...x) + e) return false;
   }
   return true;
 }
@@ -65,6 +86,7 @@ export function surface(mesh) {
       flatUV: [],
       badTangents: [],
       crossings: [],
+    coplanar: [],
       overlaps: [],
       density: null,
       hasUV: !!uv,
@@ -150,6 +172,10 @@ export function surface(mesh) {
         if (!boxes[i].b.intersectsBox(boxes[j].b)) continue;
         const a = boxes[i].t,
           b = boxes[j].t;
+        if (key === 'xyz' && r.coplanar.length < 1000 && stacked(a.xyz, b.xyz)) {
+          r.coplanar.push([a.i, b.i]);
+          if (r.coplanar.length === 1000) r.partial = true;
+        }
         if (
           key === 'tex'
             ? overlap(a.tex, b.tex)
@@ -282,7 +308,7 @@ function penetrationProbe(fs, points) {
   }
   return { penetration, contact, partial: false };
 }
-export function stress(mesh) {
+export function stress(mesh, { positions } = {}) {
   if (!mesh?.isSkinnedMesh) throw Error('Select a skinned mesh');
   const { geometry: g, skeleton: s } = mesh,
     p = g.attributes.position;
@@ -290,18 +316,41 @@ export function stress(mesh) {
     throw Error('Stress test supports 30k vertices and triangles');
   const fs = faces(g),
     bones = s.bones,
-    initial = bones.map((b) => b.quaternion.clone());
+    initial = bones.map((b) => b.quaternion.clone()),
+    home = bones.map((b) => b.position.clone());
   const sample = () => Array.from({ length: p.count }, (_, i) => mesh.getVertexPosition(i, new T.Vector3()));
+  const followers = bindFollowers(mesh);
   const update = () => {
+    driveFollowers(followers);
     for (const b of bones) b.updateWorldMatrix(true, false);
   };
   update();
   const rest = sample(),
     result = [];
   // Angles are local radians. Generated sample frames use a 30 Hz clock.
-  const upperLeg = /thigh|upperleg/i,
-    lowerLeg = /calf|lowerleg|shin/i,
-    upperArm = /upperarm|shoulder/i;
+  // Sculta names a bone after the joint at its top, so its thigh is hipL and its forearm is elbowL.
+  const upperLeg = /thigh|upperleg|^hip[LR]$/i,
+    lowerLeg = /calf|lowerleg|shin|^knee[LR]$/i,
+    upperArm = /upperarm|shoulder(?!half|roll)/i;
+  // Rigs store bones with any roll, so bend around body directions and not raw local axes.
+  const frames = new Map(bones.map((b) => [b, b.getWorldQuaternion(new T.Quaternion()).invert()])),
+    body = mesh.getWorldQuaternion(new T.Quaternion()),
+    along = (b) => {
+      const next = b.children.find((c) => c.isBone) || b,
+        from = next === b ? b.parent : b;
+      return next.getWorldPosition(new T.Vector3()).sub(from.getWorldPosition(new T.Vector3())).normalize();
+    };
+  const lines = new Map(bones.map((b) => [b, b.parent ? along(b) : new T.Vector3()]));
+  const hinge = (b, axis) => {
+    const d = new T.Vector3(+(axis === 'x'), +(axis === 'y'), +(axis === 'z')).applyQuaternion(body),
+      line = lines.get(b);
+    if (line.lengthSq()) {
+      if (axis === 'elbow') d.copy(line).cross(new T.Vector3(0, 0, 1).applyQuaternion(body));
+      if (axis === 'twist') d.copy(line);
+    }
+    if (d.lengthSq() < 1e-6) d.set(1, 0, 0).applyQuaternion(body);
+    return d.normalize().applyQuaternion(frames.get(b));
+  };
   const signed = (b) => (side(b.name) === 'right' ? -1 : 1);
   for (const [name, pattern, axis, angle, extra] of [
     [
@@ -311,12 +360,12 @@ export function stress(mesh) {
       -1.1,
       [
         [lowerLeg, 'x', 1.65],
-        [/ankle|foot/i, 'x', -0.55],
+        [/^(?!.*half).*(ankle|foot)/i, 'x', -0.55],
       ],
     ],
-    ['Shoulder lift', upperArm, 'z', 1.3, [[/clavicle/i, 'z', 0.25]]],
-    ['Elbow bend', /lowerarm|forearm/i, 'x', 1.4, []],
-    ['Wrist twist', /hand|wrist/i, 'y', 1, []],
+    ['Shoulder lift', upperArm, 'z', 1.3, [[/clavicle(?!lift)/i, 'z', 0.25]]],
+    ['Elbow bend', /^(?!.*twist).*(lowerarm|forearm)|^elbow[LR]$/i, 'elbow', 1.4, []],
+    ['Wrist twist', /^(?!.*half).*(hand|wrist)/i, 'twist', 1, []],
     ['Neck turn', /neck/i, 'y', 0.9, []],
     [
       'Walk',
@@ -358,7 +407,7 @@ export function stress(mesh) {
               : signed(b) * phase
             : phase * (axis === 'z' ? signed(b) : 1);
           const applied = amount * factor;
-          b.rotation[axis] += applied;
+          b.quaternion.multiply(new T.Quaternion().setFromAxisAngle(hinge(b, axis), applied));
           return applied;
         });
         update();
@@ -389,6 +438,7 @@ export function stress(mesh) {
           collapse,
           collapsedEdge,
           ...penetrationProbe(fs, posed),
+          ...(positions && { rest, posed }),
         });
       }
       const worst = samples.reduce((a, b) =>
@@ -399,8 +449,11 @@ export function stress(mesh) {
       );
       result.push({ name, drivers: drivers.map((d) => d.b.name), fps: 30, ...worst, samples });
     } finally {
-      bones.forEach((b, i) => b.quaternion.copy(initial[i]));
-      update();
+      bones.forEach((b, i) => {
+        b.quaternion.copy(initial[i]);
+        b.position.copy(home[i]);
+        b.updateWorldMatrix(true, false);
+      });
     }
   }
   return result;

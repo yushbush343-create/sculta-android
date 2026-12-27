@@ -5,6 +5,8 @@ import { levelsFor } from './multires.mjs';
 import { layersFor } from './sculpt-layers.mjs';
 import { organization, visibleInScene } from './outliner.mjs';
 import { sceneMetadataFor } from './gap16-scene.mjs';
+import { buildMeshTopology } from './mesh-edit-core.mjs';
+import { repairGeometry, repairedCopy, remaining } from './quality-repair.mjs';
 
 export function ids(raw, length) {
   if (!raw.trim()) return [];
@@ -210,7 +212,54 @@ export function prepare(v, { type, selection, region, locks, body, gap, depth })
     },
   };
 }
+export function prepareRepair(v) {
+  const mesh = v.selectedObject;
+  editable(v, mesh);
+  if (v.componentMode !== 'object') throw Error('Leave point, edge and face mode first');
+  const g = mesh.geometry,
+    stamp = () => JSON.stringify([mesh.uuid, g.uuid, ...[g.index, ...Object.values(g.attributes)].map((x) => x?.version), [...(lockedVertices(g) || [])].join('')]),
+    from = [g.index, g.attributes.position],
+    original = stamp(),
+    r = repairGeometry(g);
+  const candidate = r.changed ? repairedCopy(g, r) : null,
+    probe = candidate && mesh.clone(false);
+  if (probe) probe.geometry = candidate;
+  return {
+    mesh,
+    copy: candidate,
+    report: { object: mesh.name, changed: r.changed, ...r.report, needsYou: remaining(probe || mesh) },
+    dispose: () => candidate?.dispose(),
+    apply() {
+      if (!r.changed) throw Error('Nothing to repair');
+      editable(v, mesh);
+      if (mesh.geometry !== g || g.index !== from[0] || g.attributes.position !== from[1] || original !== stamp())
+        throw Error('Stale preview');
+      v.editHistory.push(swapQuality(v, { mesh, field: 'topology', kind: 'quality', index: r.index, normal: r.normal, tangent: r.tangent, groups: r.groups }));
+      v.hasEdits = true;
+      v.trimEditHistory();
+      v.onEditChange(v.describeEditState());
+    },
+  };
+}
+function swapTopology(v, entry) {
+  const { mesh } = entry,
+    g = mesh.geometry,
+    prior = { ...entry, hadEdits: v.hasEdits, index: g.index, normal: g.attributes.normal ?? null, tangent: g.attributes.tangent ?? null, groups: g.groups };
+  g.setIndex(entry.index);
+  for (const k of ['normal', 'tangent']) entry[k] ? g.setAttribute(k, entry[k]) : g.deleteAttribute(k);
+  g.groups = entry.groups;
+  // Point, edge and face tools need this map. A broken mesh has none, a repaired one gains it.
+  v.topologyByObject?.delete(mesh.uuid);
+  if (v.topologyByObject && !mesh.isSkinnedMesh)
+    try {
+      v.topologyByObject.set(mesh.uuid, buildMeshTopology(g.attributes.position.array, g.index.array));
+    } catch {
+      // Undo can bring back faces the map refuses; the tools stay off, as they were on import.
+    }
+  return prior;
+}
 export function swapQuality(v, entry) {
+  if (entry.field === 'topology') return swapTopology(v, entry);
   const { mesh, field, attr, data } = entry,
     g = mesh.geometry;
   if (g.attributes[field] !== attr) throw Error('Repair target changed');

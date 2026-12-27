@@ -12,8 +12,9 @@ import {
 } from './quality.mjs';
 import { preflight } from './preflight.mjs';
 import { ROBLOX_LIMITS } from './roblox-optimize.mjs';
-import { reviewCleanup, applyCleanup } from './ai-inspect.mjs';
-import { prepare } from './quality-edit.mjs';
+import { reviewCleanup, applyCleanup, captureReview } from './ai-inspect.mjs';
+import { prepare, prepareRepair } from './quality-edit.mjs';
+import { topology, bend, brief, briefBend } from './quality-topology.mjs';
 import { bytesToBase64, base64ToBytes } from './core.mjs';
 
 async function revisions(key, write) {
@@ -143,6 +144,20 @@ function mark(v, m, vertices) {
   const timer = setTimeout(clear, 15000);
   return clear;
 }
+// Segments are [from, to, color] in mesh space.
+function overlay(v, m, segments) {
+  m.updateWorldMatrix(true, false);
+  const g = new T.BufferGeometry().setFromPoints(segments.flatMap(([a, b]) => [a, b])).applyMatrix4(m.matrixWorld);
+  g.setAttribute('color', new T.Float32BufferAttribute(segments.flatMap(([, , c]) => [c, c].flatMap((x) => new T.Color(x).toArray())), 3));
+  const lines = new T.LineSegments(g, new T.LineBasicMaterial({ vertexColors: true, depthTest: false, transparent: true, opacity: 0.85 }));
+  lines.renderOrder = 9998;
+  v.scene.add(lines);
+  return () => {
+    lines.removeFromParent();
+    g.dispose();
+    lines.material.dispose();
+  };
+}
 const compact = (r) =>
   Object.fromEntries(
     Object.entries(r).map(([k, x]) => [
@@ -157,6 +172,7 @@ export function mountQuality({ host, write, restore, busy, changed }) {
  <label>Delivery profile<select id="q-profile"><option value="general">General mesh</option><option value="layered">Layered accessory</option><option value="avatar">Avatar</option></select></label>
  <div><button id="q-scan">Scan scene</button><button id="q-pin">Pin baseline</button><button id="q-pose">Stress poses</button><button id="q-clear">Clear markers</button></div>
  <details><summary>Preview a repair</summary>
+ <button id="q-mend">Repair this mesh</button>
  <button id="q-clean">Review mesh cleanup</button>
  <label>Vertex IDs<input id="q-ids" placeholder="0-5,12"></label>
  <label>Body side<select id="q-side"><option value="any">Normalize only</option><option value="left">Left</option><option value="right">Right</option></select></label>
@@ -166,6 +182,11 @@ export function mountQuality({ host, write, restore, busy, changed }) {
  <label>Clearance<input type="number" min="0" step="any" value="0.001" id="q-gap"></label>
  <label>Search distance<input type="number" min="0" step="any" value="0.05" id="q-depth"></label>
  <button id="q-fit">Preview garment fit</button></details>
+ <details><summary>Edge flow and bending</summary>
+ <button id="q-flow">Show edge flow</button>
+ <label>Pose<select id="q-bend-pose">${['Squat', 'Shoulder lift', 'Elbow bend', 'Wrist twist', 'Neck turn', 'Walk'].map((x) => `<option>${x}</option>`).join('')}</select></label>
+ <button id="q-bend">Compare neutral and bent</button>
+ <p>Edge flow: green lines are loops around a joint, red dots are poles. Bent: gray is neutral, blue is bent, red is stretched, yellow is squashed.</p></details>
  <details><summary>Delivery and recovery</summary>
  <button id="q-glb">Compare GLB</button><button id="q-fbx">Compare FBX</button>
  <button id="q-save">Save checkpoint</button><button id="q-restore">Recover checkpoint</button></details>
@@ -180,6 +201,7 @@ export function mountQuality({ host, write, restore, busy, changed }) {
     running = false;
   const reset = () => {
     plan?.candidate?.dispose();
+    plan?.dispose?.();
     plan = null;
     el('actions').hidden = true;
     el('images').replaceChildren();
@@ -230,6 +252,46 @@ export function mountQuality({ host, write, restore, busy, changed }) {
         poses.flatMap((x) => [...(x.vertices || []), ...(x.contact?.vertices || [])]),
       );
       return poses;
+    }
+    if (id === 'flow') {
+      if (!m?.isMesh) throw Error('Select a mesh first');
+      const t = topology(m),
+        p = m.geometry.attributes.position,
+        at = (i) => new T.Vector3().fromBufferAttribute(p, i);
+      const loops = overlay(
+        v,
+        m,
+        t.joints.flatMap((j) => j.loops.flatMap((l) => l.map((a, i) => [at(a), at(l[(i + 1) % l.length]), 0x22dd77]))),
+      );
+      const dots = mark(v, m, t.poles.map((x) => x.vertex));
+      clear = () => {
+        loops();
+        dots?.();
+      };
+      return brief(t);
+    }
+    if (id === 'bend') {
+      if (v.animationPlaying) throw Error('Pause playback first');
+      const b = bend(m, val('bend-pose')),
+        color = { 0: 0x55aaff, 1: 0xff4455, [-1]: 0xffcc33 };
+      clear = overlay(v, m, [
+        ...b.lines.map(([i, j]) => [b.rest[i], b.rest[j], 0x777777]),
+        ...b.lines.map(([i, j, s]) => [b.posed[i], b.posed[j], color[s]]),
+      ]);
+      return briefBend(b);
+    }
+    if (id === 'mend') {
+      plan = prepareRepair(v);
+      if (!plan.report.changed) return plan.report;
+      for (const geometry of [m.geometry, plan.copy]) {
+        const image = await captureReview(host, { expectedMesh: m, geometry, size: 128 }),
+          img = document.createElement('img');
+        img.src = 'data:image/png;base64,' + bytesToBase64(image.bytes);
+        img.alt = geometry === m.geometry ? 'Before' : 'Proposed';
+        el('images').append(img);
+      }
+      el('actions').hidden = false;
+      return plan.report;
     }
     if (id === 'clean') {
       plan = await reviewCleanup(host, { intent: 'Remove invalid triangles and unused vertices' });
@@ -302,7 +364,7 @@ export function mountQuality({ host, write, restore, busy, changed }) {
         const s = surface(m),
           warnings = [],
           errors = [];
-        for (const k of ['degenerate', 'nonmanifold', 'crossings']) if (s[k].length) errors.push(k);
+        for (const k of ['degenerate', 'nonmanifold', 'crossings', 'coplanar']) if (s[k].length) errors.push(k);
         for (const k of [
           'borderRisk',
           'inverted',
@@ -328,6 +390,7 @@ export function mountQuality({ host, write, restore, busy, changed }) {
           ...s.slivers,
           ...s.stretched,
           ...s.crossings.flat(),
+          ...s.coplanar.flat(),
           ...s.overlaps.flat(),
         ])
           for (let j = 0; j < 3; j++) ids.push(m.geometry.index?.getX(f * 3 + j) ?? f * 3 + j);

@@ -31,8 +31,8 @@
 Items 04 and 08 passed the scoped pose and animation fixtures. Items 01–03, 05–07 and 09–14 have open exclusions. Item 15 compares live scene revisions. Item 16 has a reproducible static visual benchmark. See [evidence and exclusions](Gap20-verification.md#follow-up-to-1bf2460).
 
 - [ ] **G20.01 Comprehensive tool audit.** Map every editor command and MCP operation to its implementation, supported inputs, failure modes, owner and test. Flag actions that appear to succeed without changing the intended output.
-- [ ] **G20.02 Mesh diagnostics and automatic repair.** Locate duplicate vertices, degenerate faces, nonmanifold edges, inverted normals and self-intersections. Preserve intentional openings, separate shells and UV seams.
-- [ ] **G20.03 Topology and edge-flow analysis.** Overlay poles, collapsed loops, stretched triangles and joint flow. Compare neutral and bent meshes.
+- [x] ~~**G20.02 Mesh diagnostics and automatic repair.** Locate duplicate vertices, degenerate faces, nonmanifold edges, inverted normals and self-intersections. Preserve intentional openings, separate shells and UV seams.~~ [Verified scope and limits](Gap20-verification.md)
+- [x] ~~**G20.03 Topology and edge-flow analysis.** Overlay poles, collapsed loops, stretched triangles and joint flow. Compare neutral and bent meshes.~~ [Verified scope and limits](Gap20-verification.md)
 - [x] ~~**G20.04 Pose Stress Tester.** Sample squat, shoulder lift, elbow bend, wrist twist, neck turn and walking. Report offending vertex IDs, frame, penetration depth and stretch.~~ [Verified scope](Gap20-verification.md#live-validation-of-pose-animation-and-review)
 - [ ] **G20.05 Smart Weight Repair.** Detect missing, unnormalized and wrong-limb influences. Compare region-restricted transfer with nearest-skin transfer on crossed arms. Keep locked weights exact.
 - [ ] **G20.06 Clothing intersection repair.** Separate skin, inner and outer garments. Correct only selected penetrations. Measure remaining depth and seam movement.

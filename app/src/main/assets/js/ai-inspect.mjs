@@ -1,4 +1,6 @@
 import {surface} from './quality.mjs';
+import {prepareRepair} from './quality-edit.mjs';
+import {topology,bend,brief,briefBend} from './quality-topology.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {diagnoseMesh,repairMesh,selectedMeshData} from './ai-geometry.mjs';
 import {bytesToBase64} from './core.mjs';
@@ -270,7 +272,17 @@ export async function captureTurntable(host,{size=128,count=12,fps=8,signal,onPr
   current();return {bytes:new Uint8Array(await encoder.finish().arrayBuffer()),count,size,fps,mimeType:'image/png'};
  }finally{target.dispose();}
 }
+async function reviewRepair(host,apply,granted){
+ const {v}=meshFor(host),plan=prepareRepair(v);
+ try{
+  if(apply&&plan.report.changed){granted();plan.apply();return {...plan.report,applied:true};}
+  return {...plan.report,applied:false};
+ }finally{plan.dispose();}
+}
 export const tools=[
+ {name:'ai_inspect_topology',description:'Analyse selected mesh flow: poles, quad share, closed edge loops and loops around every joint. With pose, also compare neutral and bent edges and faces. Does not change scene.',properties:{pose:{type:'string',enum:['Squat','Shoulder lift','Elbow bend','Wrist twist','Neck turn','Walk']}},required:[],read:true,run(host,args){const {mesh}=meshFor(host);return {...brief(topology(mesh)),...(args.pose&&{bend:briefBend(bend(mesh,args.pose))})};}},
+ {name:'ai_inspect_repair_plan',description:'Plan in-place mesh repair on the selected mesh: collapsed and duplicate faces, cracked identical vertices, mixed or inside-out winding and wrong normals. Reports what it keeps and what still needs a person. Does not change scene.',properties:{},required:[],read:true,run:host=>reviewRepair(host,false)},
+ {name:'ai_inspect_repair_apply',description:'Apply the planned repair to the selected mesh itself as one undoable edit. Keeps openings, separate shells, UV seams, weights, morphs and locked regions.',properties:{},required:[],read:false,run:(host,args,granted)=>reviewRepair(host,true,granted)},
  {name:'ai_inspect_quality',description:'Read selected mesh objective geometry, material and UV warnings against stated intent; not a neural visual critique.',properties:{intent:{type:'string',maxLength:1000},constraints:{type:'string',maxLength:4096}},required:[],read:true,run:qualityTool},
  {name:'ai_inspect_views',description:'Render actual selected mesh front/right/rear/left/top/bottom/three-quarter/wireframe/normal contact sheet. Returns PNG.',properties:{size:{type:'integer',enum:[128,256,384]}},required:[],read:true,async run(host,args,granted){const r=await captureReview(host,args);granted();if(r.bytes.length>4*1024*1024)fallback('Review PNG exceeds MCP output limit. Use a lower resolution.');return {mimeType:'image/png',encoding:'base64',data:bytesToBase64(r.bytes),width:r.width,height:r.height,tiles:r.tiles};}},
  {name:'ai_inspect_cleanup_plan',description:'Evaluate bounded safe cleanup on a detached mesh and compare before/after geometry diagnostics. Does not change scene.',properties:{intent:{type:'string',maxLength:1000},maxIterations:{type:'integer',minimum:1,maximum:7}},required:['intent'],read:true,async run(host,args){const plan=await reviewCleanup(host,args);try{return plan.summary;}finally{plan.candidate?.dispose();}}},

@@ -942,6 +942,51 @@ export const AI_TOOL_DEFINITIONS=[
   }
  },
  {
+  "name": "sculta_ai_inspect_topology",
+  "description": "Analyse selected mesh flow: poles, quad share, closed edge loops and loops around every joint. With pose, also compare neutral and bent edges and faces. Does not change scene.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "pose": {
+     "type": "string",
+     "enum": [
+      "Squat",
+      "Shoulder lift",
+      "Elbow bend",
+      "Wrist twist",
+      "Neck turn",
+      "Walk"
+     ]
+    }
+   },
+   "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_inspect_repair_plan",
+  "description": "Plan in-place mesh repair on the selected mesh: collapsed and duplicate faces, cracked identical vertices, mixed or inside-out winding and wrong normals. Reports what it keeps and what still needs a person. Does not change scene.",
+  "read": true,
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
+  "name": "sculta_ai_inspect_repair_apply",
+  "description": "Apply the planned repair to the selected mesh itself as one undoable edit. Keeps openings, separate shells, UV seams, weights, morphs and locked regions.",
+  "read": false,
+  "inputSchema": {
+   "type": "object",
+   "properties": {},
+   "required": [],
+   "additionalProperties": false
+  }
+ },
+ {
   "name": "sculta_ai_inspect_quality",
   "description": "Read selected mesh objective geometry, material and UV warnings against stated intent; not a neural visual critique.",
   "read": true,
