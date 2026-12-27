@@ -3,6 +3,7 @@ import {
   assetChanges,
   surface,
   inspectUV,
+  bufferCosts,
   inventory,
   animation,
   stress,
@@ -32,10 +33,12 @@ async function revisions(key, write) {
         req.onsuccess = () => resolve(req.result ?? new Map());
         req.onerror = () => reject(req.error);
       });
+    const { unpackProject } = await import('./project-core.mjs');
+    const validate = (base64) => unpackProject(base64ToBytes(base64));
     const data = await read();
-    if (!write) return base64ToBytes(await recover(data));
+    if (!write) return base64ToBytes(await recover(data, validate));
     const previous = data.get('current');
-    await checkpoint(data, bytesToBase64(write));
+    await checkpoint(data, bytesToBase64(write), validate);
     await new Promise((resolve, reject) => {
       const tx = db.transaction('revisions', 'readwrite'),
         store = tx.objectStore('revisions'),
@@ -472,6 +475,7 @@ export function mountQuality({ host, write, restore, busy, changed }) {
       clear?.();
       return { pinned: totals };
     }
+    const resident = bufferCosts(v);
     const result = summary(rows),
       scanMs = performance.now() - started;
     const times = [];
@@ -487,6 +491,10 @@ export function mountQuality({ host, write, restore, busy, changed }) {
       ...result,
       scoreMeaning: 'Percent of tested categories without warnings. Blockers suppress score.',
       scanMs,
+      resident,
+      submittedFrames: v.frameDiagnostics?.report() ?? null,
+      drawCalls: v.renderer?.info?.render?.calls ?? null,
+      memoryScope: "Unique CPU backing bytes, including studio environment, contact and shadow data. Scan timings measure inspection only. GPU residency and per-pass times unverified.",
       frameIntervalMs: (times.at(-1) - times[0]) / 5,
       estimates:
         'Geometry and rig arrays per mesh, RGBA8 maps including mip estimate. Shared data counted per use. History only includes direct typed arrays. Object comparison uses live IDs. Geometry fingerprints stop at 16 MiB and are change hints only. Frame interval includes browser scheduling.',

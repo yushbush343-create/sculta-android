@@ -138,6 +138,21 @@ export function prepare(v, { type, selection, region, locks, body, gap, depth })
       lockedSkinSlots(mesh),
       mesh.skeleton?.bones.map((b) => b.name),
     ]);
+  // BufferAttribute setters do not increment version until needsUpdate is set.
+  const sources = type === 'fit' ? [body?.geometry?.attributes.position, body?.geometry?.index] :
+    [a.position, a.skinIndex];
+  let guardBytes = 0;
+  const snapshots = sources.filter(Boolean).map((source) => {
+    guardBytes += source.array.byteLength;
+    if (guardBytes > 16 * 1024 * 1024) throw Error('Preview inputs exceed 16 MiB');
+    return source.array.slice();
+  });
+  const staleInputs = () => {
+    const current = type === 'fit' ? [body?.geometry?.attributes.position, body?.geometry?.index] :
+      [mesh.geometry.attributes.position, mesh.geometry.attributes.skinIndex];
+    return current.some((x, i) => x !== sources[i] || (x && (x.array.length !== snapshots[i].length ||
+      snapshots[i].some((value, j) => value !== x.array[j]))));
+  };
   const original = stamp(),
     before = attr.array.slice();
   let after, changes, residual, skippedDepth, seams;
@@ -194,12 +209,14 @@ export function prepare(v, { type, selection, region, locks, body, gap, depth })
       skippedDepth,
       seams,
       bytes: after.byteLength,
+      guardBytes,
+      affectedFrames: type === 'fit' ? 'Static geometry' : 'All poses using these weights',
     },
     apply() {
       editable(v, mesh);
       const protectedNow = lockedVertices(g);
       if (
-        original !== stamp() ||
+        original !== stamp() || staleInputs() ||
         g.attributes[field] !== attr ||
         before.some((x, i) => attr.array[i] !== x) ||
         chosen.some((i) => protectedNow?.[i]) ||

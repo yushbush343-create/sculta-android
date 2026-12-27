@@ -1,3 +1,4 @@
+import { geometryResources } from './gap18-performance.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import { bindFollowers, driveFollowers } from './followers.mjs';
 const point = (p, i) => new T.Vector3().fromBufferAttribute(p, i);
@@ -797,21 +798,25 @@ async function digest(data) {
     (b) => b.toString(16).padStart(2, '0'),
   ).join('');
 }
-async function verified(raw) {
+async function verified(raw, validate) {
   try {
     const { data, hash } = JSON.parse(raw);
-    if (typeof data === 'string' && (await digest(data)) === hash) return data;
+    if (typeof data === 'string' && (await digest(data)) === hash) {
+      await validate?.(data);
+      return data;
+    }
   } catch {}
 }
-export async function checkpoint(db, data) {
+export async function checkpoint(db, data, validate) {
+  await validate?.(data);
   const encoded = JSON.stringify({ data, hash: await digest(data) }),
     old = db.get('current');
-  if ((await verified(old)) !== undefined) db.set('previous', old);
+  if ((await verified(old, validate)) !== undefined) db.set('previous', old);
   db.set('current', encoded);
 }
-export async function recover(db) {
+export async function recover(db, validate) {
   for (const k of ['current', 'previous']) {
-    const data = await verified(db.get(k));
+    const data = await verified(db.get(k), validate);
     if (data !== undefined) return data;
   }
   throw Error('No intact local checkpoint');
@@ -879,4 +884,51 @@ export function inspectUV(mesh, channel) {
   }
   return { channel, missingMaps, padding, mirrored, flatUV, stretched, density, densityOutliers,
     badTangents, borderRisk, bleed, overlaps, partial };
+}
+
+// Charge each backing store once, including sliced views retained by undo.
+export function bufferCosts(v) {
+  const cpu = { geometry: 0, maps: 0, rigs: 0, effects: 0, history: 0 };
+  const seen = new Set(), scanMs = {};
+  let start = performance.now(), partial = false;
+  const end = (key) => {
+    const now = performance.now();
+    scanMs[key] = now - start;
+    start = now;
+  };
+  function add(key, value) {
+    if (!value) return;
+    if (value.isTexture) {
+      add(key, value.image?.data);
+      for (const mip of value.mipmaps || []) add(key, mip.data);
+      return;
+    }
+    const buffer = ArrayBuffer.isView(value) ? value.buffer : value;
+    if (!(buffer instanceof ArrayBuffer) || seen.has(buffer)) return;
+    seen.add(buffer);
+    cpu[key] += buffer.byteLength;
+  }
+  const resources = geometryResources(v.modelRoot, add);
+  end('geometryAndMaps');
+  v.modelRoot.traverse(o => add('rigs', o.skeleton?.boneMatrices));
+  end('rigs');
+  add('effects', v.studio?.env);
+  add('effects', v.studio?.contact?.material?.map);
+  for (const light of v.studio?.lights || []) add('effects', light.shadow?.map?.texture);
+  end('effects');
+  let budget = 50000;
+  function visit(x, depth) {
+    if (!x || typeof x !== 'object' || seen.has(x)) return;
+    if (ArrayBuffer.isView(x) || x instanceof ArrayBuffer) return add('history', x);
+    if (x.isObject3D || x.isMaterial || x.isTexture) return;
+    if (depth > 8) { partial = true; return; }
+    seen.add(x);
+    for (const k in x) {
+      if (--budget < 0) { partial = true; break; }
+      if (Object.hasOwn(x,k)) visit(x[k], depth + 1);
+    }
+  }
+  visit([v.editHistory, v.editRedoHistory, v.sculptUndoHistory, v.sculptRedoHistory], 0);
+  end('history');
+  return { cpu, scanMs, partial, estimatedTextureBytes: resources.textureBytes };
 }

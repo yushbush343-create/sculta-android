@@ -27,6 +27,8 @@ with sync_playwright() as p:
     page.evaluate("()=>{const v=__gap14.view();v.selectObject(v.sceneItems.find(i=>i.type==='Mesh').id)}")
     assert json.loads(press("pin"))["pinned"]["triangles"]==672
     first=json.loads(press('scan'))
+    assert first['resident']['cpu']['geometry'] > 0 and first['resident']['scanMs']['history'] >= 0
+    print('resident', first['resident'])
     assert first['confidence']=='limited' and first['changes']==[]
     assert not first['blocked'],first
     assert first['delta']['vertices']==0 and 'Selected mesh' not in first['untested']

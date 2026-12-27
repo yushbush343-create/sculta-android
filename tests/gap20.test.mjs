@@ -392,3 +392,43 @@ test('fidelity distinguishes baked static transforms, lost tracks and retimed cl
   assert.equal(compare(a, b, src, [clip(1, ['a.x'])]).motion, 'omitted');
   assert.equal(compare(a, b, src, [clip(1, ['b.x', 'a.x'])]).motion, 'preserved');
 });
+
+test('resident buffer accounting separates aliases, nested history and texture estimates', async () => {
+  const { bufferCosts } = await import('../app/src/main/assets/js/quality.mjs');
+  const root = new T.Group(), a = mesh();
+  const pixels = new Uint8Array(64);
+  a.material.map = new T.DataTexture(pixels, 4, 4);
+  root.add(a, a.clone());
+  const entry = { mesh: a, before: { data: new Float32Array(7) }, alias: a.geometry.attributes.position.array };
+  entry.self = entry;
+  const r = bufferCosts({ modelRoot: root, editHistory: [entry], studio: { env: a.material.map } });
+  assert.equal(r.cpu.geometry, 120);
+  assert.equal(r.cpu.maps, 64);
+  assert.equal(r.cpu.history, 28);
+  assert.equal(r.cpu.effects, 0);
+  assert.equal(r.estimatedTextureBytes, 64);
+  assert.equal(r.partial, false);
+});
+
+test('verified bytes with an incompatible project schema fall back to the last usable revision', async () => {
+  const db = new Map();
+  await checkpoint(db, 'supported');
+  await checkpoint(db, 'newer-schema');
+  const check = (value) => { if (value === 'newer-schema') throw Error('unsupported schema'); };
+  assert.equal(await recover(db, check), 'supported');
+  await checkpoint(db, 'third', check);
+  db.set('current', 'broken');
+  assert.equal(await recover(db, check), 'supported');
+});
+
+test('fit refuses a changed inner surface without an attribute version bump', () => {
+  const coat = mesh(), body = mesh(), root = new T.Group();
+  body.geometry.setIndex([0, 1, 2]);
+  root.add(coat, body);
+  const v = { selectedObject: coat, modelRoot: root, editHistory: [] };
+  const plan = prepare(v, {type:'fit', selection:'3', body, gap:.01, depth:2});
+  body.geometry.attributes.position.setZ(0, 0.5);
+  assert.throws(() => plan.apply(), /Stale/);
+  assert.equal(coat.geometry.attributes.position.getZ(3), -1);
+  assert.equal(v.editHistory.length, 0);
+});

@@ -48,11 +48,11 @@ export function readCapabilities(env=globalThis,gl=null){
 
 // Explicit geometry/texture accounting; excludes implementation/driver overhead.
 // Deduplicates shared attributes, interleaved buffers, and shared textures.
-export function geometryResources(root){
+export function geometryResources(root, observe){
   const buffers=new Set(),textures=new Set();let geometryBytes=0,textureBytes=0,instances=0,meshes=0;
   const buffer=a=>{
     const v=a?.isInterleavedBufferAttribute?a.data?.array:a?.array;
-    if(v?.buffer&&!buffers.has(v.buffer)){buffers.add(v.buffer);geometryBytes+=v.buffer.byteLength;}
+    if(v?.buffer&&!buffers.has(v.buffer)){observe?.("geometry",v.buffer);buffers.add(v.buffer);geometryBytes+=v.buffer.byteLength;}
   };
   root?.traverse?.(o=>{
     if(!o.isMesh||o.userData?.componentOverlay)return;
@@ -62,7 +62,7 @@ export function geometryResources(root){
     for(const a of Object.values(g?.attributes??{}))buffer(a);
     for(const as of Object.values(g?.morphAttributes??{}))for(const a of as)buffer(a);
     for(const m of [o.material].flat())for(const t of Object.values(m??{})){
-      if(!t?.isTexture||textures.has(t))continue;textures.add(t);
+      if(!t?.isTexture||textures.has(t))continue;textures.add(t);observe?.("maps",t);
       if(t.mipmaps?.length&&t.mipmaps.every(m=>m.data?.byteLength))textureBytes+=t.mipmaps.reduce((n,m)=>n+m.data.byteLength,0);
       else if(t.image?.data?.byteLength)textureBytes+=t.image.data.byteLength*(t.generateMipmaps?4/3:1);
       else textureBytes+=(t.image?.width||0)*(t.image?.height||0)*4*(t.generateMipmaps?4/3:1);
