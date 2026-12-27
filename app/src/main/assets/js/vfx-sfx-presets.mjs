@@ -24,7 +24,19 @@ const score = {
   'cold-mist': [['wind', 0, .14, 1.12], ['ice', 1, .22, 1.24], ['wind', 2.5, .11, .95], ['ice', 4.1, .17, 1.36]],
   'dissolving-creature': [['dissolve', .5, .32, 1], ['crackle', .82, .24, .89], ['dissolve', 1.72, .27, .79], ['smoke', 3.4, .15, 1.1]],
   // Four authored beats: gather, slash, flash impact, fire aftermath.
-  'combat-combo': [['magic', 0, .23, 2], ['whoosh', .5, .42, 2], ['impact', .74, .57, .95], ['shock', .78, .21, 1.08], ['flame', .85, .2, 1.18], ['sparks', 1.08, .14, 1.1]]
+  'combat-combo': [['magic', 0, .23, 2], ['whoosh', .5, .42, 2], ['impact', .74, .57, .95], ['shock', .78, .21, 1.08], ['flame', .85, .2, 1.18], ['sparks', 1.08, .14, 1.1]],
+  'bubbles': [['splash', 0, .1, 1.8], ['splash', 1.7, .08, 2], ['splash', 3.1, .1, 1.65], ['splash', 4.8, .07, 1.9]],
+  'star-warp': [['wind', 0, .16, 1.5], ['whoosh', 1.9, .13, .7]],
+  'fireworks': [['whoosh', 0, .16, 1.5], ['explosion', 1, .4, 1.4], ['whoosh', 1.3, .16, 1.6], ['explosion', 2.3, .4, 1.3], ['whoosh', 2.6, .16, 1.45], ['explosion', 3.6, .4, 1.5]],
+  'confetti': [['shock', 0, .3, 1.7], ['whoosh', .05, .16, 1.6]],
+  'fireflies': [['wind', 0, .05, 1.3], ['magic', 3.2, .05, 1.9]],
+  'falling-leaves': [['wind', 0, .13, 1.05], ['wind', 3.6, .1, 1.2], ['wind', 7, .12, .95]],
+  'tornado': [['wind', 0, .5, .6], ['rumble', .4, .3, .8], ['wind', 2, .5, .68], ['wind', 4, .5, .56]],
+  'geyser': [['whoosh', 0, .3, .8], ['rain', .3, .28, .9], ['splash', 1.6, .2, .8], ['rain', 2.7, .26, .95], ['splash', 3.8, .18, .9]],
+  'torch': [['flame', 0, .22, 1], ['crackle', .9, .13, 1.2], ['flame', 2, .2, .93], ['crackle', 3.1, .12, 1.35]],
+  'healing': [['magic', 0, .3, 1.3], ['magic', .6, .24, 1.55], ['wind', 1.1, .1, 1.5]],
+  'poison-cloud': [['smoke', 0, .16, .7], ['splash', 1.2, .09, .6], ['smoke', 3, .14, .8], ['splash', 4.3, .1, .55]],
+  'lightning-strike': [['arc', 0, .5, 1.2], ['shock', .12, .4, .8], ['rumble', .2, .45, .7]]
 };
 
 // A fresh array and fresh records on each call: editor operations cannot mutate

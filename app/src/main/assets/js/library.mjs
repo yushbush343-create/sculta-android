@@ -55,7 +55,7 @@ function thumbnail(mesh){
   }
 }
 
-function ready(view){
+export function ready(view){
   if(!view?.modelRoot||view.componentMode!=='object'||view.paint||view.sculptMode||view.weights||
      view.retopo||view.animationPlaying||view.renderingFilm) throw Error('Pause playback and use Object mode in an open scene.');
 }

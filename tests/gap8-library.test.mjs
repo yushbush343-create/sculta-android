@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createVfxLibrary, vfxThumbnail, LIBRARY_KEY } from '../app/src/main/assets/js/vfx-library.mjs';
-import { getPreset } from '../app/src/main/assets/js/vfx-presets.mjs';
+import { VFX_PRESETS, getPreset } from '../app/src/main/assets/js/vfx-presets.mjs';
 
 const fake = (start = {}) => {
   const map = new Map(Object.entries(start));
@@ -12,12 +12,12 @@ const codes = r => r.diagnostics.map(d => d.code);
 
 test('search covers names and tags of built-in and user effects', () => {
   const lib = createVfxLibrary({ storage: fake() });
-  assert.equal(lib.search().length, 20);
+  assert.equal(lib.search().length, VFX_PRESETS.length);
   lib.save(mine('blue', { name: 'Azul', tags: ['Special'] }));
   assert.deepEqual(lib.search({ text: 'azul' }).map(e => e.id), ['blue']);
   assert.deepEqual(lib.search({ tags: ['special'] }).map(e => e.id), ['blue']);
   assert.deepEqual(lib.search({ source: 'user' }).map(e => e.id), ['blue']);
-  assert.equal(lib.search({ source: 'builtin' }).length, 20);
+  assert.equal(lib.search({ source: 'builtin' }).length, VFX_PRESETS.length);
   assert.ok(lib.search({ text: 'fire smoke' }).length >= 1);
   assert.deepEqual(lib.search({ text: 'zzz' }), []);
   assert.ok(lib.tags().includes('special') && lib.tags().includes('fire'));
@@ -157,6 +157,6 @@ test('thumbnails are deterministic, finite, self-contained swatches that differ 
     assert.doesNotMatch(svg, /NaN|Infinity|undefined|href|script/);
     seen.add(svg);
   }
-  assert.equal(seen.size, 20);
+  assert.equal(seen.size, VFX_PRESETS.length);
   assert.match(vfxThumbnail({ emitters: [] }), /svg/);
 });

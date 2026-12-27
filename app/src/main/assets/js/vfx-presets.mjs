@@ -25,6 +25,8 @@ const spark = (id, more) => ({ id, type: 'spark', texture: { type: 'spark' }, ..
 const streak = (id, more) => soft(id, { type: 'spark', ...more });
 // Ribbons, beams and trails: only the middle column of the glow is read, so a strip is bright along its whole length with soft edges.
 const band = (id, more) => soft(id, { uv: { scale: [0, 1], offset: [.5, 0] }, ...more });
+const bubble = id => ({ id, type: 'soft', texture: { type: 'ring' } });
+const paper = id => ({ id, type: 'soft', texture: { type: 'white' } });
 const puff = (id, scale, seed, more) => ({ id, type: 'noise', ...more, texture: { type: 'smoke', scale, seed, ...more?.texture } });
 const book = (id, cols, rows, texture, more) => ({ id, type: 'flipbook', texture, flipbook: { cols, rows, ...more } });
 const volume = (id, type, position, size, quality, more) => ({ id, type, kind: type, position, size, quality, ...more });
@@ -46,6 +48,13 @@ const ring = (radius, width, y, n = 24) => Array.from({ length: n }, (_, i) => {
 const CREATURE = blobs([[[0, .85, 0], [.4, .38, .85]], [[0, 1.15, .75], [.27, .28, .42]], [[0, .95, -.95], [.08, .08, .5]],
   ...[[-.22, .5], [.22, .5], [-.22, -.5], [.22, -.5]].map(([x, z]) => [[x, .38, z], [.15, .46, .18]])]);
 const GHOST = blobs([[[0, 1.65, 0], [.22, .28, .22]], [[0, 1, 0], [.4, .7, .25]], [[-.45, 1.15, .1], [.3, .1, .1]], [[.45, 1.15, .1], [.3, .1, .1]]]);
+
+// Open funnel, narrow at the floor: each entry is [height, radius].
+const FUNNEL = [[0, .1], [.6, .17], [1.2, .3], [1.8, .5], [2.4, .8]].flatMap(([y, r], i, rows) => i ? Array.from({ length: 12 }, (_, k) => {
+  const p = (row, n) => { const a = n / 12 * Math.PI * 2; return [flat(Math.cos(a) * row[1]), row[0], flat(Math.sin(a) * row[1])]; };
+  const a = p(rows[i - 1], k), b = p([y, r], k), c = p([y, r], k + 1), d = p(rows[i - 1], k + 1);
+  return [...a, ...b, ...c, ...a, ...c, ...d];
+}).flat() : []);
 
 const EFFECTS = [
   { id: 'candle', name: 'Candle flame', tags: ['fire', 'smoke', 'ambient', 'small'], duration: 3,
@@ -359,6 +368,128 @@ const EFFECTS = [
       { id: 'dust', name: 'Kick-up dust', max: 24, duration: 3, loop: false, shape: { type: 'cone', radius: .3, angle: 1.3 }, spawn: { rate: 0 },
         init: { lifetime: [.9, 1.8], speed: [.5, 1.6], size: [.25, .4], rotation: [-3, 3], color: [.26, .2, .15], alpha: .35 }, forces: [drag(2.2), lift(-2.4)],
         over: { size: [[0, .5], [1, 2.8]], alpha: fade }, render: { material: 'dust', soft: .3, sort: true, lit: true } }
+    ] },
+
+  // Bubble motion after EffectCraft (MIT, licenses/effectcraft-MIT.txt): rise at .6 to 1.4 of the base speed, radii at .5 to 1.5, sideways wobble.
+  { id: 'bubbles', name: 'Rising bubbles', tags: ['water', 'bubbles', 'ambient', 'loop'], duration: 6,
+    materials: [bubble('film'), soft('glint')],
+    emitters: [
+      { id: 'bubbles', name: 'Bubbles', max: 110, duration: 6, shape: { type: 'box', extent: [1, .05, 1], angle: .05 }, spawn: { rate: 22 },
+        init: { lifetime: [3, 4.8], speed: [.36, .84], size: [.07, .21], color: [.62, .88, 1], alpha: .85 }, forces: [turb(.5, 1.3), lift(.06)],
+        over: { size: [[0, .3], [.15, 1], [.95, 1.1], [1, 1.35]], alpha: [[0, 0], [.1, 1], [.95, 1], [1, 0]] }, links: [{ on: 'death', emitter: 'pop', count: 3 }],
+        render: { material: 'film', sort: true, emissive: .6 } },
+      { id: 'pop', name: 'Pop', max: 40, duration: 6, shape: { type: 'sphere', radius: .03 }, spawn: { rate: 0 },
+        init: { lifetime: [.15, .3], speed: [.3, .7], size: [.02, .035], color: [.75, .93, 1] }, forces: [lift(-2)], render: { material: 'glint', blend: 'additive', emissive: 1 } }
+    ] },
+
+  // Star motion after EffectCraft's star burst: depth cycles towards the viewer, fading in fast and out late.
+  { id: 'star-warp', name: 'Star warp', tags: ['space', 'stars', 'speed', 'loop'], duration: 4,
+    materials: [streak('star'), puff('haze', 3, 171)],
+    emitters: [
+      { id: 'stars', name: 'Passing stars', max: 420, duration: 4, transform: at(0, 1.2, -9), shape: { type: 'box', extent: [4, 3, .5], direction: [0, 0, 1], angle: .01 },
+        spawn: { rate: 170 }, init: { lifetime: [1.4, 2.2], speed: [5, 8], size: [.03, .07], color: [.75, .86, 1] },
+        over: { size: [[0, .3], [1, 1.3]], alpha: [[0, 0], [.12, 1], [.84, 1], [1, 0]] }, render: { material: 'star', blend: 'additive', emissive: 5, stretch: 1.6 } },
+      { id: 'dust', name: 'Nebula dust', max: 30, duration: 4, transform: at(0, 1.2, -8), shape: { type: 'box', extent: [3, 2, .5], direction: [0, 0, 1], angle: .1 },
+        spawn: { rate: 5 }, init: { lifetime: [3, 5], speed: [.4, .8], size: [1.2, 2.2], color: [.16, .1, .5], alpha: .16 }, over: { alpha: fade }, render: { material: 'haze', blend: 'additive', emissive: .8 } }
+    ] },
+
+  { id: 'fireworks', name: 'Fireworks', tags: ['celebration', 'explosion', 'sparks', 'loop'], duration: 4,
+    materials: [streak('shell'), soft('burst')],
+    emitters: [
+      { id: 'rocket', name: 'Rockets', max: 6, duration: 4, shape: { type: 'cone', radius: .5, angle: .14 }, spawn: { rate: 0, bursts: [{ time: 0, count: 1 }, { time: 1.3, count: 1 }, { time: 2.6, count: 1 }] },
+        init: { lifetime: [.95, 1.1], speed: [6.5, 7.5], size: [.07, .09], color: [1, .75, .35] }, forces: [lift(-4)], over: { alpha: [[0, 1], [1, .7]] },
+        links: [{ on: 'death', emitter: 'gold', count: 90 }, { on: 'death', emitter: 'blue', count: 60 }, { on: 'death', emitter: 'flash', count: 1 }], render: { material: 'shell', blend: 'additive', emissive: 8, stretch: 2 } },
+      { id: 'gold', name: 'Gold stars', max: 560, duration: 4, shape: { type: 'sphere', radius: .05 }, spawn: { rate: 0 }, init: { lifetime: [1.1, 1.7], speed: [2.6, 3.4], size: [.045, .07] },
+        forces: [lift(-1.6), drag(1.3)], over: { size: [[0, 1], [1, .3]], alpha: [[0, 1], [.6, .9], [1, 0]], color: [[0, 1, .8, .4], [.5, 1, .45, .08], [1, .8, .12, .03]] }, render: { material: 'shell', blend: 'additive', emissive: 7, stretch: 1.4 } },
+      { id: 'blue', name: 'Blue inner stars', max: 380, duration: 4, shape: { type: 'sphere', radius: .04 }, spawn: { rate: 0 }, init: { lifetime: [.8, 1.2], speed: [1.2, 1.8], size: [.05, .08], color: [.15, .45, 1] },
+        forces: [lift(-1.2), drag(1)], over: { size: [[0, 1], [1, .4]], alpha: pop }, render: { material: 'shell', blend: 'additive', emissive: 6, stretch: .8 } },
+      { id: 'flash', name: 'Flash', max: 6, duration: 4, shape: { type: 'point' }, spawn: { rate: 0 }, init: { lifetime: [.12, .18], speed: [0, 0], size: [1.6, 2], color: [1, .85, .6] }, over: { size: [[0, 1], [1, .3]] }, render: { material: 'burst', blend: 'additive', emissive: 3 } }
+    ] },
+
+  { id: 'confetti', name: 'Confetti burst', tags: ['celebration', 'party', 'paper', 'one-shot'], duration: 5, loop: false, colliders: ground,
+    materials: [paper('paper')],
+    emitters: [[-.5, [1, .16, .3], 'red', .28], [-.17, [1, .75, .08], 'yellow', .32], [.17, [.1, .7, 1], 'blue', .3], [.5, [.3, .9, .35], 'green', .34]].map(([x, color, id, angle]) => (
+      { id, name: `${id[0].toUpperCase()}${id.slice(1)} paper`, max: 60, duration: .3, loop: false, transform: at(x * .4, .1, 0), shape: { type: 'cone', radius: .08, angle, direction: [x * .5, 1, 0] },
+        spawn: { rate: 0, bursts: [{ time: 0, count: 60 }] }, init: { lifetime: [3.6, 4.7], speed: [4.5, 8], size: [.05, .085], rotation: [-3, 3], spin: [-9, 9], color },
+        forces: [lift(-3), drag(1.5), turb(1.6, 1.2)], over: { alpha: [[0, 1], [.85, 1], [1, 0]] }, collision: { enabled: true, response: 'stick', radius: .01 }, render: { mode: 'mesh', mesh: 'quad', material: 'paper' } })) },
+
+  { id: 'fireflies', name: 'Fireflies', tags: ['nature', 'night', 'glow', 'ambient'], duration: 8,
+    materials: [soft('fly')],
+    emitters: [
+      { id: 'flies', name: 'Fireflies', max: 40, duration: 8, transform: at(0, .8, 0), shape: { type: 'box', extent: [2, .7, 2], angle: 3.1 }, spawn: { rate: 7 },
+        init: { lifetime: [3.5, 5.5], speed: [.05, .2], size: [.06, .1], color: [.7, 1, .16] }, forces: [noise(.6, .7), drag(.6)],
+        over: { size: [[0, .7], [1, .7]], alpha: [[0, 0], [.12, 1], [.28, .1], [.45, 1], [.6, .1], [.8, 1], [1, 0]] }, render: { material: 'fly', blend: 'additive', emissive: 5 } }
+    ] },
+
+  { id: 'falling-leaves', name: 'Falling autumn leaves', tags: ['nature', 'leaves', 'autumn', 'environment'], duration: 10, colliders: ground,
+    materials: [paper('leaf')],
+    emitters: [
+      { id: 'amber', name: 'Amber leaves', max: 60, duration: 10, transform: at(0, 3.4, 0), shape: { type: 'box', extent: [2.4, .2, 2.4], direction: [.2, -1, 0], angle: .4 }, spawn: { rate: 8 },
+        init: { lifetime: [5.5, 7], speed: [.2, .5], size: [.09, .14], rotation: [-3, 3], spin: [-2.5, 2.5], color: [.85, .33, .05] }, forces: [lift(-.9), drag(1.1), turb(1.1, .6), wind(.25, 0, .05)],
+        over: { alpha: [[0, 0], [.05, 1], [.9, 1], [1, 0]] }, collision: { enabled: true, response: 'stick', radius: .015 }, render: { mode: 'mesh', mesh: 'quad', material: 'leaf', lit: true } },
+      { id: 'russet', name: 'Russet leaves', max: 45, duration: 10, transform: at(0, 3.6, 0), shape: { type: 'box', extent: [2.6, .3, 2.6], direction: [.1, -1, .1], angle: .5 }, spawn: { rate: 5.5 },
+        init: { lifetime: [6, 7.5], speed: [.15, .4], size: [.07, .11], rotation: [-3, 3], spin: [-3.5, 3.5], color: [.5, .09, .03] }, forces: [lift(-.8), drag(1.2), turb(1.3, .8), wind(.3, 0, 0)],
+        over: { alpha: [[0, 0], [.06, 1], [.92, 1], [1, 0]] }, collision: { enabled: true, response: 'stick', radius: .015 }, render: { mode: 'mesh', mesh: 'quad', material: 'leaf', lit: true } }
+    ] },
+
+  { id: 'tornado', name: 'Tornado', tags: ['weather', 'wind', 'dust', 'environment'], duration: 6,
+    materials: [puff('funnel', 4, 181, { texture: { gain: .6 } }), puff('skirt', 3, 182), puff('debris', 11, 183)],
+    emitters: [
+      { id: 'funnel', name: 'Funnel', max: 420, duration: 6, shape: { type: 'surface', points: FUNNEL, angle: .1 }, spawn: { rate: 380 },
+        init: { lifetime: [.7, 1.1], speed: [.2, .5], size: [.26, .42], rotation: [-3, 3], spin: [-1, 1], color: [.36, .32, .28], alpha: .42 }, forces: [swirl(2.6, 3), lift(.3)],
+        over: { size: [[0, .7], [1, 1.3]], alpha: fade }, render: { material: 'funnel', soft: .2, sort: true, lit: true } },
+      { id: 'skirt', name: 'Dust skirt', max: 110, duration: 6, transform: at(0, .1, 0), shape: { type: 'sphere', radius: .45 }, spawn: { rate: 60 },
+        init: { lifetime: [1, 1.7], speed: [.3, .8], size: [.3, .5], rotation: [-3, 3], color: [.42, .33, .22], alpha: .4 }, forces: [swirl(4, 2), pull(3, 3), lift(.2), drag(1.4)], over: { size: [[0, .6], [1, 2]], alpha: fade }, render: { material: 'skirt', soft: .3, sort: true, lit: true } },
+      { id: 'debris', name: 'Flying debris', max: 60, duration: 6, transform: at(0, .3, 0), shape: { type: 'sphere', radius: .5 }, spawn: { rate: 20 },
+        init: { lifetime: [2, 2.8], speed: [.4, 1], size: [.04, .08], spin: [-8, 8], color: [.16, .12, .08] }, forces: [swirl(9, 3), pull(9, 5, [0, 1.2, 0]), lift(.8), drag(1.2)], over: { alpha: [[0, 0], [.1, 1], [.85, 1], [1, 0]] }, render: { material: 'debris', lit: true } }
+    ] },
+
+  { id: 'geyser', name: 'Geyser', tags: ['water', 'steam', 'environment', 'loop'], duration: 5, colliders: ground,
+    materials: [streak('jet'), puff('steam', 3, 191), book('ring', 4, 2, { type: 'ring' })],
+    emitters: [
+      { id: 'jet', name: 'Water jet', max: 640, duration: 5, shape: { type: 'cone', radius: .07, angle: .1 }, spawn: { rate: 330 }, init: { lifetime: [1.5, 1.9], speed: [6, 7.6], size: [.07, .12], color: [.62, .84, 1], alpha: .75 }, forces: [fall],
+        over: { size: [[0, .6], [1, 1.5]], alpha: [[0, 1], [.7, .8], [1, 0]] }, collision: { enabled: true, response: 'kill', radius: .02 }, links: [{ on: 'collide', emitter: 'rings', count: 1 }], render: { material: 'jet', stretch: 1.2, emissive: 1.2 } },
+      { id: 'steam', name: 'Steam', max: 120, duration: 5, transform: at(0, .5, 0), shape: { type: 'cone', radius: .2, angle: .3 }, spawn: { rate: 38 },
+        init: { lifetime: [1.8, 3], speed: [1.2, 2.2], size: [.35, .55], rotation: [-3, 3], spin: [-.4, .4], color: [.86, .92, .97], alpha: .26 }, forces: [lift(.5), drag(.6), turb(.7, .7)], over: { size: [[0, .5], [1, 3]], alpha: fade }, render: { material: 'steam', soft: .4, sort: true } },
+      { id: 'rings', name: 'Landing rings', max: 260, duration: 5, shape: { type: 'point' }, spawn: { rate: 0 }, init: { lifetime: [.4, .6], speed: [0, 0], size: [.16, .26], color: [.75, .9, 1], alpha: .7 }, over: { size: [[0, .3], [1, 2]], alpha: pop }, render: { material: 'ring', soft: .02 } }
+    ] },
+
+  { id: 'torch', name: 'Torch flame', tags: ['fire', 'embers', 'dungeon', 'small'], duration: 4,
+    materials: [book('tongue', 4, 4, { type: 'smoke', scale: 3, seed: 201, gain: .7 }, { cycles: 2 }), soft('heart'), streak('ember')],
+    emitters: [
+      { id: 'flame', name: 'Flame', max: 75, duration: 4, shape: { type: 'cone', radius: .06, angle: .12 }, spawn: { rate: 90 }, init: { lifetime: [.4, .8], speed: [.5, .95], size: [.14, .22], rotation: [-.4, .4], alpha: .42 },
+        forces: [lift(1.4), turb(.9, 3), pull(2, .8, [0, .55, 0])], over: { size: [[0, .8], [.25, 1], [1, .15]], alpha: fade, color: [[0, 1, .55, .12], [.4, 1, .26, .03], [1, .5, .05, .01]] }, render: { material: 'tongue', blend: 'additive', emissive: 3, soft: .05, stretch: .6 } },
+      { id: 'heart', name: 'Bright heart', max: 16, duration: 4, transform: at(0, .06, 0), shape: { type: 'sphere', radius: .03 }, spawn: { rate: 34 }, init: { lifetime: [.2, .4], speed: [.2, .4], size: [.12, .17], color: [1, .6, .18], alpha: .5 }, over: { size: [[0, 1], [1, .4]], alpha: fade }, render: { material: 'heart', blend: 'additive', emissive: 2.5 } },
+      { id: 'sparks', name: 'Loose embers', max: 22, duration: 4, transform: at(0, .15, 0), shape: { type: 'cone', radius: .05, angle: .4 }, spawn: { rate: 10 }, init: { lifetime: [.9, 1.8], speed: [.5, 1.1], size: [.012, .022], color: [1, .35, .06] }, forces: [lift(.5), turb(1.8, 2)], over: { alpha: pop }, render: { material: 'ember', blend: 'additive', emissive: 9, stretch: .5 } }
+    ] },
+
+  { id: 'healing', name: 'Healing light', tags: ['magic', 'heal', 'buff', 'one-shot'], duration: 3, loop: false,
+    materials: [band('ribbon'), soft('mote'), book('pulse', 4, 2, { type: 'ring' })],
+    emitters: [
+      { id: 'ribbons', name: 'Rising ribbons', max: 14, duration: 1.4, loop: false, shape: { type: 'sphere', radius: .5 }, spawn: { rate: 10 }, init: { lifetime: [1.1, 1.5], speed: [.1, .2], size: [.045, .07], color: [.2, 1, .45] },
+        forces: [swirl(9, 2), pull(12, 4, [0, 1, 0]), lift(1.2), drag(2)], over: { size: [[0, .3], [.4, 1], [1, 0]], alpha: fade }, render: { mode: 'trail', material: 'ribbon', blend: 'additive', emissive: 4, trailLength: 26 } },
+      { id: 'motes', name: 'Motes', max: 90, duration: 1.8, loop: false, transform: at(0, .2, 0), shape: { type: 'box', extent: [.5, .2, .5], angle: .1 }, spawn: { rate: 50 }, init: { lifetime: [.8, 1.2], speed: [.6, 1.4], size: [.03, .06], color: [.5, 1, .6] },
+        forces: [lift(.6), noise(.6, 2)], over: { size: [[0, 0], [.2, 1], [1, .2]], alpha: fade }, render: { material: 'mote', blend: 'additive', emissive: 5 } },
+      { id: 'pulse', name: 'Pulse', max: 3, duration: 1.2, loop: false, transform: at(0, 1, 0), shape: { type: 'point' }, spawn: { rate: 0, bursts: [{ time: 0, count: 1 }, { time: .6, count: 1 }, { time: 1.1, count: 1 }] }, init: { lifetime: [.7, .7], speed: [0, 0], size: [1.2, 1.2], color: [.3, 1, .5], alpha: .55 }, over: { size: [[0, .4], [1, 1.9]], alpha: pop }, render: { material: 'pulse', blend: 'additive', emissive: 2 } }
+    ] },
+
+  { id: 'poison-cloud', name: 'Poison cloud', tags: ['magic', 'poison', 'smoke', 'loop'], duration: 6,
+    materials: [puff('gas', 3, 211, { texture: { octaves: 5 } }), bubble('blister')],
+    emitters: [
+      { id: 'gas', name: 'Gas', max: 130, duration: 6, transform: at(0, .3, 0), shape: { type: 'sphere', radius: .7 }, spawn: { rate: 30 }, init: { lifetime: [2.6, 4.2], speed: [.05, .25], size: [.5, .85], rotation: [-3, 3], spin: [-.3, .3], color: [.22, .55, .07], alpha: .3 },
+        forces: [lift(.05), turb(.4, .5), drag(.4)], over: { size: [[0, .5], [1, 1.8]], alpha: fade, color: [[0, 1, 1, .6], [1, .6, .35, 1]] }, render: { material: 'gas', soft: .4, sort: true } },
+      { id: 'blisters', name: 'Blisters', max: 34, duration: 6, transform: at(0, .1, 0), shape: { type: 'box', extent: [.7, .05, .7], angle: .2 }, spawn: { rate: 18 }, init: { lifetime: [.9, 1.8], speed: [.25, .6], size: [.05, .13], color: [.6, 1, .15], alpha: .9 },
+        forces: [turb(.6, 2)], over: { size: [[0, .1], [.7, 1], [1, 1.4]], alpha: [[0, 0], [.2, 1], [.9, 1], [1, 0]] }, render: { material: 'blister', emissive: 1.5 } }
+    ] },
+
+  { id: 'lightning-strike', name: 'Lightning strike', tags: ['weather', 'electric', 'impact', 'one-shot'], duration: 1.6, loop: false,
+    materials: [band('bolt'), soft('flash'), streak('spark'), puff('scorch', 4, 221)],
+    emitters: [
+      { id: 'bolt', name: 'Bolt', max: 48, duration: .16, loop: false, transform: at(0, 5, 0), shape: { type: 'point', angle: .05, direction: [0, -1, 0] }, spawn: { rate: 270 }, init: { lifetime: [.17, .17], speed: [30, 30], size: [.05, .05], color: [.7, .84, 1] }, over: { alpha: [[0, 1], [1, 1]] }, render: { mode: 'beam', material: 'bolt', blend: 'additive', emissive: 20 } },
+      { id: 'glow', name: 'Bolt glow', max: 48, duration: .16, loop: false, seed: 101, transform: at(0, 5, 0), shape: { type: 'point', angle: .05, direction: [0, -1, 0] }, spawn: { rate: 270 }, init: { lifetime: [.17, .17], speed: [30, 30], size: [.2, .2], color: [.12, .25, 1], alpha: .7 }, over: { alpha: [[0, 1], [1, 1]] }, render: { mode: 'beam', material: 'bolt', blend: 'additive', emissive: 3 } },
+      { id: 'flash', name: 'Ground flash', max: 2, duration: .3, loop: false, delay: .12, transform: at(0, .15, 0), shape: { type: 'point' }, spawn: { rate: 0, bursts: [{ time: 0, count: 2 }] }, init: { lifetime: [.16, .26], speed: [0, 0], size: [1.8, 2.4], color: [.55, .72, 1] }, over: { size: [[0, 1], [1, .3]] }, render: { material: 'flash', blend: 'additive', emissive: 5 } },
+      { id: 'sparks', name: 'Ground sparks', max: 80, duration: .3, loop: false, delay: .13, shape: { type: 'cone', radius: .05, angle: 1.2 }, spawn: { rate: 0, bursts: [{ time: 0, count: 80 }] }, init: { lifetime: [.3, .8], speed: [2, 6], size: [.025, .045], color: [.7, .85, 1] }, forces: [fall], over: { alpha: pop }, render: { material: 'spark', blend: 'additive', emissive: 10, stretch: .8 } },
+      { id: 'scorch', name: 'Scorch smoke', max: 24, duration: .4, loop: false, delay: .18, transform: at(0, .1, 0), shape: { type: 'sphere', radius: .2 }, spawn: { rate: 0, bursts: [{ time: 0, count: 24 }] }, init: { lifetime: [.8, 1.3], speed: [.3, .9], size: [.25, .4], rotation: [-3, 3], color: [.24, .25, .3], alpha: .4 }, forces: [lift(.6), drag(1)], over: { size: [[0, .5], [1, 2.4]], alpha: fade }, render: { material: 'scorch', soft: .2, sort: true, lit: true } }
     ] }
 ];
 

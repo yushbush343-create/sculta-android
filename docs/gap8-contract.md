@@ -30,7 +30,7 @@ technique was used; say if independently implemented; no third-party code copied
   GLSL chunk strings for the renderer, sprite-sheet/flipbook importer with diagnostics. Procedural textures only (no downloads).
 - volume (`vfx-volume.mjs`, `vfx-volume-render.mjs`): `createVolume(def)->{step(dt),grid,dispose}` for smoke, fire, explosion, cloud,
   fog. Reuse `volume-solver.mjs` / `volume-render.mjs` (copied unchanged from gap7; do not edit). GPU ray march shader with depth stop, step budget.
-- library (`vfx-library.mjs`, `vfx-presets.mjs`): search/tags/favourites/import/export/versions; 20 benchmark effects from the master
+- library (`vfx-library.mjs`, `vfx-presets.mjs`): search/tags/favourites/import/export/versions; 20 benchmark effects, plus 12 later ones, from the master
   prompt section 7 as real assets that pass `normalizeAsset`, each distinct.
 - production (`vfx-timeline.mjs`, `vfx-quality.mjs`, `vfx-roblox.mjs`): keyframes, triggers, scrub via sim.seek, animation event sync;
   Low/Medium/High/Custom profiles and frame-time governor (see `budget-core.mjs`); Roblox ParticleEmitter/Beam/Trail mapping + Luau script and fidelity report.
