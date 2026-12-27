@@ -29,7 +29,7 @@ import {canMoveOnBones,faceToBones} from './person-face.mjs';
 import {transferSkinWeights} from './region-transfer.mjs';
 import {baseBinding} from './bases.mjs';
 import {layersFor,sculptLayerShapeBlock,sculptLayerShape,sculptLayerTargetSet,changeLayers,compose,composeLayerVertices,remapLayerSplits,recordLayerStroke,captureLayerDab,applyLayerDab,captureLayerBasePatch,applyLayerBasePatch,packLayers,restoreLayers,requireBaked} from './sculpt-layers.mjs';
-import {pressureValue,strokeDabs,sculptPointerSamples,prepareStrokeProtection} from './sculpt-core.mjs';
+import {SCULPT_FALLOFFS,pressureValue,strokeDabs,sculptPointerSamples,prepareStrokeProtection} from './sculpt-core.mjs';
 import {editMesh} from './model-tools.mjs';
 import {organization,visibleInScene} from './outliner.mjs';
 import {visibleBounds} from './visible-bounds.mjs';
@@ -822,7 +822,7 @@ export class ScultaViewport {
     const mode = changes.mode === undefined ? this.sculptSettings.mode : String(changes.mode);
     if (!Number.isFinite(radius) || radius < 0.01 || radius > 100) throw new RangeError('Brush radius must be between 0.01 and 100 scene units.');
     if (!Number.isFinite(strength) || strength < 0 || strength > 1) throw new RangeError('Brush strength must be between 0 and 1.');
-    if (!['smooth', 'linear'].includes(falloff)) throw new TypeError('Choose smooth or linear falloff.');
+    if (!SCULPT_FALLOFFS.includes(falloff)) throw new TypeError('Choose a listed falloff.');
     if(!sculptBrushDefinition(brush))throw new TypeError('Choose a supported sculpt brush.');
     if (!['sculpt', 'paint', 'erase'].includes(mode)) throw new TypeError('Choose Sculpt, Mask Paint, or Mask Erase mode.');
     if (!Array.isArray(symmetry) || symmetry.some((axis) => !['x', 'y', 'z'].includes(axis)) || new Set(symmetry).size !== symmetry.length) throw new TypeError('Symmetry axes must be unique X, Y, or Z values.');
@@ -2903,6 +2903,7 @@ export class ScultaViewport {
       geometry.computeBoundingBox();
       geometry.computeBoundingSphere();
     }
+    if(mesh===this.selectedObject) this.selectionBox?.update();
   }
 
   captureEditHistory(mesh, kind) {
@@ -3343,6 +3344,11 @@ export class ScultaViewport {
     const modifier = createModifier(type, 'modifier-'+(++this.modifierSequence));
     if(type==='boolean' || type==='shrinkwrap') modifier.target=this.captureTarget(mesh,targetId);
     if(type==='boolean' && operation) modifier.operation=operation;
+    if(['twist','bend','taper'].includes(type)) {
+      g.computeBoundingBox();
+      const size=g.boundingBox.getSize(new THREE.Vector3()).toArray();
+      modifier.axis='xyz'[size.indexOf(Math.max(...size))];
+    }
     if (this.sculptMode) this.setSculptMode(false);
     this.paint?.close();
     this.retopo?.close();

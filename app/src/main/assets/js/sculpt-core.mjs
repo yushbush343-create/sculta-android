@@ -53,6 +53,14 @@ export function beginSculptStroke(meshId) {
   return { meshId, before: new Map(), sampleCount: 0, closed: false };
 }
 
+// `edge` is 1 at the brush centre and 0 at its rim.
+const FALLOFFS = {
+  smooth: (edge) => edge * edge * (3 - 2 * edge), linear: (edge) => edge,
+  sphere: (edge) => Math.sqrt(edge * (2 - edge)), sharp: (edge) => edge * edge, spike: (edge) => edge ** 4, flat: () => 1
+};
+export const SCULPT_FALLOFFS = Object.keys(FALLOFFS);
+export const falloffWeight = (name, edge) => FALLOFFS[name](edge);
+
 export function applySculptSample({
   positions, stroke, center, normal, radius, strength = 0.35, pressure = 1, falloff = 'smooth'
 } = {}) {
@@ -69,7 +77,7 @@ export function applySculptSample({
   if (!Number.isFinite(brushRadius) || brushRadius <= 0) throw new RangeError('Brush radius must be positive.');
   if (!Number.isFinite(brushStrength) || brushStrength < 0 || brushStrength > 1) throw new RangeError('Brush strength must be between 0 and 1.');
   if (!Number.isFinite(brushPressure) || brushPressure < 0 || brushPressure > 1) throw new RangeError('Brush pressure must be between 0 and 1.');
-  if (!['smooth', 'linear'].includes(falloff)) throw new TypeError('Falloff must be smooth or linear.');
+  if (!SCULPT_FALLOFFS.includes(falloff)) throw new TypeError('Falloff must be ' + SCULPT_FALLOFFS.join(', ') + '.');
 
   let changedCount = 0;
   const radiusSquared = brushRadius * brushRadius;
@@ -86,7 +94,7 @@ export function applySculptSample({
     if (distanceSquared >= radiusSquared) continue;
     const distance = Math.sqrt(distanceSquared);
     const edge = 1 - distance / brushRadius;
-    const weight = falloff === 'smooth' ? edge * edge * (3 - 2 * edge) : edge;
+    const weight = falloffWeight(falloff, edge);
     const amount = brushStrength * brushPressure * weight;
     if (amount <= 1e-8) continue;
     if (!stroke.before.has(vertex)) {
@@ -212,7 +220,7 @@ export function applySculptBrushSample({
   if (!Number.isFinite(brushRadius) || brushRadius <= 0) throw new RangeError('Brush radius must be positive.');
   if (!Number.isFinite(brushStrength) || brushStrength < 0 || brushStrength > 1) throw new RangeError('Brush strength must be between 0 and 1.');
   if (!Number.isFinite(brushPressure) || brushPressure < 0 || brushPressure > 1) throw new RangeError('Brush pressure must be between 0 and 1.');
-  if (!['smooth', 'linear'].includes(falloff)) throw new TypeError('Falloff must be smooth or linear.');
+  if (!SCULPT_FALLOFFS.includes(falloff)) throw new TypeError('Falloff must be ' + SCULPT_FALLOFFS.join(', ') + '.');
   if (!Array.isArray(symmetry) || symmetry.some((axis) => !['x', 'y', 'z'].includes(axis)) || new Set(symmetry).size !== symmetry.length) {
     throw new TypeError('Symmetry must contain unique x, y, or z axes.');
   }
@@ -320,7 +328,7 @@ export function applySculptBrushSample({
       const across=frameSide?frameSide[0]*dx*sample.signs[0]+frameSide[1]*dy*sample.signs[1]+frameSide[2]*dz*sample.signs[2]:0;
       const strip=footprint==='strip'?Math.max(0,1-Math.abs(across)/(brushRadius*.46)):1;
       if(strip<=0)continue;
-      let weight = (falloff === 'smooth' ? edge * edge * (3 - 2 * edge) : edge)*(stampWeight?stampWeight(sample.signs,dx,dy,dz):alphaWeight(alpha,1-edge))*strip;
+      let weight = falloffWeight(falloff,edge)*(stampWeight?stampWeight(sample.signs,dx,dy,dz):alphaWeight(alpha,1-edge))*strip;
       if(weightPower)weight**=weightPower;
       if (!best || weight > best.weight || (weight===best.weight&&frameRank(sample,point)<frameRank(best,point)))
         best = { ...sample, weight, across, radial };
@@ -515,7 +523,7 @@ export function applySculptMaskSample({mask,stroke,positions,center,radius,face=
   if (!Number.isFinite(brushRadius) || brushRadius <= 0) throw new RangeError('Mask brush radius must be positive.');
   if (!Number.isFinite(brushStrength) || brushStrength < 0 || brushStrength > 1 ||
       !Number.isFinite(brushPressure) || brushPressure < 0 || brushPressure > 1) throw new RangeError('Mask strength and pressure must be between 0 and 1.');
-  if (!['smooth', 'linear'].includes(falloff)) throw new TypeError('Mask falloff must be smooth or linear.');
+  if (!SCULPT_FALLOFFS.includes(falloff)) throw new TypeError('Mask falloff must be ' + SCULPT_FALLOFFS.join(', ') + '.');
   if (!['paint', 'erase'].includes(mode)) throw new TypeError('Mask mode must be paint or erase.');
   let changedCount = 0;
   function applyWeight(vertex, weight) {
@@ -570,7 +578,7 @@ export function applySculptMaskSample({mask,stroke,positions,center,radius,face=
     for(const p of centers)nearest=Math.min(nearest,distance2(i,p));
     if(nearest>=limit)continue;
     const edge=1-Math.sqrt(nearest)/brushRadius;
-    applyWeight(vertex,falloff==='smooth'?edge*edge*(3-2*edge):edge);
+    applyWeight(vertex,falloffWeight(falloff,edge));
   }
   stroke.sampleCount += 1;
   return { changedCount, touchedVertexCount: stroke.before.size, visitedCandidates };

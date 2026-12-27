@@ -4,7 +4,7 @@ import {Vector3,Triangle} from '../vendor/three/build/three.module.js';
 export const paintings=new WeakMap();
 export const channels=['roughnessMap','metalnessMap','normalMap','emissiveMap','aoMap'];
 export function validatePaint(data) {
-  const modes=['source-over','multiply','screen','overlay','soft-light'];
+  const modes=['source-over','multiply','screen','overlay','soft-light','darken','lighten','color-dodge','color-burn','hard-light','difference','exclusion','hue','saturation','color','luminosity'];
   const checkBlend=layers=>{
     if(Array.isArray(layers)&&layers.some(l=>!modes.includes(l?.blend??'source-over')))
       throw Error('Unsupported layer blend mode.');
