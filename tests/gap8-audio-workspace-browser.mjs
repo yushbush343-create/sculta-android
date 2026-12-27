@@ -8,6 +8,7 @@ try{
  await page.waitForFunction(()=>document.querySelector('#engine-status')?.textContent.includes('ready'));
  await page.evaluate(()=>{window.qaFiles=[];window.NativeBridge={...window.NativeBridge,saveExport(name,mime,encoded){qaFiles.push({name,mime,encoded});},chooseImport(){}};});
  await page.locator('#vfx>summary').tap();await page.getByLabel('Effect quality').selectOption('low');
+ await page.locator('#vfx-root').getByRole('button',{name:'Emitters',exact:true}).tap();
  await page.locator('#vfx-root').getByRole('button',{name:'Add emitter',exact:true}).tap();
  await page.locator('#vfx-audio-workspace>summary').tap();
  const r=page.locator('#vfx-audio-root'),b=n=>r.getByRole('button',{name:n,exact:true});

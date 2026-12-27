@@ -8,6 +8,7 @@ const GAP5_TOOL_SET=new Set(GAP5_MCP_TOOL_NAMES);
 import {CINEMATIC_TOOL_NAMES,runCinematicTool} from './cinematic-tools.mjs';
 const GAP7_TOOL_SET=new Set(GAP7_MCP_TOOL_NAMES);
 import {runVfxMcpTool} from './vfx-host.mjs';
+import {runStarterModelTool} from './starter-models.mjs';
 import {AI_TOOL_NAMES} from './ai-tools.mjs';
 import {runAiTool} from './ai-host.mjs';
 
@@ -135,6 +136,7 @@ export function bindMcpEditor({view,context,prepareSurface,snapshot,restore,refr
       if(CINEMATIC_TOOL_NAMES.includes(name)) return runCinematicTool(view(),name,args,granted,context.checkpoint);
       if(GAP7_TOOL_SET.has(name)) return runGap7McpTool(name,args);
       if(AI_TOOL_NAMES.includes(name)) return runAiTool(name,args,granted);
+      if(name==='sculta_starter_models'||name==='sculta_add_starter_model') return runStarterModelTool(name,args);
       if(name.startsWith('sculta_vfx_')) return runVfxMcpTool(name,args);
       return executeScultaTool(name,args,{...context,command:(n,a)=>command(view(),n,a,granted,prepareSurface)});
     },

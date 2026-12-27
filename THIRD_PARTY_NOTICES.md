@@ -23,6 +23,8 @@ The Android runtime includes selected modules from [Three.js r180](https://githu
 | [meshoptimizer](https://github.com/zeux/meshoptimizer) | 0.23.0 | MIT | `scripts/prepare-modifiers.sh` | `assets/vendor/modifiers/meshoptimizer-LICENSE.txt` |
 | MakeHuman assets (`assets/human`) | commits in the license file | CC0-1.0 | `scripts/bake-human.py` | `assets/licenses/MakeHuman-assets-CC0-1.0.txt` |
 | KayKit models (`assets/models`) | commits in the license file | CC0-1.0 | `scripts/pack-starter-models.py` | `assets/licenses/KayKit-CC0-1.0.txt` |
+| three-particles example effects (values in `js/vfx-open-effects.mjs`) | `f54737cabfec` | MIT | `scripts/import-open-effects.mjs` | `assets/licenses/three-particles-MIT.txt` |
+| Pixi particle-emitter example effects (same file) | `0fffdd9d18ca` | MIT | `scripts/import-open-effects.mjs` | `assets/licenses/pixi-particle-emitter-MIT.txt` |
 | [EffectCraft](https://github.com/storytold/effectcraft) bubble and star burst motion (`js/vfx-presets.mjs`) | `4d57c38` | MIT | rewritten as effect settings | `assets/licenses/effectcraft-MIT.txt` |
 
 AI model weights are not packaged in the app. Their pins and licenses are recorded in `docs/gap14-provenance.json`.

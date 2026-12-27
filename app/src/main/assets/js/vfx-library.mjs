@@ -1,7 +1,7 @@
 // Gap 8 effect library (G8.26): search, tags, favourites, user presets with revisions, packages, thumbnails.
 // `storage` is injected and only needs getItem/setItem (localStorage in the app). Nothing here touches the DOM or network.
 import { normalizeAsset, VFX_SCHEMA, rng, sampleCurve, sampleGradient } from './vfx-contract.mjs';
-import { VFX_PRESETS } from './vfx-presets.mjs';
+import { ALL_EFFECTS } from './vfx-catalogue.mjs';
 import { inspectImage, SHEET_LIMITS, FRAME_ORDERS } from './vfx-assets.mjs';
 import { MATERIAL_LIMITS } from './vfx-materials.mjs';
 
@@ -93,7 +93,7 @@ function parseLibrary(raw) {
   return state;
 }
 
-export function createVfxLibrary({ storage, presets = VFX_PRESETS } = {}) {
+export function createVfxLibrary({ storage, presets = ALL_EFFECTS } = {}) {
   const builtin = byId(presets);
   let cachedRaw, cached;
   // Always start from storage, so two open libraries do not overwrite each other.

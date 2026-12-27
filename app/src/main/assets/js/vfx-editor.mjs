@@ -8,6 +8,7 @@ import { normalizeVolume } from './vfx-volume.mjs';
 import { TIMELINE_LIMITS } from './vfx-timeline.mjs';
 import { createSheetForm } from './vfx-editor-sheet.mjs';
 import { make, drawFields } from './vfx-editor-fields.mjs';
+import { STARTERS, TUNE, addEffect, tuneEffect, varyEffect } from './vfx-tune.mjs';
 import { createBoard } from './vfx-editor-board.mjs';
 
 /**
@@ -28,7 +29,7 @@ export function mountVfxEditor(root, { getAsset, setAsset, NODE_TYPES = {}, vali
   const load = () => getAsset() ?? { id: 'effect', name: 'Effect' };
   const store = S.createStore(load());
   const selection = new Set();
-  let tab = 'emitters', emitterId = store.asset.emitters[0]?.id ?? null, sub = null, chosenKey = 0, multi = false, frame = 0, issues = [], boardFor = null, disposed = false;
+  let tab = 'quick', emitterId = store.asset.emitters[0]?.id ?? null, sub = null, chosenKey = 0, multi = false, frame = 0, issues = [], boardFor = null, disposed = false;
 
   const status = h('p', { className: 'vfxe-status', role: 'status' });
   const say = (text, bad = false) => { status.textContent = text; status.classList.toggle('vfxe-bad-text', bad); };
@@ -161,12 +162,41 @@ export function mountVfxEditor(root, { getAsset, setAsset, NODE_TYPES = {}, vali
     if (!listPresets || !getPreset) return;
     try {
       presets = (await listPresets() ?? []).map(p => typeof p === 'string' ? { id: p, name: p } : p);
-      presetSelect.replaceChildren(...presets.map(p => h('option', { textContent: String(p.name ?? p.id) })));
+      const option = p => h('option', { textContent: String(p.name ?? p.id) }), groups = new Map();
+      for (const p of presets) groups.set(p.group ?? '', [...groups.get(p.group ?? '') ?? [], p]);
+      presets = [...groups.values()].flat(); // the menu's order, so an index finds its preset
+      presetSelect.replaceChildren(...[...groups].flatMap(([label, list]) => label ? [h('optgroup', { label }, ...list.map(option))] : list.map(option)));
       presetBar.hidden = !presets.length;
     } catch (error) { say(`Presets could not be listed: ${error.message}`, true); }
   }
   const emitters = collection({ word: 'Emitter', items: a => a.emitters, at: ['emitters'], canSwitch: true, open: ['emitter', 'spawn', 'shape'], before: [presetBar],
     adds: [['Add emitter', S.addEmitter]], copy: S.duplicateEmitter, remove: S.removeEmitter, layout: L.emitterLayout, chosen: () => emitterId, choose: id => { emitterId = id; } });
+
+  // ---- quick page: the whole effect at once ----
+  // Each slider multiplies what is there and springs back to the middle, so it can be used again and again.
+  const factor = input => 2 ** Number(input.value), quickAll = h('select', { 'aria-label': 'What to change' });
+  const quickTarget = () => quickAll.value || null;
+  const quickRow = (key, text) => {
+    const shown = h('output', { textContent: '×1' });
+    const input = h('input', { type: 'range', min: '-2', max: '2', step: '.05', value: '0', 'aria-label': text,
+      oninput: () => { const by = factor(input); shown.textContent = `×${+by.toFixed(2)}`; preview(a => tuneEffect(a, { [key]: by }, quickTarget())); },
+      onchange: () => { const by = factor(input); input.value = '0'; shown.textContent = '×1'; if (by !== 1) edit(a => tuneEffect(a, { [key]: by }, quickTarget()), `${text} ×${+by.toFixed(2)}`); else stopPreview(); } });
+    return h('label', { className: 'vfxe-quick' }, h('span', { textContent: text }), input, shown);
+  };
+  const quickColor = h('input', { type: 'color', value: '#ff8030', 'aria-label': 'New colour',
+    oninput: () => preview(a => tuneEffect(a, { color: quickColor.value }, quickTarget())),
+    onchange: () => edit(a => tuneEffect(a, { color: quickColor.value }, quickTarget()), 'Recolour') });
+  const quickEdits = [quickAll, ...Object.entries(TUNE).map(([key, text]) => quickRow(key, text)), h('label', { className: 'vfxe-quick' }, h('span', { textContent: 'Colour' }), quickColor),
+    button('Surprise me', () => edit(a => varyEffect(a, Math.floor(Math.random() * 2 ** 31)), 'New variation'), { className: 'vfxe-wide' })];
+  const quickPage = h('div', { className: 'vfxe-page' }, h('h3', { textContent: 'Add a part' }),
+    h('div', { className: 'vfxe-starters' }, ...Object.entries(STARTERS).map(([text, id]) => button(text, () => change(a => addEffect(a, id), `Add ${text.toLowerCase()}`, made => { emitterId = made; }), { 'aria-label': `Add ${text.toLowerCase()}` }))),
+    h('h3', { textContent: 'Change the look' }), ...quickEdits);
+  function drawQuick(asset) {
+    const keep = quickAll.value;
+    quickAll.replaceChildren(h('option', { value: '', textContent: 'Whole effect' }), ...asset.emitters.map(e => h('option', { value: e.id, textContent: e.name })));
+    quickAll.value = asset.emitters.some(e => e.id === keep) ? keep : '';
+    for (const el of quickEdits) for (const control of el.matches('label') ? el.querySelectorAll('input') : [el]) control.disabled = !asset.emitters.length;
+  }
 
   // ---- materials, volumes, colliders, timeline and parameters ----
   const material = item(['materials'], 'material', LIMITS.materials, 'materials');
@@ -341,7 +371,7 @@ export function mountVfxEditor(root, { getAsset, setAsset, NODE_TYPES = {}, vali
   // ---- shell ----
   const effectFields = inspector(['effect']), page = (...parts) => h('div', { className: 'vfxe-page' }, ...parts), heading = textContent => h('h3', { textContent });
   const lists = { emitters: [emitters], materials: [materials], volumes: [volumes], colliders: [colliders], timeline: [tracks, triggers], effect: [parameters], sounds: [sounds] };
-  const pages = { emitters: ['Emitters', page(emitters.el)], nodes: ['Nodes', nodesPage], materials: ['Materials', page(materials.el)], volumes: ['Volumes', page(volumes.el)],
+  const pages = { quick: ['Quick', quickPage], emitters: ['Emitters', page(emitters.el)], nodes: ['Nodes', nodesPage], materials: ['Materials', page(materials.el)], volumes: ['Volumes', page(volumes.el)],
     colliders: ['Colliders', page(colliders.el)], timeline: ['Timeline', page(heading('Animated settings'), tracks.el, heading('Triggers'), triggers.el)],
     effect: ['Effect', page(effectFields.el, heading('Exposed parameters'), parameters.el)], sounds: ['Sounds', h('div', { className: 'vfxe-page vfxe-sounds' }, sounds.el)] };
   const tabs = Object.entries(pages).map(([key, [text]]) => button(text, () => { tab = key; render(); }));
@@ -371,7 +401,7 @@ export function mountVfxEditor(root, { getAsset, setAsset, NODE_TYPES = {}, vali
     if (!emitter()) emitterId = asset.emitters[0]?.id ?? null;
     undo.disabled = !store.canUndo; redo.disabled = !store.canRedo;
     Object.entries(pages).forEach(([key, [, page]], i) => { page.hidden = key !== tab; tabs[i].setAttribute('aria-pressed', key === tab); });
-    if (tab === 'nodes') drawNodes(); else lists[tab].forEach(l => l.show(asset));
+    if (tab === 'quick') drawQuick(asset); else if (tab === 'nodes') drawNodes(); else lists[tab].forEach(l => l.show(asset));
     if (tab === 'effect') effectFields.show(L.effectLayout());
     for (const action of [audition, exportSound]) if (action) action.disabled = !store.asset.sfx?.some(c => c.id === sounds.chosen());
   }

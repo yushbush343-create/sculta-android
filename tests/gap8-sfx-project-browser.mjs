@@ -17,7 +17,7 @@ try {
  const get=()=>page.evaluate(async()=>(await import('./js/vfx-host.mjs')).vfxAsset());
  const edit=async(n,v)=>{await shown().getByLabel(n,{exact:true}).fill(String(v));await page.keyboard.press('Tab');};
  const rows=()=>shown().locator('.vfxe-list li');
- await btn('Add emitter').tap();await edit('Most particles at once',40);
+ await btn('Emitters').tap();await btn('Add emitter').tap();await edit('Most particles at once',40);
  await btn('Sounds').tap();await btn('Add sound cue').tap();
  await shown().getByLabel('Sound',{exact:true}).selectOption({label:'Rain'});await edit('Cue time (s)',.25);await edit('Gain',.55);await edit('Pitch',1.5);
  const initial=(await get()).sfx;

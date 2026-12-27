@@ -46,6 +46,7 @@ function setup(extra = {}) {
   const root = new El(doc, 'main'), h = { doc, root, sets: [], previews: [], refuse: false, asset: normalizeAsset({ id: 'fx', emitters: [{ id: 'a', name: '<b>Sparks</b>' }] }) };
   h.editor = mountVfxEditor(root, { getAsset: () => h.asset, setAsset(a, label) { if (h.refuse) throw Error('disk full'); h.asset = a; h.sets.push(label); h.editor.refresh(); },
     NODE_TYPES: TYPES, validate, onPreview: a => h.previews.push(a), ...extra });
+  root.querySelectorAll('button').find(b => b.textContent === 'Emitters').fire('click'); // it opens on Quick
   h.flush = () => { frames.splice(0).forEach(f => f?.()); };
   const shown = e => { for (; e; e = e.parent) if (e.hidden) return false; return true; };
   h.all = sel => root.querySelectorAll(sel).filter(shown);
@@ -237,4 +238,15 @@ test('native activity pause cancels board and curve gestures even without lostpo
   plot.fire('pointermove',{pointerId:2,clientX:210,clientY:90});
   plot.fire('pointerup',{pointerId:2});
   assert.equal(h.sets.length,n+1);h.editor.dispose();
+});
+
+test('the Quick page adds ready parts, multiplies the look and makes variations, each as one undo step', () => {
+  const h = setup(); h.tap('Quick');
+  const size = () => h.asset.emitters[0].init.size[1], start = size();
+  h.type('Size', 1); assert.ok(Math.abs(size() - start * 2) < 1e-9); assert.equal(h.labelled('Size').value, '0');
+  h.tap('Undo'); assert.equal(size(), start);
+  h.tap('Add fire'); assert.equal(h.asset.emitters.length, 2);
+  h.labelled('What to change').value = h.asset.emitters[1].id; h.type('Amount', -1);
+  assert.equal(h.asset.emitters[0].spawn.rate, normalizeAsset({ id: 'x', emitters: [{ id: 'a' }] }).emitters[0].spawn.rate);
+  const before = h.asset; h.tap('Surprise me'); assert.notDeepEqual(h.asset, before); h.tap('Undo'); assert.deepEqual(h.asset, before);
 });

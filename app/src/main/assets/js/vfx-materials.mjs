@@ -2,7 +2,8 @@
 // so uvRect [u, v, width, height] counts v from the bottom. Colours are linear; alpha is straight unless a texture says premultiplied.
 import { BLEND_MODES, curve, gradient, ident, num, sampleCurve, sampleGradient, vec } from './vfx-contract.mjs';
 
-export const TEXTURE_TYPES = Object.freeze(['glow', 'white', 'ring', 'spark', 'smoke', 'noise', 'cells', 'sheet']);
+export const TEXTURE_TYPES = Object.freeze(['glow', 'white', 'ring', 'spark', 'smoke', 'noise', 'cells',
+  'star', 'heart', 'leaf', 'petal', 'snowflake', 'flame', 'plus', 'swirl', 'sheet']);
 export const FLIPBOOK_MODES = Object.freeze(['life', 'loop', 'random']);
 export const MATERIAL_LIMITS = Object.freeze({ grid: 64, frames: 256, side: 2048 });
 const ANIMATED = ['smoke', 'ring', 'sheet'];
@@ -156,6 +157,10 @@ function cells(u, v, t) {
   return clamp01(best);
 }
 // Returns [brightness, alpha]. u, v are 0..1 in the cell; phase is 0..1 through a flipbook, null for a still.
+const at = (u, v) => [u * 2 - 1, 1 - v * 2];
+const edge = d => smooth(-.03, .03, d);
+// Folds an angle into one half of n equal wedges.
+const wedge = (a, n) => Math.abs(((a / (Math.PI * 2) * n + 1000.5) % 1) - .5) * Math.PI * 2 / n;
 const PAINT = {
   white: () => [1, 1],
   glow: (u, v, r) => [1, smooth(1, 0, r) ** 1.5],
@@ -166,7 +171,17 @@ const PAINT = {
     return [.55 + .45 * n, smooth(.12, .5, n * (1 - p * .55) + .35 * (1 - r) - .15) * smooth(.96, .35 + p * .2, r) * (1 - p * p)];
   },
   noise: (u, v, r, t) => { const n = fbm(u, v, 0, t); return [n, n]; },
-  cells: (u, v, r, t) => { const n = cells(u, v, t); return [n, n]; }
+  cells: (u, v, r, t) => { const n = cells(u, v, t); return [n, n]; },
+  // Shapes. x runs right and y up, both -1..1; `edge` turns a signed distance into a clean outline.
+  star: (u, v) => { const [x, y] = at(u, v), a = wedge(Math.atan2(x, y), 5), d = Math.hypot(x, y); return [1, edge(.36 - d * Math.cos(a - Math.PI / 5) * .42 - d * Math.sin(a) * .62)]; },
+  heart: (u, v) => { const [x, y] = at(u, v), X = Math.abs(x) * 1.25, Y = y * 1.2 + .12; return [1, edge(-((X * X + Y * Y - .6) ** 3 - X * X * Y ** 3 * 1.6) * 2)]; },
+  leaf: (u, v) => { const [x, y] = at(u, v), rib = Math.min(Math.abs(x), Math.abs(((y - Math.abs(x) * .8 + 2) * 3.2) % 1 - .5) * .3 + .02); return [.62 + .38 * smooth(0, .05, rib), edge(.55 * (1 - (y / .92) ** 2) * (1 - y * .25) - Math.abs(x))]; },
+  petal: (u, v) => { const [x, y] = at(u, v); return [.75 + .25 * smooth(0, .12, Math.abs(x - y * .1)), edge(.3 * (1 - (y / .92) ** 2) ** .7 - Math.abs(x - y * y * .12))]; },
+  snowflake: (u, v, r) => { const [x, y] = at(u, v), a = wedge(Math.atan2(x, y), 6), d = Math.hypot(x, y), X = d * Math.cos(a), Y = d * Math.sin(a);
+    const twig = X > .3 && X - Y > .3 ? Math.min(...[.35, .6].map(k => Math.abs(X - k - Y * .6))) : 1; return [1, X > .92 ? 0 : Math.max(edge(.045 - Y), Y < .24 ? edge(.04 - twig) : 0)]; },
+  flame: (u, v) => { const [x, y] = at(u, v), h = (y + .92) / 1.84, w = h <= 0 || h >= 1 ? 0 : .62 * Math.sin(Math.PI * h ** .55) * (1 - h * .35), bend = Math.sin(h * 4) * .1 * h; return [1, w ? smooth(0, .75, 1 - Math.abs(x - bend) / w) : 0]; },
+  plus: (u, v) => { const [x, y] = at(u, v).map(Math.abs); return [1, edge(Math.min(.8 - Math.max(x, y), .26 - Math.min(x, y)))]; },
+  swirl: (u, v, r) => { const [x, y] = at(u, v), arm = .5 + .5 * Math.cos(3 * Math.atan2(y, x) + r * 9); return [1, smooth(1, .55, r) * smooth(0, .25, r) * smooth(.35, .9, arm)]; }
 };
 
 // Pictures are made here, never downloaded. With a flipbook, each frame is one cell in reading order from the top left.
