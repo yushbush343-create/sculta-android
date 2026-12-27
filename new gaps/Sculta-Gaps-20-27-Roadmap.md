@@ -28,23 +28,23 @@
 
 ### 01–16 | Diagnostic systems
 
-The first implementation covers bounded cases across 01–15. Keep those items open for the exclusions in the verification record. Item 16 has a reproducible static visual benchmark.
+Items 04 and 08 passed the scoped pose and animation fixtures. Items 01–03, 05–07 and 09–14 have open exclusions. Item 15 compares live scene revisions. Item 16 has a reproducible static visual benchmark. See [evidence and exclusions](Gap20-verification.md#follow-up-to-1bf2460).
 
 - [ ] **G20.01 Comprehensive tool audit.** Map every editor command and MCP operation to its implementation, supported inputs, failure modes, owner and test. Flag actions that appear to succeed without changing the intended output.
 - [ ] **G20.02 Mesh diagnostics and automatic repair.** Locate duplicate vertices, degenerate faces, nonmanifold edges, inverted normals and self-intersections. Preserve intentional openings, separate shells and UV seams.
 - [ ] **G20.03 Topology and edge-flow analysis.** Overlay poles, collapsed loops, stretched triangles and joint flow. Compare neutral and bent meshes.
-- [ ] **G20.04 Pose Stress Tester.** Sample squat, shoulder lift, elbow bend, wrist twist, neck turn and walking. Report offending vertex IDs, frame, penetration depth and stretch.
+- [x] ~~**G20.04 Pose Stress Tester.** Sample squat, shoulder lift, elbow bend, wrist twist, neck turn and walking. Report offending vertex IDs, frame, penetration depth and stretch.~~ [Verified scope](Gap20-verification.md#live-validation-of-pose-animation-and-review)
 - [ ] **G20.05 Smart Weight Repair.** Detect missing, unnormalized and wrong-limb influences. Compare region-restricted transfer with nearest-skin transfer on crossed arms. Keep locked weights exact.
 - [ ] **G20.06 Clothing intersection repair.** Separate skin, inner and outer garments. Correct only selected penetrations. Measure remaining depth and seam movement.
 - [ ] **G20.07 UV and texture diagnostics.** Visualize orientation, overlaps, stretch, density, missing maps, mip bleed and tangent errors. Preserve intentional mirrors.
-- [ ] **G20.08 Animation quality inspector.** Locate foot slide, root duplication, quaternion flips, invalid targets, unintended holds and loop discontinuities.
+- [x] ~~**G20.08 Animation quality inspector.** Locate foot slide, root duplication, quaternion flips, invalid targets, unintended holds and loop discontinuities.~~ [Verified scope](Gap20-verification.md#live-validation-of-pose-animation-and-review)
 - [ ] **G20.09 Physics stability diagnostics.** Catch exploding constraints, tunneling, invalid numbers and runaway cache growth. Restore the last valid state.
 - [ ] **G20.10 Export Fidelity Inspector.** Compare GLB and FBX reimports against source transforms, joints, morphs, UVs, maps and sampled motion. Label each field preserved, baked, omitted or unverified.
 - [ ] **G20.11 Roblox compatibility validator.** Apply category-specific limits, check attachments, scale, root weights, naming and cages. Link failures to affected objects.
 - [ ] **G20.12 Scene Performance Analyzer.** Attribute frame time and resident bytes to geometry, maps, effects, rigs and history. Separate measured costs from estimates.
 - [ ] **G20.13 Project Dependency Manager, integrity and recovery.** Collect textures, audio, caches and linked assets into a portable package. Reopen on a clean offline installation. Detect corrupt chunks, missing dependencies, stale links and failed migrations. Recover a prior intact revision after an interrupted write.
 - [ ] **G20.14 AI Change Preview.** Show changed objects, fields, geometry, costs and affected frames. Reject stale previews and prove denied edits have no side effects.
-- [ ] **G20.15 Unified quality dashboard.** Combine diagnostics with automatic 3D model quality scoring and built-in asset version comparison. Show raw measurements, confidence and untested categories. Never hide a blocking failure behind an average.
+- [x] ~~**G20.15 Unified quality dashboard.** Combine diagnostics with automatic 3D model quality scoring and built-in asset version comparison. Show raw measurements, confidence and untested categories. Never hide a blocking failure behind an average.~~
 - [x] ~~**G20.16 Automated regression and visual benchmarks.** Pin fixture hashes, lighting, camera, output settings and software versions. Compare before/after stills and normal-speed and slow-motion playback.~~ [Fixture and results](Gap20-verification.md#reproduction)
 
 ### 17–31 | Expand existing limits safely

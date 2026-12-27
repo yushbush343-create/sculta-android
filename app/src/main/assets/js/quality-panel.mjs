@@ -1,5 +1,15 @@
 import * as T from '../vendor/three/build/three.module.js';
-import { surface, inventory, animation, stress, summary, compare, checkpoint, recover } from './quality.mjs';
+import {
+  assetChanges,
+  surface,
+  inventory,
+  animation,
+  stress,
+  summary,
+  compare,
+  checkpoint,
+  recover,
+} from './quality.mjs';
 import { preflight } from './preflight.mjs';
 import { ROBLOX_LIMITS } from './roblox-optimize.mjs';
 import { reviewCleanup, applyCleanup } from './ai-inspect.mjs';
@@ -257,7 +267,7 @@ export function mountQuality({ host, write, restore, busy, changed }) {
       return plan.report;
     }
     const started = performance.now(),
-      assets = inventory(root),
+      assets = inventory(root, true),
       rows = [];
     const totals = { meshes: assets.length };
     for (const k of ['triangles', 'vertices', 'geometryBytes', 'mapBytes', 'rigBytes'])
@@ -277,6 +287,7 @@ export function mountQuality({ host, write, restore, busy, changed }) {
           const findings = animation(root, animations);
           rows.push({
             name: 'Animation',
+            partial: true,
             untested: !animations.length,
             warnings: findings.slice(0, 40),
             count: findings.length,
@@ -309,7 +320,7 @@ export function mountQuality({ host, write, restore, busy, changed }) {
           warnings.push('UV within two texels of a map edge. Check mip bleed or intentional wrapping.');
         if (!s.hasUV) warnings.push('No UV0');
         if (s.partial) warnings.push('Pair budget exhausted');
-        rows.push({ name: m.name || 'Selection', warnings, errors, detail: compact(s) });
+        rows.push({ name: m.name || 'Selection', warnings, errors, partial: s.partial, detail: compact(s) });
         const ids = [...s.poles, ...s.badTangents];
         for (const f of [
           ...s.degenerate,
@@ -327,6 +338,7 @@ export function mountQuality({ host, write, restore, busy, changed }) {
     } else rows.push({ name: 'Selected mesh', untested: true });
     rows.push({
       name: 'Texture sources',
+      partial: true,
       warnings: assets.filter((a) => a.maps.some((t) => t.missing)).map((a) => a.name),
     });
     for (const name of [
@@ -353,25 +365,18 @@ export function mountQuality({ host, write, restore, busy, changed }) {
     for (let i = 0; i < 6; i++) times.push(await new Promise((resolve) => requestAnimationFrame(resolve)));
     const delta =
       baseline && Object.fromEntries(Object.entries(totals).map(([k, n]) => [k, n - baseline.totals[k]]));
-    const changes =
-      baseline &&
-      assets
-        .flatMap((a, i) => {
-          const before = baseline.assets[i];
-          if (!before) return [{ added: a.name }];
-          const fields = Object.keys(a).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(before[k]));
-          return fields.length ? [{ name: a.name, fields }] : [];
-        })
-        .concat(baseline.assets.slice(assets.length).map((a) => ({ removed: a.name })));
+    const changes = baseline && assetChanges(baseline.assets, assets);
+    const unhashed = assets.filter((a) => a.geometryFingerprint === null).map((a) => a.name);
     return {
       changes,
+      unhashed,
       status: result.blocked ? 'BLOCKED' : 'Review warnings',
       ...result,
       scoreMeaning: 'Percent of tested categories without warnings. Blockers suppress score.',
       scanMs,
       frameIntervalMs: (times.at(-1) - times[0]) / 5,
       estimates:
-        'Geometry and rig arrays per mesh, RGBA8 maps including mip estimate. Shared data counted per use. History only includes direct typed arrays. Object comparison uses traversal order. Frame interval includes browser scheduling.',
+        'Geometry and rig arrays per mesh, RGBA8 maps including mip estimate. Shared data counted per use. History only includes direct typed arrays. Object comparison uses live IDs. Geometry fingerprints stop at 16 MiB and are change hints only. Frame interval includes browser scheduling.',
       totals,
       delta,
       rows,

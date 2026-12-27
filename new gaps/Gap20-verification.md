@@ -2,25 +2,25 @@
 
 Branch `gap20` from `b745dee1`. Use `git log -1 --format=%H -- tests/gap20-reference.json` to identify the reference commit. Codex reviewed the implementation and captured fixtures. Independent human review remains open.
 
-Open **Export checks → Quality dashboard**. Select an editable mesh, pin a baseline, then scan. Red points are temporary and can include warnings. Review the individual findings before editing. The percentage counts tested categories without warnings. Any blocking finding suppresses the percentage. This measures diagnostic results, not artistic quality. The baseline stays in memory.
+Open **Export checks → Quality dashboard**. Select an editable mesh, pin a baseline, then scan. Red points are temporary and can include warnings. Review the individual findings before editing. The percentage counts tested categories without warnings. Any blocking finding suppresses the percentage. This measures diagnostic results, not artistic quality. The baseline stays in memory. Identification uses live object UUIDs. Reopening a file can create new IDs.
 
 | Item | Delivered and exercised | Remaining scope |
 |---|---|---|
-| 01 | Live schema and control inventory with subsystem, candidate source and test files and missing-evidence flags. 257 operations and 1,847 controls. | 1,306 rows lack a literal handler match and 1,198 lack a literal test match. Dynamic registration and per-operation success and denial need review. Neither count proves a broken control. |
+| 01 | Live schema and control inventory with subsystem, candidate source and test files and missing-evidence flags. 257 operations and 1,847 controls. | The initial static scan missed 1,306 rows. After live registration lookup 562 rows remain unresolved and 1,193 lack literal test references. Dynamic registration and per-operation success and denial need review. Neither count proves a broken control. |
 | 02 | Selected surface reports coincident vertices, degenerate triangles, winding, inverted vertex normals, nonmanifold edges and bounded transverse crossings. Existing reviewed cleanup inserts a separate copy. MCP inspection receives bounded examples. | No general coplanar intersection solver or automatic shell surgery. The pair search flags exhaustion. |
 | 03 | Temporary markers for high valence, slivers, collapsed or stretched regions and pose edge extremes. | No complete joint loop tracing or neutral/bent overlay registration. |
-| 04 | Six named joint probes restore bone rotations and report sample number, stretch, contraction and local crossing depth. Missing bone matches are untested. | These are local rotations. Probe numbers are not timeline frames. Depth is the shorter crossed edge segment in local coordinates. Full coordinated poses, clip sampling and body penetration distances remain open. |
-| 05 | Four-slot skin correction compares unrestricted nearest and same-side donors, keeps binding indices, honors session and explicit locks and skips incompatible donors. Crossed-arm fixture and history tested. | Requires recognizable bone names and compatible slots. No new bone assignment. Full editor validation with crossed animated arms remains open. |
+| 04 | Six named joint probes restore bone rotations and report sample number, stretch, contraction and local crossing depth. Missing bone matches are untested. | Samples use a generated 30 Hz clock, independent of the timeline. Depth is the shorter crossed edge segment in local coordinates. Testing anatomically distinct rigs and whole-body signed distances remains open. |
+| 05 | Four-slot skin correction compares unrestricted nearest and same-side donors, keeps binding indices, honors session and explicit locks and skips incompatible donors. Crossed-arm fixture and history tested. | Requires recognizable bone names and compatible slots. No new bone assignment. Synthetic crossed weights passed touch apply and history. Production animated arms and rigged project reload remain open. |
 | 06 | Select an inner mesh after scanning and enter garment vertex IDs. Preview, cancel, stale checks, apply, undo, redo, project recovery and both exports tested. Split seam selections are refused. | Static nearest-face projection assumes outward winding. No continuous layered collision or animated seam guarantee. |
 | 07 | UV0 orientation, strict area overlap, stretch, relative density, source map dimensions, tangent and two-texel border warnings. No UV writes. | Chart-to-chart mip distances, all UV layers and separate visualization modes remain open. |
-| 08 | Clip key inspection reports target misses, duplicate root channels, sign flips, holds, possible local foot slide and end differences. Quaternion antipodes are equivalent. | Local thresholds cannot establish world-space ground contact, loop intent or deliberate holds. |
+| 08 | Clip key inspection reports target misses, duplicate root channels, sign flips, holds, possible world-space foot slide and end differences. Quaternion antipodes are equivalent. | Contact is inferred near each foot’s minimum world Y at 30 Hz. Uneven ground, IK evaluation, loop intent and deliberate holds require human review. |
 | 09 | Rigid panel snapshots before stepping and restores on nonfinite values, extreme state and detected static box crossings. Cache budget guard tested separately. | No universal constraint or streaming-cache watchdog. Rotated and moving obstacle tunneling remains unverified. |
 | 10 | GLB and binary FBX reimport with ordered world matrices, joint and morph names, per-corner UV comparison, map metadata and five time samples. | Reordered meshes, animation baking, texture pixels, skin matrices and detailed morph values need deeper comparison. |
 | 11 | Adds profile limits, duplicate names, attachment presence and named cage pairing to existing Studio preflight. | No Studio verification, complete attachment semantics or geometric cage fit validation. |
 | 12 | Six browser animation callbacks, scan duration, mesh arrays, map estimates, bone matrices and direct history buffers. | Frame interval includes scheduling. Per-pass GPU time, resident bytes, effects and nested shared history are unmeasured. |
 | 13 | Local two-revision project checkpoint per displayed name, SHA-256 verification, atomic IndexedDB replacement, corruption fallback and confirmed restore. | Identical names share a slot. No collection of arbitrary external audio, links or caches. Offline clean-install migration recovery unverified. |
 | 14 | Existing rendered cleanup review and explicit local repair previews. Cancel, stale and unchanged selection tested on fit. | Unified diff and denial across all AI operations and MCP repair parity remain open. |
-| 15 | Pinned scene comparison by traversal order, field changes, raw findings, untested categories and score suppression. | Per-finding confidence estimates, persistent identity comparison and complete diagnostic coverage remain open. |
+| 15 | Pinned scene comparison by ID, geometry change hints, field differences, raw findings, confidence per category, untested categories and score suppression. | Only tested scope, limited and untested labels are used. Fingerprints stop at 16 MiB and cannot prove equality. Persistent historical identity matching is outside the live comparison. |
 | 16 | Pinned geometry, lighting, camera implementation, browser, renderer, stills and eight-frame orbits reproduced twice. Both rates checked with ffprobe. | Static synthetic patch and factory flange only. Back-facing views of the one-sided patch can be empty. No claim of animated clothing quality. |
 
 ## Reproduction
@@ -29,8 +29,10 @@ Use Node 22.24, the prepared WASM and Three.js assets, Chromium 156.0.8078.79 wi
 
 ```sh
 CHROMIUM=/usr/bin/chromium node scripts/gap14-mcp-inventory.mjs > /tmp/inventory.json
-node scripts/gap20-audit.mjs < /tmp/inventory.json > /tmp/audit.json
+CHROMIUM=/usr/bin/chromium node scripts/gap20-audit.mjs --live < /tmp/inventory.json > /tmp/audit.json
 node --test tests/gap20.test.mjs
+node tests/gap20-depth.mjs
+python tests/gap20-review.py
 npm run check
 python tests/gap20-touch.py /tmp/quality
 python tests/gap20-visual.py /tmp/quality
@@ -52,3 +54,23 @@ The static fit changed one point from −0.04 to +0.001 relative to a unit linin
 ## Build evidence
 
 The full run passed 3,239 checks before adding the final seam fixture. The focused run passed 13/13 including that case. The prepared Rust fork at `00e82449` passed 458 locked release tests across CLI, lang, core, MCP, print and server. Gradle 8.9 reported 25 passing JVM tests. The debug package uses version 0.4.3 code 7, launcher `dev.sculta.mobile.MainActivity`. APK v2 signature and four-byte alignment passed. All 817 source assets matched the packaged bytes. SHA-256 `80aef2c0f26fc1f777a8a3c54354cbb271676aa40971ae54441782de2d609ce2`. No emulator, physical phone or Roblox Studio run.
+
+## Follow-up to 1bf2460
+
+The editor used a synthetic four-point rig with ten bones. It selected donor 2 on the left instead of the nearer right donor 1. The locked spine stayed at 0.25. The other 0.75 moved to the left arm. Undo and redo restored the exact float values. All six pose probes ran, including walk frames 0, 15 and 30. The shoulder probe found a maximum edge ratio of 2.096. Some bones have no influenced vertices on this small fixture. This checks the sampled calculations and restoration only.
+
+World contact tests detected 0.3 units of parent-driven drift and zero drift with an equal opposite foot translation. The audit uses scratch transforms, at most 1,800 frames per clip and 150,000 chain evaluations per scan. The live dashboard recorded the fitted vertex buffer as changed with constant counts, cleared that difference on undo, and reported limited confidence. Unit tests verified order independence and null scores for blockers. The follow-up scan took 62.4 ms with a 66.66 ms browser interval and 29,648,455 bytes of whole-page heap at baseline. The same review and orbit hashes passed again. Blender repeated the six imports successfully.
+
+The follow-up debug APK has SHA-256 `8513b629580bfca6649fc9271f67e275c91a11055544354adb2b3ef2d7642f24`. JVM tests passed 25/25. Signature, alignment, launcher, package and 817 asset comparisons passed again.
+
+### Live validation of pose, animation and review
+
+The generated 30 Hz stress clips sample half and full joint travel and opposite walk phases. For a separate two-face crossing of known depth, all 13 samples returned edge [3,4], face 0, penetration 0.25 and stretch 1 within 1e−6. The depth metric covers transverse crossings only. Camera, rig and triangle limits are recorded above. A production character pass remains outstanding.
+
+A Chromium import fixture injected a duplicate hips channel, a half-second constant interval, 0.3 units of foot drift, a quaternion sign reversal, a missing target and a loop cut. The editor reported all six. A constant interval or a loop cut can be intentional. Treat those as review prompts. The Studio layered profile reported both missing cages and the missing attachment, suppressed the score, and localized the overlapping UVs and degenerate face 12.
+
+The read-only MCP inspection found one degenerate face. The phone rejected the MCP apply request without changing the model or history. Mobile review rendered both versions and rejected an attribute-version change. Approved cleanup inserted one 12-triangle copy of the 13-triangle fixture. Cancel and undo restored the original state. Redo restored the copy.
+
+The browser registration audit found 1,104 controls with direct handlers and 257 with possible ancestor delegation. Registration sites can include obsolete assignments. Chromium warned that a meta element cannot enforce the frame-ancestors directive. Serve that directive as an HTTP header for hosted deployments. No security policy was relaxed for the test.
+
+Final follow-up regression on the packaged app source passed 3,243/3,243 with no skips. The focused 42-test run included wardrobe, skinned poses and viewport root export. The generated depth fixture is a separate Node command. Find the follow-up commit with `git log -1 --format=%H -- tests/gap20-depth.mjs`.

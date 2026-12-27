@@ -298,52 +298,106 @@ export function stress(mesh) {
   update();
   const rest = sample(),
     result = [];
-  for (const [name, pattern, axis, angle] of [
-    ['Squat', /thigh|upperleg/i, 'x', -1.1],
-    ['Shoulder lift', /upperarm|shoulder/i, 'z', 1.3],
-    ['Elbow bend', /lowerarm|forearm/i, 'x', 1.4],
-    ['Wrist twist', /hand|wrist/i, 'y', 1],
-    ['Neck turn', /neck/i, 'y', 0.9],
-    ['Walk', /thigh|upperleg/i, 'x', 0.6],
+  // Angles are local radians. Generated sample frames use a 30 Hz clock.
+  const upperLeg = /thigh|upperleg/i,
+    lowerLeg = /calf|lowerleg|shin/i,
+    upperArm = /upperarm|shoulder/i;
+  const signed = (b) => (side(b.name) === 'right' ? -1 : 1);
+  for (const [name, pattern, axis, angle, extra] of [
+    [
+      'Squat',
+      upperLeg,
+      'x',
+      -1.1,
+      [
+        [lowerLeg, 'x', 1.65],
+        [/ankle|foot/i, 'x', -0.55],
+      ],
+    ],
+    ['Shoulder lift', upperArm, 'z', 1.3, [[/clavicle/i, 'z', 0.25]]],
+    ['Elbow bend', /lowerarm|forearm/i, 'x', 1.4, []],
+    ['Wrist twist', /hand|wrist/i, 'y', 1, []],
+    ['Neck turn', /neck/i, 'y', 0.9, []],
+    [
+      'Walk',
+      upperLeg,
+      'x',
+      0.6,
+      [
+        [upperArm, 'x', -0.45],
+        [lowerLeg, 'x', 0.65],
+      ],
+    ],
   ]) {
-    const frame = result.length,
+    const walk = name === 'Walk',
       targets = bones.filter((b) => pattern.test(b.name));
     if (!targets.length) {
-      result.push({ name, frame, untested: true });
+      result.push({ name, untested: true });
       continue;
     }
+    const drivers = [[pattern, axis, angle], ...extra].flatMap(([re, axis, amount]) =>
+      bones.filter((b) => re.test(b.name)).map((b) => ({ b, axis, amount })),
+    );
+    const samples = [];
     try {
-      for (const b of targets)
-        b.rotation[axis] += angle * (side(b.name) === 'right' && [1, 5].includes(frame) ? -1 : 1);
-      update();
-      const posed = sample();
-      let stretch = 0,
-        vertices = [],
-        collapse = 1,
-        collapsedEdge = [];
-      for (const f of fs)
-        for (const [i, j] of edges(f)) {
-          const d = rest[i].distanceTo(rest[j]);
-          if (!d) continue;
-          const k = posed[i].distanceTo(posed[j]) / d;
-          if (k > stretch) {
-            stretch = k;
-            vertices = [i, j];
+      for (const [frame, phase] of walk
+        ? [
+            [0, 1],
+            [15, -1],
+            [30, 1],
+          ]
+        : [
+            [8, 0.5],
+            [15, 1],
+          ]) {
+        bones.forEach((b, i) => b.quaternion.copy(initial[i]));
+        const angles = drivers.map(({ b, amount, axis }) => {
+          const factor = walk
+            ? lowerLeg.test(b.name)
+              ? Math.max(0, signed(b) * phase)
+              : signed(b) * phase
+            : phase * (axis === 'z' ? signed(b) : 1);
+          const applied = amount * factor;
+          b.rotation[axis] += applied;
+          return applied;
+        });
+        update();
+        const posed = sample();
+        let stretch = 0,
+          vertices = [],
+          collapse = 1,
+          collapsedEdge = [];
+        for (const f of fs)
+          for (const [i, j] of edges(f)) {
+            const d = rest[i].distanceTo(rest[j]);
+            if (!d) continue;
+            const k = posed[i].distanceTo(posed[j]) / d;
+            if (k > stretch) {
+              stretch = k;
+              vertices = [i, j];
+            }
+            if (k < collapse) {
+              collapse = k;
+              collapsedEdge = [i, j];
+            }
           }
-          if (k < collapse) {
-            collapse = k;
-            collapsedEdge = [i, j];
-          }
-        }
-      result.push({
-        name,
-        frame,
-        stretch,
-        vertices,
-        collapse,
-        collapsedEdge,
-        ...penetrationProbe(fs, posed),
-      });
+        samples.push({
+          frame,
+          angles,
+          stretch,
+          vertices,
+          collapse,
+          collapsedEdge,
+          ...penetrationProbe(fs, posed),
+        });
+      }
+      const worst = samples.reduce((a, b) =>
+        Math.max(b.stretch, 1 / Math.max(1e-8, b.collapse)) >
+        Math.max(a.stretch, 1 / Math.max(1e-8, a.collapse))
+          ? b
+          : a,
+      );
+      result.push({ name, drivers: drivers.map((d) => d.b.name), fps: 30, ...worst, samples });
     } finally {
       bones.forEach((b, i) => b.quaternion.copy(initial[i]));
       update();
@@ -352,9 +406,90 @@ export function stress(mesh) {
   return result;
 }
 export { guardStep } from './quality-physics.mjs';
+// Sample only ancestor chains. All transforms are scratch objects, so the audit
+// cannot seek or pause an active AnimationMixer or touch authored bone values.
+function contactDrift(root, clip, out, budget) {
+  const feet = [],
+    tracks = new Map();
+  root.traverse((node) => {
+    if (/foot|ankle/i.test(node.name)) feet.push(node);
+  });
+  if (!feet.length || !(clip.duration > 0)) return;
+  for (const t of clip.tracks) {
+    let path;
+    try {
+      path = T.PropertyBinding.parseTrackName(t.name);
+    } catch {
+      continue;
+    }
+    if (!['position', 'quaternion', 'scale'].includes(path.propertyName) || path.objectName) continue;
+    const node = T.PropertyBinding.findNode(root, path.nodeName);
+    if (!node || t.getValueSize() !== (path.propertyName === 'quaternion' ? 4 : 3)) continue;
+    if (!tracks.has(node)) tracks.set(node, {});
+    tracks.get(node)[path.propertyName] = t.createInterpolant();
+  }
+  const frames = Math.ceil(clip.duration * 30);
+  for (const foot of feet) {
+    const chain = [];
+    for (let n = foot; n; n = n.parent) {
+      const transform = new T.Object3D();
+      transform.position.copy(n.position);
+      transform.quaternion.copy(n.quaternion);
+      transform.scale.copy(n.scale);
+      chain.unshift({ transform, channels: tracks.get(n) });
+      if (n === root) break;
+    }
+    if (!chain.some((x) => x.channels)) continue;
+    if (frames > 1800 || (budget.left -= (frames + 1) * chain.length) < 0) {
+      out.push({ clip: clip.name, issue: 'contact sample limit', untested: true });
+      return;
+    }
+    const samples = [],
+      world = new T.Matrix4();
+    let ground = Infinity;
+    for (let i = 0; i <= frames; i++) {
+      world.copy(root.parent?.matrixWorld || new T.Matrix4());
+      for (const { transform, channels } of chain) {
+        if (channels)
+          for (const [key, it] of Object.entries(channels))
+            transform[key].fromArray(it.evaluate(Math.min(i / 30, clip.duration)));
+        transform.updateMatrix();
+        world.multiply(transform.matrix);
+      }
+      const p = new T.Vector3().setFromMatrixPosition(world);
+      samples.push(p);
+      ground = Math.min(ground, p.y);
+    }
+    let start = null,
+      distance = 0;
+    for (let i = 0; i <= samples.length; i++) {
+      const p = samples[i];
+      if (p && p.y <= ground + 0.005) {
+        if (start === null) start = i;
+        else distance += Math.hypot(p.x - samples[i - 1].x, p.z - samples[i - 1].z);
+      } else if (start !== null) {
+        if (i - start >= 3 && distance > 0.01)
+          out.push({
+            clip: clip.name,
+            track: foot.name,
+            issue: 'world contact drift',
+            from: start,
+            to: i - 1,
+            fps: 30,
+            ground,
+            distance,
+          });
+        start = null;
+        distance = 0;
+      }
+    }
+  }
+}
 export function animation(root, clips) {
+  const budget = { left: 150000 };
   const out = [];
   for (const clip of clips) {
+    contactDrift(root, clip, out, budget);
     const roots = new Set();
     for (const t of clip.tracks) {
       const add = (issue, i = 0) =>
@@ -385,12 +520,6 @@ export function animation(root, clips) {
         if (quat && a.subarray(4 * i, 4 * i + 4).reduce((sum, x, k) => sum + x * a[4 * i - 4 + k], 0) < 0)
           add('flip', i);
         if (distance(i - 1, i) < 1e-6 && t.times[i] - t.times[i - 1] > 0.25) add('hold', i);
-        if (
-          /foot.*\.position/i.test(t.name) &&
-          Math.abs(a[i * n + 1] - a[i * n - 2]) < 0.001 &&
-          distance(i - 1, i) > 0.01
-        )
-          add('possible slide', i);
       }
       if (distance(0, t.times.length - 1) > 0.001) add('loop', t.times.length - 1);
     }
@@ -398,7 +527,39 @@ export function animation(root, clips) {
   return out;
 }
 const mapKeys = ['map', 'normalMap', 'emissiveMap', 'metalnessMap', 'roughnessMap', 'aoMap', 'alphaMap'];
-export function inventory(root) {
+// FNV-1a is only a quick dirty indicator. Project recovery uses SHA-256.
+// Stop at 16 MiB per scan instead of silently sampling the ends of buffers.
+function fingerprint(g, budget) {
+  let h = 2166136261;
+  const buffers = [g.index, ...Object.values(g.attributes), ...Object.values(g.morphAttributes).flat()];
+  for (const attr of buffers) {
+    if (!attr) continue;
+    const a = attr.array;
+    if (!a || a.byteLength > budget.left) return null;
+    budget.left -= a.byteLength;
+    const bytes = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+    for (let i = 0; i < bytes.length; i++) h = Math.imul(h ^ bytes[i], 16777619);
+  }
+  return (h >>> 0).toString(16);
+}
+export function assetChanges(before, after) {
+  const pending = new Map(before.map((row) => [row.id, row])),
+    changes = [];
+  for (const row of after) {
+    const prior = pending.get(row.id);
+    if (!prior) {
+      changes.push({ added: row.name, id: row.id });
+      continue;
+    }
+    pending.delete(row.id);
+    const fields = Object.keys(row).filter((k) => JSON.stringify(row[k]) !== JSON.stringify(prior[k]));
+    if (fields.length) changes.push({ name: row.name, id: row.id, fields });
+  }
+  for (const row of pending.values()) changes.push({ removed: row.name, id: row.id });
+  return changes;
+}
+export function inventory(root, trackChanges = false) {
+  const budget = { left: 16 * 1024 * 1024 };
   const rows = [];
   root.updateWorldMatrix(true, true);
   root.traverse((m) => {
@@ -421,6 +582,8 @@ export function inventory(root) {
         }),
     );
     rows.push({
+      id: m.uuid,
+      geometryFingerprint: trackChanges ? fingerprint(g, budget) : undefined,
       name: m.name,
       vertices: g.attributes.position.count,
       triangles: (g.index || g.attributes.position).count / 3,
@@ -521,6 +684,15 @@ export function summary(rows) {
         ? null
         : Math.round((tested.filter((r) => !r.warnings?.length).length * 100) / tested.length),
     blocked,
+    confidence: !tested.length
+      ? 'untested'
+      : rows.some((r) => r.partial || r.untested)
+        ? 'limited'
+        : 'tested scope',
+    coverage: rows.map((r) => ({
+      category: r.name,
+      confidence: r.untested ? 'untested' : r.partial ? 'limited' : 'tested scope',
+    })),
     tested: tested.length,
     untested: rows.filter((r) => r.untested).map((r) => r.name),
   };

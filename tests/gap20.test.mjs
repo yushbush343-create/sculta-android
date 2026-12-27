@@ -233,3 +233,81 @@ test('factory flange split normal seam is contact, not a crossing', () => {
   ]);
   assert.deepEqual(surface(m).crossings, []);
 });
+import * as QA from '../app/src/main/assets/js/quality.mjs';
+test('world foot drift under parent motion is detected without changing the authored pose', () => {
+  const root = new T.Group(),
+    foot = new T.Bone();
+  root.name = 'Hips';
+  foot.name = 'LeftFoot';
+  root.add(foot);
+  root.position.x = 4;
+  const move = new T.VectorKeyframeTrack('Hips.position', [0, 1], [0, 0, 0, 0.3, 0, 0]);
+  const walk = new T.AnimationClip('Walk', 1, [move]);
+  const issue = animation(root, [walk]).find((x) => x.issue === 'world contact drift');
+  assert.equal(issue?.track, 'LeftFoot');
+  assert.ok(Math.abs(issue.distance - 0.3) < 1e-5);
+  assert.equal(root.position.x, 4);
+  const plant = new T.VectorKeyframeTrack('LeftFoot.position', [0, 1], [0, 0, 0, -0.3, 0, 0]);
+  const stable = animation(root, [new T.AnimationClip('Planted', 1, [move, plant])]);
+  assert.ok(!stable.some((x) => x.issue.includes('drift') || x.issue.includes('slide')));
+});
+test('asset comparison ignores order, detects vertex edits at constant count and reports partial coverage', () => {
+  const root = new T.Group(),
+    a = mesh(),
+    b = mesh();
+  a.name = 'A';
+  b.name = 'B';
+  root.add(a, b);
+  const first = QA.inventory(root, true);
+  root.children.reverse();
+  assert.deepEqual(QA.assetChanges(first, QA.inventory(root, true)), []);
+  a.geometry.attributes.position.setX(0, 0.5);
+  const changes = QA.assetChanges(first, QA.inventory(root, true));
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].name, 'A');
+  assert.ok(changes[0].fields.includes('geometryFingerprint'));
+  assert.equal(
+    summary([
+      { name: 'surface', partial: true },
+      { name: 'Studio', untested: true },
+    ]).confidence,
+    'limited',
+  );
+});
+test('six coordinated probes drive both halves of the gait cycle and restore every joint', () => {
+  const g = mesh().geometry,
+    sk = new T.SkinnedMesh(g, new T.MeshBasicMaterial());
+  const bones = [
+    'LeftUpperLeg',
+    'RightUpperLeg',
+    'LeftLowerLeg',
+    'RightLowerLeg',
+    'LeftUpperArm',
+    'LeftForeArm',
+    'LeftHand',
+    'Neck',
+  ].map((name) => {
+    const b = new T.Bone();
+    b.name = name;
+    sk.add(b);
+    return b;
+  });
+  g.setAttribute(
+    'skinIndex',
+    new T.Uint16BufferAttribute(Array.from({ length: 6 }, (_, i) => [i, 0, 0, 0]).flat(), 4),
+  );
+  g.setAttribute(
+    'skinWeight',
+    new T.Float32BufferAttribute(Array.from({ length: 6 }, () => [1, 0, 0, 0]).flat(), 4),
+  );
+  sk.bind(new T.Skeleton(bones));
+  const result = stress(sk);
+  assert.ok(result.every((r) => r.vertices.length === 2 && Number.isFinite(r.penetration)));
+  assert.ok(result[0].drivers.includes('LeftLowerLeg'));
+  assert.deepEqual(
+    result[5].samples.map((x) => x.frame),
+    [0, 15, 30],
+  );
+  assert.notDeepEqual(result[5].samples[0].angles, result[5].samples[1].angles);
+  assert.ok(bones.every((b) => b.quaternion.w === 1 && b.rotation.x === 0));
+});

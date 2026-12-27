@@ -27,6 +27,7 @@ with sync_playwright() as p:
     page.evaluate("()=>{const v=__gap14.view();v.selectObject(v.sceneItems.find(i=>i.type==='Mesh').id)}")
     assert json.loads(press("pin"))["pinned"]["triangles"]==672
     first=json.loads(press('scan'))
+    assert first['confidence']=='limited' and first['changes']==[]
     assert not first['blocked'],first
     assert first['delta']['vertices']==0 and 'Selected mesh' not in first['untested']
     def capture(label):
@@ -74,6 +75,7 @@ with sync_playwright() as p:
     old=z()
     capture('before')
     assert json.loads(press('scan'))['delta']['meshes']==2
+    press('pin')
     page.locator('#quality details summary').first.tap()
     page.locator('#q-body').select_option(label='Lining')
     page.locator('#q-ids').fill('0')
@@ -89,14 +91,50 @@ with sync_playwright() as p:
     fitted=z()
     press('clear')
     capture('after')
+    changes=json.loads(press('scan'))['changes']
+    assert len(changes)==1 and changes[0]['name']=='Outer' and 'geometryFingerprint' in changes[0]['fields'],changes
     assert abs(fitted-.001)<1e-6
     page.evaluate("()=>__gap14.view().stepHistory('undo')")
     assert z()==old
+    assert json.loads(press('scan'))['changes']==[]
     page.evaluate("()=>__gap14.view().stepHistory('redo')")
     assert z()==fitted
     assert json.loads(press('save'))['bytes']>0
     page.evaluate("()=>__gap14.view().stepHistory('undo')")
     assert 'restored' in press('restore')
     assert abs(z()-fitted)<1e-6
+    # The scene is synthetic so a known wrong-side influence and exact history
+    # can be checked independently of any production character's bind pose.
+    page.evaluate("""async()=>{
+      const T=await import('./vendor/three/build/three.module.js');
+      const g=new T.BufferGeometry(),v=__gap14.view();
+      g.setAttribute('position',new T.Float32BufferAttribute([0,0,0,.1,0,0,0,1,0,1,1,0],3));
+      g.setIndex([0,1,2,1,3,2]);g.computeVertexNormals();
+      g.setAttribute('skinIndex',new T.Uint16BufferAttribute(Array(4).fill([0,1,2,3]).flat(),4));
+      g.setAttribute('skinWeight',new T.Float32BufferAttribute([.25,.75,0,0,0,1,0,0,0,0,1,0,0,0,0,1],4));
+      const sk=new T.SkinnedMesh(g,new T.MeshStandardMaterial());sk.name='Crossed';
+      const bones=['Spine','RightUpperArm','LeftUpperArm','LeftForeArm','LeftHand','Neck','LeftUpperLeg','RightUpperLeg','LeftLowerLeg','RightLowerLeg'].map(name=>{
+        const bone=new T.Bone();bone.name=name;sk.add(bone);return bone;
+      });
+      sk.bind(new T.Skeleton(bones));v.modelRoot.add(sk);v.selectObject(sk.uuid);
+    }""")
+    poses=json.loads(press('pose'))
+    assert len(poses)==6 and all(x.get('samples') for x in poses)
+    assert page.evaluate("()=>__gap14.view().selectedObject.skeleton.bones.every(b=>b.quaternion.w===1)")
+    if folder:
+        (folder/'poses.json').write_text(json.dumps(poses,indent=2))
+    page.locator('#q-ids').fill('0')
+    page.locator('#q-lock').fill('0')
+    page.locator('#q-side').select_option('left')
+    preview=json.loads(press('weight'))['examples'][0]
+    assert preview['nearest']==1 and preview['regional']==2
+    assert 'Applied' in press('apply')
+    def weights():
+        return page.evaluate("()=>Array.from(__gap14.view().selectedObject.geometry.attributes.skinWeight.array.slice(0,4))")
+    assert weights()==[.25,0,.75,0]
+    page.evaluate("()=>__gap14.view().stepHistory('undo')")
+    assert weights()==[.25,.75,0,0]
+    page.evaluate("()=>__gap14.view().stepHistory('redo')")
+    assert weights()==[.25,0,.75,0]
     assert not errors,errors
     print(browser.version,first['scanMs'],first['frameIntervalMs'])
