@@ -7,7 +7,9 @@ export function guardStep(world, dt, { count = false, cacheBytes = 0, limit = 64
   const saved = world.snapshot();
   try {
     const r = count ? world.stepN(dt) : world.step(dt);
-    const bodies = world.bodies?.() ?? world.snapshot().bodies;
+    const current = world.snapshot();
+    checkSolver(saved, current, limit - cacheBytes);
+    const bodies = current.bodies;
     for (const [i, b] of bodies.entries()) {
       const values = [
         ...b.position,
@@ -49,5 +51,35 @@ export function guardStep(world, dt, { count = false, cacheBytes = 0, limit = 64
   } catch (error) {
     world.restore(saved);
     throw error;
+  }
+}
+
+// Snapshot cache accounting covers numeric payload and pair keys, excluding JS overhead.
+function checkSolver(before, current, budget) {
+  for (const [key, contacts] of current.prevImpulses || []) {
+    budget -= String(key).length * 2;
+    for (const { point, sums } of contacts) {
+      budget -= 8 * (point.length + sums.length);
+      if (!point.every(Number.isFinite) || !sums.every(Number.isFinite))
+        throw Error('Invalid contact cache');
+    }
+    if (budget < 0) throw Error('Simulation cache budget exceeded');
+  }
+  if (!current.constraints?.length) return;
+  const index = state => new Map(state.bodies.map(b => [b.id, b]));
+  const old = index(before), now = index(current);
+  const anchor = (body, offset) => rotateVec(body.rotation || [0,0,0,1], offset)
+    .map((v,i) => v + body.position[i]);
+  for (const c of current.constraints) {
+    if (c.enabled === false || c.broken || !['fixed','ball','hinge','coneTwist'].includes(c.kind)) continue;
+    if (![old, now].every(map => map.has(c.bodyA) && map.has(c.bodyB))) continue;
+    const distance = map => {
+      const a = anchor(map.get(c.bodyA), c.anchorA), b = anchor(map.get(c.bodyB), c.anchorB);
+      return Math.hypot(...a.map((x,i) => x - b[i]));
+    };
+    const scale = Math.max(1, Math.hypot(...c.anchorA), Math.hypot(...c.anchorB));
+    const gap = distance(now);
+    if (!Number.isFinite(gap) || gap > 4 * Math.max(scale, distance(old)))
+      throw Error('Unstable constraint ' + c.id);
   }
 }

@@ -432,3 +432,19 @@ test('fit refuses a changed inner surface without an attribute version bump', ()
   assert.equal(coat.geometry.attributes.position.getZ(3), -1);
   assert.equal(v.editHistory.length, 0);
 });
+test('constraint divergence and live contact cache overflow roll back the entire step', () => {
+  let x = 0;
+  const state = () => ({
+    bodies: [{ id:'a', position:[0,0,0] }, { id:'b', position:[x,0,0] }],
+    constraints: [{ id:'hinge', kind:'hinge', bodyA:'a', bodyB:'b', anchorA:[0,0,0], anchorB:[0,0,0] }],
+    prevImpulses: x ? [['pair', [{point:[0,0,0], sums:[1,0,0]}]]] : [],
+  });
+  const w = { snapshot: state, step: () => x = 50, restore: s => x = s.bodies[1].position[0] };
+  assert.throws(() => guardStep(w, .01), /hinge/);
+  assert.equal(x, 0);
+  w.step = () => x = .001;
+  assert.throws(() => guardStep(w, .01, {limit:32}), /cache/);
+  assert.equal(x, 0);
+  guardStep(w, .01);
+  assert.equal(x, .001);
+});

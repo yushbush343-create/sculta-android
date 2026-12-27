@@ -204,3 +204,8 @@ node --test tests/gap20*.test.mjs
 - [x] ~~G20.13 project schema validation during recovery.~~ Both checksum and unpackProject must pass before returning a revision or promoting it to backup. An incompatible current schema falls back to the previous readable revision. No external asset collection yet.
 - [x] ~~G20.14 reject silent typed-array edits.~~ Fit and weight previews compare exact input snapshots capped at 16 MiB, report additional bytes and state the scope of affected poses. A changed lining without a version bump was refused with no history entry.
 - `node --test tests/gap20*.test.mjs tests/gap18-core.test.mjs` passed 50/50. `python tests/gap20-touch.py` passed including checkpoint recovery and memory readback.
+
+### Rigid world rollback
+
+- [x] ~~G20.09 live contact cache and divergence guards.~~ After a guarded step, count numeric warm-start contact payloads and pair keys against the 64 MiB default including caller-reported cache bytes. Reject nonfinite contacts. For enabled fixed, ball, hinge and cone-twist links, reject anchor gaps exceeding four times the largest of the previous gap, local anchor lengths and one scene unit. Restore the entire pre-step snapshot on failure.
+- `node --test tests/gap20*.test.mjs tests/*physics*.test.mjs` passed 69/69 including the 50-unit divergence and 32-byte cache budget fixtures. These are conservative diagnostics. Spring extension, slider limits, external streaming caches and moving obstacle sweeps remain untested.
