@@ -1481,6 +1481,9 @@ export const AI_TOOL_DEFINITIONS=[
       "wave",
       "noise",
       "spherify",
+      "ripple",
+      "melt",
+      "explode",
       "ring",
       "wireframe"
      ]
@@ -1552,6 +1555,9 @@ export const AI_TOOL_DEFINITIONS=[
       "wave",
       "noise",
       "spherify",
+      "ripple",
+      "melt",
+      "explode",
       "ring",
       "wireframe"
      ]

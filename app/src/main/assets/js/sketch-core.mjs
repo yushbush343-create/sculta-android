@@ -1,9 +1,11 @@
 // Drawn strokes and ready shapes. Returns plain arrays: {positions,normals,uv,indices}.
 import {CatmullRomCurve3,IcosahedronGeometry,Path,Shape,Vector2,Vector3} from '../vendor/three/build/three.core.js';
+import {noiseAt} from './deform-modifiers.mjs';
 import {MAKE_LIMITS,check,corners,extrude,floor,random,within} from './make-core.mjs';
 
 export const DRAW_MODES=['pipe','body','solid'];
-export const SHAPE_KINDS=['gear','star','heart','ring','spring','knot','rock','gem','stairs'];
+export const SHAPE_KINDS=['gear','star','heart','ring','spring','knot','rock','gem','stairs','terrain','rope','chain','fence','bricks','grass'];
+const SCENE={terrain,rope,chain,fence,bricks,grass};
 export const DRAW_LIMITS={strokes:40,points:400};
 
 /** A round tube with capped ends. `radii` holds one radius for each point. */
@@ -132,14 +134,88 @@ export function drawMesh({mode='pipe',strokes,radius,depth,closed=false,blend=.5
   return mesh;
 }
 
+// Flat-shaded triangles from a list of corners.
+function facets(points) {
+  const out={positions:[],normals:[],uv:[],indices:[]};
+  for(let i=0;i<points.length;i+=3) {
+    const [a,b,c]=points.slice(i,i+3).map(p=>new Vector3(...p)),n=b.clone().sub(a).cross(c.clone().sub(a)).normalize(),[u,v]=Math.abs(n.y)>.7?['x','z']:Math.abs(n.x)>.7?['z','y']:['x','y'];
+    for(const p of [a,b,c]) { out.indices.push(out.positions.length/3); out.positions.push(p.x,p.y,p.z); out.normals.push(n.x,n.y,n.z); out.uv.push(p[u],p[v]); }
+  }
+  return out;
+}
+const quad=(a,b,c,d)=>[a,b,c,a,c,d];
+/** A box from its low to its high corner. `tip` adds a point on top. */
+function block([x,y,z],[X,Y,Z],tip=0) {
+  const a=[x,y,z],b=[X,y,z],c=[X,y,Z],d=[x,y,Z],e=[x,Y,z],f=[X,Y,z],g=[X,Y,Z],h=[x,Y,Z],top=[(x+X)/2,Y+tip,(z+Z)/2];
+  return [...quad(a,b,c,d),...quad(d,c,g,h),...quad(b,a,e,f),...quad(c,b,f,g),...quad(a,d,h,e),...(tip?[h,g,top,g,f,top,f,e,top,e,h,top]:quad(h,g,f,e))];
+}
+function terrain(hills,thickness,next,seed) {
+  const n=64,at=[],high=(x,z)=>{ let sum=0,part=.5; for(let o=0,f=hills/2;f<=n/5;o++,f*=2,part/=2) sum+=part*noiseAt(x*f+9.5,0.5+o,z*f+9.5,seed+o); return .1+Math.max(0,.5+sum)**1.5*thickness*4.8/Math.max(4,hills); };
+  for(let j=0;j<=n;j++) for(let i=0;i<=n;i++) at.push([i/n,high(i/n,j/n),j/n]);
+  const id=(i,j)=>j*(n+1)+i,g={positions:at.flat(),normals:[],uv:at.flatMap(p=>[p[0],1-p[2]]),indices:[]},e=1/n;
+  for(const [x,,z] of at) g.normals.push(...new Vector3(high(x-e,z)-high(x+e,z),2*e,high(x,z-e)-high(x,z+e)).normalize().toArray());
+  const sides=[],down=p=>[p[0],0,p[2]],wall=(a,b)=>sides.push(...quad(down(a),down(b),b,a));
+  for(let i=0;i<n;i++) {
+    for(let j=0;j<n;j++) g.indices.push(id(i,j),id(i,j+1),id(i+1,j),id(i+1,j),id(i,j+1),id(i+1,j+1));
+    wall(at[id(i,n)],at[id(i+1,n)]); wall(at[id(i+1,0)],at[id(i,0)]); wall(at[id(n,i+1)],at[id(n,i)]); wall(at[id(0,i)],at[id(0,i+1)]);
+    // The floor is a fan, so its edges meet the walls point for point.
+    for(const [a,b] of [[id(i+1,n),id(i,n)],[id(i,0),id(i+1,0)],[id(n,i),id(n,i+1)],[id(0,i+1),id(0,i)]]) sides.push([.5,0,.5],down(at[a]),down(at[b]));
+  }
+  return join([g,facets(sides)]);
+}
+function rope(turns,thickness) {
+  const r=.08+.16*thickness,n=turns*16;
+  return join([0,1,2].map(k=>{
+    const points=Array.from({length:n+1},(_,i)=>{ const a=(i/16+k/3)*2*Math.PI; return new Vector3(1.12*r*Math.cos(a),i/16*1.2,1.12*r*Math.sin(a)); });
+    return tube(points,points.map(()=>r),false,10);
+  }));
+}
+function chain(links,thickness) {
+  const r=.05+.12*thickness;
+  return join(Array.from({length:links},(_,k)=>{
+    const points=Array.from({length:32},(_,i)=>{ const a=i/32*2*Math.PI,x=.35*Math.cos(a),y=.35*Math.sin(a)+(Math.sin(a+1e-9)>0?.5:-.5)+k*(1.7-2*r); return k%2?new Vector3(0,y,-x):new Vector3(x,y,0); });
+    return tube(points,points.map(()=>r),true,10);
+  }));
+}
+function fence(pickets,thickness) {
+  const w=.1+.2*thickness,step=.4,long=(pickets-1)*step+w,parts=[];
+  for(let i=0;i<pickets;i++) parts.push(...block([i*step,0,0],[i*step+w,1,.05],.12));
+  for(const y of [.25,.7]) parts.push(...block([-.05,y,-.06],[long+.05,y+.1,-.001]));
+  return facets(parts);
+}
+function bricks(rows,thickness,next) {
+  const wide=1,high=.35,deep=.25+.4*thickness,gap=.06,cols=Math.max(2,Math.ceil(rows*.6)),parts=[...block([gap,gap,gap],[cols*wide-gap,rows*high-gap,deep-gap])];
+  for(let j=0;j<rows;j++) for(let x=j%2?-.5:0;x<cols;x++) {
+    const a=Math.max(0,x),b=Math.min(cols,x+1),out=.02*next();
+    parts.push(...block([a*wide+gap/2,j*high+gap/2,-out],[b*wide-gap/2,(j+1)*high-gap/2,deep+out]));
+  }
+  return facets(parts);
+}
+function grass(tufts,thickness,next) {
+  const parts=[],side=Math.sqrt(tufts)*.22;
+  for(let t=0;t<tufts;t++) {
+    const x=next()*side,z=next()*side;
+    for(let k=0;k<6;k++) {
+      const a=next()*2*Math.PI,lean=.1+.35*next(),tall=.35+.45*next(),w=(.012+.03*thickness)*(.7+.6*next()),X=x+.05*(next()-.5),Z=z+.05*(next()-.5);
+      const at=(u,s)=>[X+Math.cos(a)*lean*u*u-Math.sin(a)*s*w*(1-u*u),tall*u*(1-.2*u),Z+Math.sin(a)*lean*u*u+Math.cos(a)*s*w*(1-u*u)];
+      for(let i=0;i<3;i++) {
+        const u=i/3,U=(i+1)/3,strip=i<2?quad(at(u,-1),at(u,1),at(U,1),at(U,-1)):[at(u,-1),at(u,1),at(1,0)];
+        parts.push(...strip); for(let q=0;q<strip.length;q+=3) parts.push(strip[q],strip[q+2],strip[q+1]); // both sides
+      }
+    }
+  }
+  return facets(parts);
+}
+
 /** `count` is teeth, points, turns, loops, sides or steps, and `thickness` runs from thin to thick. */
 export function shapeMesh({kind='gear',count,thickness=.5,seed=1,size=1}={}) {
   check(SHAPE_KINDS.includes(kind),'Choose '+SHAPE_KINDS.join(', ')+'.');
-  const [usual,low,high]={gear:[12,5,60],star:[5,3,40],heart:[24,8,80],ring:[48,3,128],spring:[6,1,30],knot:[3,3,9],rock:[14,6,40],gem:[8,3,32],stairs:[8,1,60]}[kind];
+  const [usual,low,high]={gear:[12,5,60],star:[5,3,40],heart:[24,8,80],ring:[48,3,128],spring:[6,1,30],knot:[3,3,9],rock:[14,6,40],gem:[8,3,32],stairs:[8,1,60],terrain:[4,1,12],rope:[6,1,30],chain:[8,1,40],fence:[8,2,60],bricks:[8,1,30],grass:[40,1,128]}[kind];
   count=Math.round(within(count??usual,low,high,'Count')); thickness=within(thickness,.05,1,'Thickness'); size=within(size,1e-6,1e5,'Size'); seed=within(seed,0,999999,'Seed');
   const circle=(n,r,turn=0)=>Array.from({length:n},(_,i)=>{ const a=(i/n)*2*Math.PI+turn,k=typeof r==='function'?r(i):r; return [k*Math.cos(a),k*Math.sin(a)]; });
   let mesh;
-  if(kind==='gear') mesh=plate([circle(count*4,i=>i%4<2?1:.8),circle(32,.3)],thickness*.6,1);
+  if(SCENE[kind]) mesh=SCENE[kind](count,thickness,random(seed),seed);
+  else if(kind==='gear') mesh=plate([circle(count*4,i=>i%4<2?1:.8),circle(32,.3)],thickness*.6,1);
   else if(kind==='star') mesh=plate([circle(count*2,i=>i%2?.45:1,Math.PI/2)],thickness*.6,1);
   else if(kind==='ring') mesh=plate([circle(count,1),circle(count,1-.8*thickness)],.4,1);
   else if(kind==='heart') mesh=plate([Array.from({length:count*2},(_,i)=>{ const t=i/count*Math.PI; return [16*Math.sin(t)**3/17,(13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t))/17]; })],thickness*.6,1);
