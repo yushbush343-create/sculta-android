@@ -156,3 +156,16 @@ node scripts/gap20-audit.mjs --live --operations /tmp/annotated.json < /tmp/inve
 ```
 
 All 29 Gap 20 Node tests passed. Only audit scripts, tests and documentation changed.
+
+### Editor control readback
+
+On the efd23195 app assets, 40 controls passed a 390×844 Chromium 156.0.8078.79 SwiftShader fixture. The test reads Studio and performance settings from the viewport, reloads the custom performance profile and checks scene paging and reset. It rejects zero translation without adding history, then checks all 664 vertices after moving 0.005 along local Y. The complete Draw input combination changed 128 vertices through WebGL2. Largest coordinate error against the CPU brush was 7.45e−9 at a 1e−7 tolerance. Both edits passed exact undo and redo. The brush inputs were tested together. Other combinations, physical hardware and other panels remain open.
+
+The audit attaches observed values by control ID and rejects a mismatched tracked asset tree. Untracked dependencies are outside that fingerprint. After workspace recovery, this run used the existing wasm/sculta.wasm from the pinned Rust checkout with the 0.4.6 wrapper and Three.js 0.180.0. No Android package was changed. All 30 focused Gap 20 Node tests passed.
+
+```sh
+python tests/gap20-controls.py /tmp/control-check
+CHROMIUM=/usr/bin/chromium node scripts/gap14-mcp-inventory.mjs > /tmp/inventory.json
+CHROMIUM=/usr/bin/chromium node scripts/gap20-audit.mjs --live --controls /tmp/control-check/controls.json < /tmp/inventory.json > /tmp/controls-audit.json
+node --test tests/gap20*.test.mjs
+```

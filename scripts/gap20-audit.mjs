@@ -1,4 +1,5 @@
 // Pipe the live gap14 inventory through this resolver. Literal references are leads, not coverage.
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 const report = JSON.parse(fs.readFileSync(0, 'utf8'));
@@ -167,6 +168,18 @@ for (const row of report.controls) {
 const index = process.argv.indexOf('--operations');
 const operations = index < 0 ? null : JSON.parse(fs.readFileSync(process.argv[index + 1], 'utf8'));
 if (operations && operations.operations !== report.tools.length) throw Error('Different operation count');
+const controlIndex = process.argv.indexOf('--controls');
+const evidence = controlIndex < 0 ? null : JSON.parse(fs.readFileSync(process.argv[controlIndex+1], 'utf8'));
+if (controlIndex >= 0) {
+  const git = (...args) => execFileSync('git', args, {encoding:'utf8'}).trim();
+  if (!evidence?.controls || !evidence.browser ||
+      evidence.assets !== git('rev-parse','HEAD:app/src/main/assets') ||
+      git('diff','--name-only','HEAD','--','app/src/main/assets'))
+    throw Error('Stale or invalid control evidence. Rerun tests/gap20-controls.py on clean assets.');
+  const ids = new Set(rows.filter(r => r.type === 'editor').map(r => r.name));
+  for (const key of Object.keys(evidence.controls))
+    if (!ids.has(key)) throw Error('Unknown control evidence ID '+key);
+}
 const issues = [];
 for (const row of rows) {
   if (operations && row.type === 'MCP' && row.name !== 'sculta_capabilities') {
@@ -181,6 +194,12 @@ for (const row of rows) {
   }
   const probes = snapshot?.probes.filter((p) => p.name === row.name) ?? [];
   row.behavior = probes.length ? probes.map((p) => p.status) : ['untested by this audit'];
+  if (row.type === 'editor' && evidence && Object.hasOwn(evidence.controls, row.name)) {
+    row.behavior = ['verified in mobile Chromium fixture'];
+    row.observation = evidence.controls[row.name];
+    row.contractTest = 'tests/gap20-controls.py';
+    row.flags = row.flags.filter(f => !f.startsWith('verify output'));
+  }
   if (probes.some((p) => p.status === 'verified'))
     row.flags = row.flags.filter((f) => !f.startsWith('verify output'));
   if (!row.source.length || probes.some((p) => !['verified', 'rejected unchanged'].includes(p.status)))
@@ -192,6 +211,8 @@ console.log(
     {
       scope: report.scope,
       issues,
+      verifiedEditorControls: evidence ? Object.keys(evidence.controls).length : 0,
+      controlBrowser: evidence?.browser,
       method:
         'Subsystem ownership. Literal source/test matches require review. Flags identify missing evidence, not observed failures.',
       totals: report.totals,

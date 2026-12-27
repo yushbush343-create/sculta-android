@@ -64,3 +64,11 @@ test('a reported success with no intended change remains flagged even if history
   );
   assert.equal(assessChange(false, before, before, { meshes: 1 }), 'rejected unchanged');
 });
+
+test('reject stale browser control evidence instead of crediting a different app build', () => {
+  const result = spawnSync(process.execPath, ['scripts/gap20-audit.mjs','--controls','tests/gap20-reference.json'], {
+    input: JSON.stringify({tools:[],controls:[]}), encoding:'utf8'
+  });
+  assert.notEqual(result.status,0);
+  assert.match(result.stderr,/control evidence/);
+});
