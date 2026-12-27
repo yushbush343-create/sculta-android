@@ -1,3 +1,4 @@
+import { frameProbe } from './gap18-performance.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {
   assetChanges,
@@ -492,8 +493,17 @@ export function mountQuality({ host, write, savePortable, restore, busy, changed
     const resident = bufferCosts(v);
     const result = summary(rows),
       scanMs = performance.now() - started;
-    const times = [];
-    for (let i = 0; i < 6; i++) times.push(await new Promise((resolve) => requestAnimationFrame(resolve)));
+    const times = [], probe = frameProbe();
+    v.qualityFrameProbe = probe;
+    try {
+      for (let i = 0; i < 12; i++) {
+        times.push(await new Promise((resolve) => requestAnimationFrame(resolve)));
+        if (times.length >= 6 && probe.report().frames >= 2) break;
+      }
+    } finally {
+      if (v.qualityFrameProbe === probe) delete v.qualityFrameProbe;
+    }
+    if (root !== host.view()?.modelRoot) throw Error('Scene changed during sampling');
     const delta =
       baseline && Object.fromEntries(Object.entries(totals).map(([k, n]) => [k, n - baseline.totals[k]]));
     const changes = baseline && assetChanges(baseline.assets, assets);
@@ -509,7 +519,9 @@ export function mountQuality({ host, write, savePortable, restore, busy, changed
       submittedFrames: v.frameDiagnostics?.report() ?? null,
       drawCalls: v.renderer?.info?.render?.calls ?? null,
       memoryScope: "Unique CPU backing bytes, including studio environment, contact and shadow data. Scan timings measure inspection only. GPU residency and per-pass times unverified.",
-      frameIntervalMs: (times.at(-1) - times[0]) / 5,
+      cpuFrames: probe.report(),
+      timingScope: 'CPU frame stages only. Submission includes renderer work and driver waits. No GPU pass attribution.',
+      frameIntervalMs: (times.at(-1) - times[0]) / (times.length - 1),
       estimates:
         'Geometry and rig arrays per mesh, RGBA8 maps including mip estimate. Shared data counted per use. History only includes direct typed arrays. Object comparison uses live IDs. Geometry fingerprints stop at 16 MiB and are change hints only. Frame interval includes browser scheduling.',
       totals,

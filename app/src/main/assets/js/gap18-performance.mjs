@@ -70,3 +70,27 @@ export function geometryResources(root, observe){
   });
   return {geometryBytes,textureBytes:Math.ceil(textureBytes),meshes,instances};
 }
+
+// Optional CPU wall-clock spans. Aborted or throttled frames never enter the mean.
+export function frameProbe(now = () => performance.now()) {
+  const totals = {};
+  let current, start, frames = 0;
+  return {
+    begin() { current = {}; start = now(); },
+    mark(stage) {
+      if (!current) return;
+      const end = now();
+      current[stage] = (current[stage] || 0) + end - start;
+      start = end;
+    },
+    end() {
+      if (!current) return;
+      for (const [key, value] of Object.entries(current)) totals[key] = (totals[key] || 0) + value;
+      current = null;
+      frames++;
+    },
+    report() {
+      return { frames, meanMs: Object.fromEntries(Object.entries(totals).map(([k,v]) => [k,v/frames])) };
+    },
+  };
+}

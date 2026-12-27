@@ -65,7 +65,9 @@ export function renderPreview(view,override) {
       originals.push([mesh,mesh.material]);
       mesh.material=override;
     });
+    view.qualityFrameProbe?.mark('materialSetup');
     view.renderer.render(view.scene,view.camera);
+    view.qualityFrameProbe?.mark('submission');
   } finally {
     for(const [mesh,material] of originals) mesh.material=material;
   }
@@ -178,7 +180,9 @@ export class Studio {
   }
 
   render() {
+    this.view.qualityFrameProbe?.mark('geometryPreview');
     this.skin.sync(this.view.modelRoot,this.options.skin);
+    this.view.qualityFrameProbe?.mark('skinEffects');
     const weights=this.view.weights;
     if(weights) return weights.preview(()=>renderPreview(this.view,null));
     this.reflect(()=>renderPreview(this.view,this.view.uvChecker??this.modes[this.options.mode]));

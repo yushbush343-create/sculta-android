@@ -448,3 +448,21 @@ test('constraint divergence and live contact cache overflow roll back the entire
   guardStep(w, .01);
   assert.equal(x, .001);
 });
+
+test('CPU frame stages separate nested renderer submission from preview preparation', async () => {
+  const { frameProbe } = await import('../app/src/main/assets/js/gap18-performance.mjs');
+  let t = 0;
+  const probe = frameProbe(() => t);
+  probe.begin();
+  t = 2; probe.mark('rigPlayback');
+  t = 3; probe.mark('preview');
+  t = 8; probe.mark('submission');
+  t = 9; probe.mark('preview');
+  probe.end();
+  probe.begin();
+  t = 19; probe.mark('rigPlayback');
+  probe.begin(); // discarded incomplete frame
+  t = 21; probe.mark('rigPlayback');
+  probe.end();
+  assert.deepEqual(probe.report(), {frames:2,meanMs:{rigPlayback:2,preview:1,submission:2.5}});
+});

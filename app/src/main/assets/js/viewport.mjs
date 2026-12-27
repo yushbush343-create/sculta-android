@@ -2074,6 +2074,8 @@ export class ScultaViewport {
       if(next===null) return;
       this.lastPreviewFrame=next;
     }
+    const probe=this.qualityFrameProbe;
+    probe?.begin();
     const cameraChanged=this.controls.update();
     this.onProceduralFrame?.(now);
     // A cold or edited cloth clip prepares a small deterministic slice per frame.
@@ -2105,7 +2107,9 @@ export class ScultaViewport {
         this.onAnimationChange(this.describeAnimation());
       }
     }
+    probe?.mark('controlsAndPreparation');
     if(!clothPending)this.updateAnimationPlayback(playbackNow);
+    probe?.mark('rigPlayback');
     this.limbHandles?.sync();
     if(this.hasWardrobe&&!this.savingWardrobe){
       const seconds=Math.max(0,(now-(this.fabricFrame??now))/1000);
@@ -2122,6 +2126,7 @@ export class ScultaViewport {
           simulateOutfit(object,state,seconds,state.playing||this.animationPlaying);
       });
     }
+    probe?.mark('handlesAndCloth');
     // The authored pose stays frozen while preparation works. Avoid flooding the GPU
     // with identical frames while still drawing camera gestures and periodic editor updates.
     if(clothPending||this.cinematicPreparing){
@@ -2133,6 +2138,7 @@ export class ScultaViewport {
     this.updateVertexMarkerSizes();
     const navigating = this.sculptMode ? this.activePointers.size > 1||this.sculptOneNavigationId!==null : this.activePointers.size > 0;
     if(this.performanceProfile) this.updatePerformance(now,navigating);
+    probe?.mark('editorAndBudget');
     const clearUploads=this.sculptUploads?.begin();
     try{
       if (this.sculptMode && regions.has(this.selectedObject?.geometry)) {
@@ -2148,6 +2154,8 @@ export class ScultaViewport {
         else drawLods();
       } else {this.previewTextures?.resetEviction();this.renderInteractiveScene();}
     }finally{clearUploads?.();}
+    probe?.mark('geometryPreview');
+    probe?.end();
   };
 
   updateVertexMarkerSizes() {

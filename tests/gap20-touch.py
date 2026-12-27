@@ -29,6 +29,9 @@ with sync_playwright() as p:
     first=json.loads(press('scan'))
     assert first['resident']['cpu']['geometry'] > 0 and first['resident']['scanMs']['history'] >= 0
     print('resident', first['resident'])
+    print('cpuFrames', first['cpuFrames'])
+    assert first['cpuFrames']['frames'] > 0 and 'submission' in first['cpuFrames']['meanMs']
+    assert page.evaluate('()=>!__gap14.view().qualityFrameProbe')
     assert first['confidence']=='limited' and first['changes']==[]
     assert not first['blocked'],first
     assert first['delta']['vertices']==0 and 'Selected mesh' not in first['untested']
