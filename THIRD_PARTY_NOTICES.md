@@ -22,6 +22,8 @@ The Android runtime includes selected modules from [Three.js r180](https://githu
 | [manifold-3d](https://github.com/elalish/manifold) | 4.0.0 | Apache-2.0 | `scripts/prepare-modifiers.sh` | `assets/vendor/modifiers/manifold-LICENSE.txt` |
 | [meshoptimizer](https://github.com/zeux/meshoptimizer) | 0.23.0 | MIT | `scripts/prepare-modifiers.sh` | `assets/vendor/modifiers/meshoptimizer-LICENSE.txt` |
 | MakeHuman assets (`assets/human`) | commits in the license file | CC0-1.0 | `scripts/bake-human.py` | `assets/licenses/MakeHuman-assets-CC0-1.0.txt` |
+| ez-tree growing rules and tree shapes (`make-core.mjs`, `tree-presets.mjs`) | `dcf309bd` | MIT | adapted by hand, no textures | `assets/licenses/ez-tree-MIT.txt` |
+| Droid Sans Bold and Droid Serif Bold (`assets/fonts/droid-*.json`) | three.js 0.180.0 | Apache-2.0 | copied from `three/examples/fonts/droid` | `assets/licenses/droid-fonts-Apache-2.0.txt` |
 | KayKit models (`assets/models`) | commits in the license file | CC0-1.0 | `scripts/pack-starter-models.py` | `assets/licenses/KayKit-CC0-1.0.txt` |
 | three-particles example effects (values in `js/vfx-open-effects.mjs`) | `f54737cabfec` | MIT | `scripts/import-open-effects.mjs` | `assets/licenses/three-particles-MIT.txt` |
 | Pixi particle-emitter example effects (same file) | `0fffdd9d18ca` | MIT | `scripts/import-open-effects.mjs` | `assets/licenses/pixi-particle-emitter-MIT.txt` |

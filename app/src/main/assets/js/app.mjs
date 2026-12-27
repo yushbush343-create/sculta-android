@@ -29,6 +29,7 @@ import {CUSTOM_BRUSH_STORAGE,createCustomBrush,customBrushNameKey,decodeCustomBr
 import {bindSurface} from './surface.mjs';
 import {bindLibrary} from './library.mjs';
 import {bindStarterModels} from './starter-models.mjs';
+import {bindMakeTools} from './make-tools.mjs';
 import {bindLandscape} from './landscape.mjs';
 import {bindEffects,loadEffects,effectsFor} from './effects.mjs';
 import { bindCustomRigPreview, refreshCustomRigPreview } from './custom-rig-preview.mjs';
@@ -394,7 +395,7 @@ function renderModifierStack() {
       } else if (type === 'checkbox') input.type = 'checkbox';
       else { input.type = 'number'; input.step = '0.01'; input.min = '0'; }
       if(['offset','angle','amount'].includes(prop)) input.removeAttribute('min');
-      if(['levels','iterations','count','seed','angle'].includes(prop)) input.step='1';
+      if(['levels','iterations','count','seed','angle','sharp'].includes(prop)) input.step='1';
       input.dataset.modifierProp = prop;
       if (type === 'checkbox') input.checked = Boolean(value); else input.value = String(value);
       label.append(input); card.append(label);
@@ -2396,6 +2397,7 @@ window.addEventListener('sculta-native-pause',()=>{pgEditor?.cancel();disposePgW
 bindSurface(()=>viewport,createBase,scheduleCheckpoint,()=>appBusy);
 bindLibrary(()=>viewport,()=>appBusy,scheduleCheckpoint,renderMaterialPanel);
 bindStarterModels(()=>viewport,()=>appBusy,scheduleCheckpoint,renderMaterialPanel);
+bindMakeTools(()=>viewport,()=>appBusy,scheduleCheckpoint,renderMaterialPanel);
 motionEventsPanel=mountMotionEvents(el('rig-motion-events-root'),{getState:()=>viewport?.riggedMeshes.get(viewport.selectedObject),playhead:()=>viewport?.animationCurrentTime??0,onChange:()=>{if(viewport){viewport.hasEdits=true;scheduleCheckpoint();}}});
 assetHost=createAssetHost({
  captureMotion:async(kind,name)=>{const {captureMotionFromViewport}=await import('./asset-library-motion.mjs');return captureMotionFromViewport(viewport,{kind,name});},

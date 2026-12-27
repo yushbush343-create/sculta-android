@@ -1,12 +1,15 @@
 // Shape-changing modifiers. Sizes are fractions of the mesh, so one default fits any scale.
 import {Vector3} from '../vendor/three/build/three.core.js';
+import {smoothSubdivide} from './smooth-subdivision.mjs';
 
 export const deformDefaults={
+  subsurf:{levels:2,sharp:180},
   twist:{axis:'y',angle:90},bend:{axis:'y',angle:60},taper:{axis:'y',amount:-.5},
   wave:{axis:'x',amount:.05,waves:2},noise:{amount:.05,scale:.25,seed:1},spherify:{strength:.5},
   ring:{axis:'y',count:6,radius:1},wireframe:{thickness:.02}
 };
 export const deformRanges={
+  subsurf:{levels:[1,4,true],sharp:[1,180]},
   twist:{angle:[-1440,1440]},bend:{angle:[-360,360]},taper:{amount:[-.99,4]},
   wave:{amount:[-1,1],waves:[.1,20]},noise:{amount:[-1,1],scale:[.02,4],seed:[0,9999,true]},spherify:{strength:[0,1]},
   ring:{count:[2,64,true],radius:[0,20]},wireframe:{thickness:[.001,.2]}
@@ -89,6 +92,7 @@ export function deform(mesh,m,{adjacency,output,budget}) {
     }
     return output(p,indices,uv);
   }
+  if(m.type==='subsurf') return smoothSubdivide(mesh,m,{adjacency,output,budget});
   if(m.type==='wireframe') return wireframe(mesh,m,{adjacency,output,budget});
 
   // A plain box has no points between its corners, so give it some to move.
