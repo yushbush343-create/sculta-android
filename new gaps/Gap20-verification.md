@@ -214,3 +214,9 @@ node --test tests/gap20*.test.mjs
 
 - [x] ~~G20.14 reviewed repair identity.~~ The MCP in-place repair now keeps one pending plan per editor and consumes it on apply. Switching selection, changing source buffers without a version bump, changing material groups or changing morph data invalidates review. Cleanup copies and in-place repairs report object IDs, affected pose scope and buffer costs. This scope does not cover all unrelated AI operations.
 - `node --test tests/gap20*.test.mjs tests/gap14-materials.test.mjs` passed 55/55 before the portable fixture was added. Chromium `tests/gap20-review.py` and `tests/gap20-repair-touch.py` passed, including read-only denial, stale MCP refusal, fresh plan application and undo.
+
+### Portable projects
+
+- [x] ~~Collect sequence sources and proxies with the scene.~~ Delivery and recovery → Export project with media uses a versioned SCPM1 envelope, a SHA-256 payload digest, a validated ordinary project and length-prefixed unique media in reference order. Import verifies every referenced hash and file type before confirmation. A single IndexedDB transaction inserts media under the configured quota. Ordinary saves retain their existing format. Portable files require a reader with this feature.
+- [x] ~~Fresh-storage media reopen.~~ `python tests/gap20-portable.py` saved from the live editor, closed its context and opened a new one with no matching media. Chromium loaded application files from disk only. The native bridge simulation restored the reference and 88-byte PNG with matching hash. `node --test tests/gap20*.test.mjs tests/*media*.test.mjs` passed 48/48 including missing and corrupted media checks.
+- [ ] External simulation caches and arbitrary library references are outside this envelope. The 25 MiB Android file budget applies to the combined package. No native or physical test.

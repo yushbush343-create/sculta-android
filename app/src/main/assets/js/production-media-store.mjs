@@ -25,7 +25,24 @@ export async function openProductionMediaStore({indexedDB=globalThis.indexedDB,n
  fail(indexedDB&&Number.isSafeInteger(quota)&&quota>0,'Media storage unavailable.');const r=indexedDB.open(name,1);r.onupgradeneeded=()=>{r.result.createObjectStore('files');r.result.createObjectStore('settings');};const db=await req(r);
  db.onversionchange=()=>db.close();
  const run=(mode,fn)=>new Promise((resolve,reject)=>{const tx=db.transaction(['files','settings'],mode),files=tx.objectStore('files'),settings=tx.objectStore('settings');let out;tx.oncomplete=()=>resolve(out);tx.onabort=()=>reject(tx.error??Error('Media storage transaction aborted'));tx.onerror=()=>{};Promise.resolve().then(()=>fn(files,settings)).then(v=>out=v,e=>{try{tx.abort();}catch{}reject(e);});});
- return {async put(bytes,mime){const a=new Uint8Array(bytes);fail(a.length>0&&a.length<=MAX_FILE,'Media exceeds per-file budget.');const hash=await mediaHash(a);await run('readwrite',async(f,s)=>{const old=await req(f.get(hash)),size=(await req(s.get('bytes')))??0,limit=(await req(s.get('quota')))??quota;if(old){await req(f.put({bytes:a,mime,size:a.length},hash));return;}fail(size+a.length<=limit,'Media quota exhausted; remove unused media or increase storage.');await req(f.put({bytes:a,mime,size:a.length},hash));await req(s.put(size+a.length,'bytes'));});return hash;},
+ return {async importVerified(rows){
+  const checked=[];
+  for(const row of rows){
+   const bytes=new Uint8Array(row.bytes);
+   fail(await mediaHash(bytes)===row.hash,'Corrupt media resource');
+   checked.push({hash:row.hash,bytes,mime:sniffMedia(bytes).mime});
+  }
+  return run('readwrite',async(f,s)=>{
+   let size=(await req(s.get('bytes')))??0;
+   const limit=(await req(s.get('quota')))??quota;
+   for(const {bytes,mime,hash} of checked){
+    if(!await req(f.count(hash)))size+=bytes.length;
+    fail(size<=limit,'Media quota exhausted');
+    await req(f.put({bytes,mime,size:bytes.length},hash));
+   }
+   await req(s.put(size,'bytes'));
+  });
+ },async put(bytes,mime){const a=new Uint8Array(bytes);fail(a.length>0&&a.length<=MAX_FILE,'Media exceeds per-file budget.');const hash=await mediaHash(a);await run('readwrite',async(f,s)=>{const old=await req(f.get(hash)),size=(await req(s.get('bytes')))??0,limit=(await req(s.get('quota')))??quota;if(old){await req(f.put({bytes:a,mime,size:a.length},hash));return;}fail(size+a.length<=limit,'Media quota exhausted; remove unused media or increase storage.');await req(f.put({bytes:a,mime,size:a.length},hash));await req(s.put(size+a.length,'bytes'));});return hash;},
  async get(hash){const row=await run('readonly',f=>req(f.get(hash)));if(!row)return null;if(await mediaHash(row.bytes)!==hash)throw Error('Corrupt media resource; relink exact source.');return row;},async usage(){return run('readonly',async(_f,s)=>({bytes:(await req(s.get('bytes')))??0,quota:(await req(s.get('quota')))??quota}));},
  async setQuota(bytes){fail(Number.isSafeInteger(bytes)&&bytes>=1024*1024&&bytes<=1024*1024*1024,'Storage budget must be between 1 MiB and 1 GiB.');return run('readwrite',async(_f,s)=>{const used=(await req(s.get('bytes')))??0;fail(bytes>=used,'New budget is below used bytes; no authored media deleted.');await req(s.put(bytes,'quota'));return{bytes:used,quota:bytes};});},close:()=>db.close()};
 }

@@ -1248,8 +1248,15 @@ window.onNativeImport = async (name, mime, encoded) => {
       return;
     }
     if (ext === 'scultaproject') {
-      const {project,bytes} = unpackProject(base64ToBytes(encoded));
+      const raw = base64ToBytes(encoded);
+      const { isPortable, readPortable } = await import('./quality-portable.mjs');
+      const {project,bytes,media} = isPortable(raw) ? await readPortable(raw) : unpackProject(raw);
       if (!confirmReplace('Open '+safeName+'?')) return;
+      if (media?.length) {
+        const {openProductionMediaStore} = await import('./production-media-store.mjs');
+        const store = await openProductionMediaStore();
+        try { await store.importVerified(media); } finally { store.close(); }
+      }
       await openProject(project, bytes);
       return;
     }
@@ -2549,7 +2556,7 @@ window.__gap14=bindAiPanel({view:()=>viewport,notify,checkpoint:()=>scheduleChec
     const url=URL.createObjectURL(new Blob([bytes],{type:mime}));
     const link=document.createElement('a');link.href=url;link.download=safeFilename(name);link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }});
-mountQuality({host:window.__gap14,write:format=>mcpContext.export(format),restore:async data=>{const {project,bytes}=unpackProject(data);await openProject(project,bytes);},busy:()=>appBusy,changed:()=>{currentRevision++;scheduleCheckpoint();updateHistoryButtons();}});
+mountQuality({host:window.__gap14,savePortable:(name,data)=>saveProduction(name,'application/octet-stream',data),write:format=>mcpContext.export(format),restore:async data=>{const {project,bytes}=unpackProject(data);await openProject(project,bytes);},busy:()=>appBusy,changed:()=>{currentRevision++;scheduleCheckpoint();updateHistoryButtons();}});
 const saveExport=(name,type,text)=>{
   const bytes=typeof text==='string'?new TextEncoder().encode(text):text;
   if(globalThis.NativeBridge?.saveExport) NativeBridge.saveExport(name,type,bytesToBase64(bytes));

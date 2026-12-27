@@ -172,7 +172,7 @@ const compact = (r) =>
       Array.isArray(x) && x.length > 12 ? { count: x.length, examples: x.slice(0, 12) } : x,
     ]),
   );
-export function mountQuality({ host, write, restore, busy, changed }) {
+export function mountQuality({ host, write, savePortable, restore, busy, changed }) {
   const panel = document.createElement('details');
   panel.id = 'quality';
   panel.innerHTML = `<summary>Quality dashboard</summary>
@@ -198,6 +198,8 @@ export function mountQuality({ host, write, restore, busy, changed }) {
  <p>Edge flow: green lines are joint loops, cyan lines show equal parent and child weights on triangle meshes, red dots are poles. Bent: gray is neutral, blue is bent, red is stretched, yellow is squashed.</p></details>
  <details><summary>Delivery and recovery</summary>
  <button id="q-glb">Compare GLB</button><button id="q-fbx">Compare FBX</button>
+ <button id="q-portable">Export project with media</button>
+ <p>Includes the scene and sequence media with proxies, up to 25 MiB. External simulation caches and library links stay separate. Open in a version supporting portable projects.</p>
  <button id="q-save">Save checkpoint</button><button id="q-restore">Recover checkpoint</button></details>
  <div id="q-images"></div><div id="q-actions" hidden><button id="q-apply">Apply preview</button><button id="q-cancel">Cancel</button></div>
  <details><summary>UV and texture diagnostics</summary>
@@ -250,6 +252,18 @@ export function mountQuality({ host, write, restore, busy, changed }) {
       return 'Checkpoint restored';
     }
     if (!root) throw Error('Build a scene first');
+    if (id === 'portable') {
+      const { packPortable } = await import('./quality-portable.mjs');
+      const { openProductionMediaStore } = await import('./production-media-store.mjs');
+      const raw = await write('scultaproject');
+      const store = await openProductionMediaStore();
+      try {
+        const data = await packPortable(raw, store);
+        if (root !== host.view()?.modelRoot || busy()) throw Error('Scene changed');
+        await savePortable(key + '-portable.scultaproject', data);
+        return { bytes: data.length, projectBytes: raw.length, status: 'Save requested' };
+      } finally { store.close(); }
+    }
     if (id === 'save') {
       const bytes = await write('scultaproject');
       await revisions(key, bytes);
