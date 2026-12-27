@@ -491,6 +491,12 @@ export const PHYSICS_MCP_TOOLS = Object.freeze([
     }
   },
   {
+    name: 'sculta_phys_ragdoll',
+    description: "Make a rigged model go limp: it falls on real joints, knees and elbows fold the right way, and it lands on the floor and on other plain parts. The fall is written as bone keys from the current time, replacing later keys, as one undo step. Select the rig first if there are several. direction is degrees from the way it faces: 0 forward, 180 back. push 0 to 8, limp 0 stiff to 1 loose, scene false ignores other parts. Then use sculta_ai_animation_seek and sculta_render to look.",
+    inputSchema: {"type": "object", "properties": {"push": {"type": "number", "minimum": 0, "maximum": 8}, "direction": {"type": "number", "minimum": -180, "maximum": 180}, "limp": {"type": "number", "minimum": 0, "maximum": 1}, "seconds": {"type": "number", "minimum": 0.5, "maximum": 10}, "scene": {"type": "boolean"}}, "additionalProperties": false},
+    handler: modelTool((ctx, args) => ctx.ragdoll(args))
+  },
+  {
     name: 'sculta_phys_drop_model',
     description: 'Make rigid bodies from the visible model and drop it on a floor. mode whole: one solid piece; selected: the selected part falls onto the others; parts: every part is loose. Lengths are scene units, tilt is degrees. Replaces the physics scene; then use sculta_phys_step or sculta_phys_play, sculta_render to look, and sculta_phys_end_model to finish.',
     inputSchema: {
@@ -1611,6 +1617,19 @@ export function registerPhysicsPanel(host) {
     return box;
   }
 
+  function ragdollControls(doc) {
+    const { box, select, slider, buttons: row } = controlBox(doc, 'ragdoll', 'Ragdoll: a rigged model falls down');
+    const way = select('ragdoll-way', 'Falls', [['180', 'Backward'], ['0', 'Forward'], ['90', 'To its left'], ['-90', 'To its right']]);
+    const push = slider('ragdoll-push', 'Push', 0, 8, 1, 0.5), limp = slider('ragdoll-limp', 'Limp', 0, 1, 0.7, 0.05), seconds = slider('ragdoll-seconds', 'Seconds', 1, 10, 4, 1);
+    row([['ragdoll-btn', 'Fall down', () => {
+      const result = host.ragdoll({ direction: Number(way.value), push: Number(push.value), limp: Number(limp.value), seconds: Number(seconds.value) });
+      host.playModel();
+      running = false;
+      setStatus(`${result.limbs} limbs fell. The fall is in the animation from ${result.from.toFixed(1)} s. Undo takes it out.`);
+    }]]);
+    return box;
+  }
+
   function simControls(doc) {
     const { box, select, slider, buttons: row } = controlBox(doc, 'sim', 'Jelly, cloth and liquid');
     const kind = select('sim-kind', 'Make', [['soft', 'Jelly: the whole model'], ['soft-selected', 'Jelly: the selected part'], ['cloth', 'Cloth over the model'], ['liquid', 'Liquid poured on the model'], ['liquid-selected', 'Liquid poured on the selected part']]);
@@ -1679,7 +1698,7 @@ export function registerPhysicsPanel(host) {
     statusEl.style.fontSize = '12px';
     container.appendChild(statusEl);
 
-    if (typeof host.dropModel === 'function') for (const make of [dropControls, simControls, breakControls]) container.appendChild(make(doc));
+    if (typeof host.dropModel === 'function') for (const make of [dropControls, ragdollControls, simControls, breakControls]) container.appendChild(make(doc));
 
     // Profile picker
     const profRow = doc.createElement('div');
