@@ -225,3 +225,9 @@ node --test tests/gap20*.test.mjs
 
 - [x] ~~Measure completed preview frames during dashboard scans.~~ A transient probe records controls and preparation, animation playback, cloth and handles, editor budgets, preview geometry, skin effects, material setup and renderer submission. Discard interrupted frames and remove the probe in finally. GPU pass times, texture sampling cost and undo latency are not inferred.
 - `node --test tests/gap20*.test.mjs tests/*performance*.test.mjs` passed 67/67. Chromium `python tests/gap20-touch.py` measured five completed flange frames with 6.42 ms mean renderer submission, 0.14 ms preview geometry, 0.10 ms editor work and 0.02 ms playback on this run. Submission includes driver waits. No claims about physical Android.
+
+### Refreshed control inventory on d6097d0
+
+- [x] ~~Resolve Python helpers that build selectors from literal prefixes.~~ The audit now finds 15 additional candidate test associations without treating them as live behavior. Five audit tests passed. Reused the inventory and live resolver commands above without optional evidence files.
+- 1,857 editor controls and 260 MCP operations had source candidates. 1,104 direct registrations and 267 potential delegated registrations were observed. Four runtime probes returned three verified changes and one unchanged rejection.
+- [ ] 1,204 rows still have no literal test association. A candidate source or a contract test does not verify its intended behavior. Dynamic panels and all valid argument combinations have not been exhaustively exercised.

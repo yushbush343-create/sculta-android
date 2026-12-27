@@ -72,3 +72,13 @@ test('reject stale browser control evidence instead of crediting a different app
   assert.notEqual(result.status,0);
   assert.match(result.stderr,/control evidence/);
 });
+
+test('quality controls resolve literal helper calls without inventing behavior verification', () => {
+  const input = {tools:[],controlFields:['id','label','tag','data','ordinal'],
+    controls:[['q-uv','Inspect UVs','button',{},0],['q-not-real','Not a tool','button',{},1]]};
+  const result = spawnSync(process.execPath,['scripts/gap20-audit.mjs'],{input:JSON.stringify(input),encoding:'utf8'});
+  const [uv, unknown] = JSON.parse(result.stdout).rows;
+  assert.ok(uv.tests.includes('gap20-repair-touch.py'));
+  assert.deepEqual(uv.behavior, ['untested by this audit']);
+  assert.ok(!unknown.tests.includes('gap20-repair-touch.py'));
+});

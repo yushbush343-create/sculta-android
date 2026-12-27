@@ -70,6 +70,21 @@ function sites(type, name, keys, binding) {
 for (const dir of ['app/src/main/assets/js', 'tests']) {
   for (const file of fs.readdirSync(dir).filter((f) => /\.(m?js|py|cjs)$/.test(f))) {
     const src = fs.readFileSync(path.join(dir, file), 'utf8');
+    // Resolve simple Python helpers such as press(name) -> locator('#q-' + name).
+    // A literal call is a test reference only, never proof of an observed effect.
+    if (dir === 'tests' && file.endsWith('.py')) {
+      const helpers = [...src.matchAll(/def (\w+)\((\w+)\):\s*\w+\.locator\(['"]#([\w-]+-)['"]\s*\+\s*(\w+)\)/g)];
+      for (const [, fn, arg, prefix, used] of helpers) {
+        if (arg !== used) continue;
+        const calls = new RegExp(`\\b${fn}\\(\\s*['"]([\\w-]+)['"]\\s*\\)`, 'g');
+        for (const [, suffix] of src.matchAll(calls)) {
+          const id = prefix + suffix;
+          const r = refs.get(id) || {source:new Set(), tests:new Set()};
+          r.tests.add(file);
+          refs.set(id, r);
+        }
+      }
+    }
     if (dir !== 'tests')
       modules.set(file, {
         lines: src.split('\n'),
