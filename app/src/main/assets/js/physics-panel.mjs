@@ -1373,7 +1373,9 @@ export function registerPhysicsPanel(host) {
       if (typeof info.running === 'boolean') running = info.running;
       const summary = formatLiveBodySummary(info.scene ?? getCurrentScene());
       const suffix = summary ? ` (${summary})` : '';
-      if (info.event === 'reset') {
+      if (info.event === 'unstable') {
+        setStatus(info.message);
+      } else if (info.event === 'reset') {
         renderBodies();
         syncInspector();
         setStatus(`Reset to initial snapshot${suffix}`);

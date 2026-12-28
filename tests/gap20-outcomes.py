@@ -45,7 +45,13 @@ with sync_playwright() as p:
     assert run('phys_redo')['redone'] and scene()['seed']==seed
     print('settings, export, undo and redo passed',flush=True)
     assert run('phys_play')['running']
-    page.wait_for_timeout(400)
+    # Wait for an actual submitted step, including on loaded software renderers.
+    page.evaluate('''()=>new Promise((resolve,reject)=>{
+      const off=__gap7Physics.host.onStep(info=>{
+        if(info.event==='step' && info.stepCount>0){off();clearTimeout(timer);resolve()}
+      });
+      const timer=setTimeout(()=>{off();reject(Error('no physics step'))},15000);
+    })''')
     paused=run('phys_pause')
     assert not paused['running'] and paused['stepCount']>0,paused
     step=run('phys_step',steps=3)
@@ -98,6 +104,13 @@ with sync_playwright() as p:
     clean=run('ai_inspect_cleanup_apply',intent='Remove degenerate triangles')
     assert not clean['improved'] and page.evaluate(state)==final
     print('cleanup copy and clean input passed',flush=True)
+    page.evaluate('''()=>{const g=__gap14.view().selectedObject.geometry;g.setIndex([...g.index.array,0,0,0])}''')
+    damaged=page.evaluate(state)
+    assert run('ai_inspect_repair_plan')['changed'] and page.evaluate(state)==damaged
+    assert run('ai_inspect_repair_apply')['applied']
+    repaired=page.evaluate(state)
+    assert repaired[0]==damaged[0] and repaired[1]==damaged[1]+1 and repaired[3]==36
+    assert not run('ai_inspect_repair_apply')['applied'] and page.evaluate(state)==repaired
     presets=run('vfx_presets')
     first=presets.get('presets',presets)[0]
     run('vfx_add_preset',id=first['id'] if isinstance(first,dict) else first)
@@ -126,6 +139,7 @@ checks={
     'phys_redo':'New seed restored',
     'phys_export':'Nonempty snapshot with matching schema and expected seed',
     'vfx_tune':'Effect readback changed after explicit size setting',
+    'ai_inspect_repair_apply':'13 triangles to 12 in place, clean repeat unchanged',
     'ai_inspect_cleanup_apply':'13 triangles to 12 on a copy, clean repeat unchanged',
     'ai_physics_step_apply':'Plan unchanged, approved snapshot changed exported bodies',
 }

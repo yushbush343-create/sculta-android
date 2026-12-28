@@ -1248,15 +1248,21 @@ window.onNativeImport = async (name, mime, encoded) => {
       return;
     }
     if (ext === 'scultaproject') {
-      const raw = base64ToBytes(encoded);
-      const { isPortable, readPortable } = await import('./quality-portable.mjs');
-      const {project,bytes,media} = isPortable(raw) ? await readPortable(raw) : unpackProject(raw);
-      if (!confirmReplace('Open '+safeName+'?')) return;
-      if (media?.length) {
-        const {openProductionMediaStore} = await import('./production-media-store.mjs');
-        const store = await openProductionMediaStore();
-        try { await store.importVerified(media); } finally { store.close(); }
+      // Inspect only the prefix so ordinary projects keep their single decode path.
+      if (atob(encoded.slice(0, 8)).startsWith('SCPM1')) {
+        const { readPortable } = await import('./quality-portable.mjs');
+        const {project,bytes,media} = await readPortable(base64ToBytes(encoded));
+        if (!confirmReplace('Open '+safeName+'?')) return;
+        if (media.length) {
+          const {openProductionMediaStore} = await import('./production-media-store.mjs');
+          const store = await openProductionMediaStore();
+          try { await store.importVerified(media); } finally { store.close(); }
+        }
+        await openProject(project, bytes);
+        return;
       }
+      const {project,bytes} = unpackProject(base64ToBytes(encoded));
+      if (!confirmReplace('Open '+safeName+'?')) return;
       await openProject(project, bytes);
       return;
     }

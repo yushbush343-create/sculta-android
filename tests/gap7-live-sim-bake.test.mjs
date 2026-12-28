@@ -445,3 +445,19 @@ test('Edge cases: step clamping, rAF loop cancel on pause, bake targetId=all, an
   assert.equal(host.bake({ targetId: 'crate_1', targetKind: 'skeleton', topologyChanging: true }).ok, false);
 });
 
+
+test('editor host keeps valid speculative contact and rejects invalid scene without losing prior world', () => {
+  const host = createGap7PhysicsHost();
+  const scene = makeStarterScene();
+  scene.bodies[1].linearVelocity = [0, -600, 0];
+  host.loadScene(scene);
+  const before = host.getScene();
+  assert.ok(host.step(1).bodies[1].position[1] > 0);
+  host.loadScene(before);
+  const unsafe = makeStarterScene();
+  unsafe.bodies[1].linearVelocity = [2e7, 0, 0];
+  const saved = host.getScene();
+  assert.throws(() => host.loadScene(unsafe), /velocities/);
+  assert.deepEqual(host.getScene(), saved);
+  assert.equal(host.pause().stepCount, 0);
+});

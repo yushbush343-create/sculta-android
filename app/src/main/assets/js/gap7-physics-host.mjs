@@ -1,3 +1,4 @@
+import { guardStep } from './quality-physics.mjs';
 // Coordinator-owned bridge mounting Gap 7 Physics & Simulation panel and routing MCP tools.
 // Keeps shared-file edits to app.mjs, index.html, and mcp-editor.mjs minimal.
 
@@ -195,7 +196,7 @@ export function createGap7PhysicsHost(getViewport = () => null, onChanged = null
     if (stepCount === 0) {
       initialSnapshot = snapshotScene(scene);
     }
-    world.stepN(steps);
+    guardStep(world, steps, {count:true});
     stepCount = world.stepCount;
     scene = syncWorldToScene(world, scene);
     syncViewportBodies(getViewport, scene, poser);
@@ -212,6 +213,9 @@ export function createGap7PhysicsHost(getViewport = () => null, onChanged = null
   }
 
   function loadScene(nextScene, opts = {}) {
+    // Validate the complete solver state before stopping playback or clearing undo.
+    const candidate = restoreScene(nextScene);
+    const nextWorld = createWorldFromPhysicsScene(candidate, surface);
     stopLoop();
     if (opts?.recordUndo === true) {
       undoStack.push(snapshotScene(scene));
@@ -221,9 +225,9 @@ export function createGap7PhysicsHost(getViewport = () => null, onChanged = null
       undoStack.length = 0;
       redoStack.length = 0;
     }
-    scene = restoreScene(nextScene);
+    scene = candidate;
     initialSnapshot = snapshotScene(scene);
-    world = createWorldFromPhysicsScene(scene, surface);
+    world = nextWorld;
     stepCount = 0;
     syncViewportBodies(getViewport, scene, poser);
     if (!opts?.silent && typeof onChanged === 'function') onChanged();
@@ -345,7 +349,9 @@ export function createGap7PhysicsHost(getViewport = () => null, onChanged = null
           const ts = typeof now === 'number' && Number.isFinite(now) ? now : Date.now();
           const frameDt = lastFrameTime == null ? world.fixedDt : Math.min(0.1, Math.max(0, (ts - lastFrameTime) / 1000));
           lastFrameTime = ts;
-          const r = world.step(frameDt > 0 ? frameDt : world.fixedDt);
+          let r;
+          try { r = guardStep(world, frameDt > 0 ? frameDt : world.fixedDt); }
+          catch (error) { stopLoop(); notifyListeners({event:'unstable',stepCount,running:false,message:error.message}); return; }
           if (r.steps > 0) {
             stepCount = world.stepCount;
             scene = syncWorldToScene(world, scene);
@@ -372,7 +378,8 @@ export function createGap7PhysicsHost(getViewport = () => null, onChanged = null
         loopKind = 'interval';
         loopHandle = setInterval(() => {
           if (!running) return;
-          stepFixedCount(1);
+          try { stepFixedCount(1); }
+          catch (error) { stopLoop(); notifyListeners({event:'unstable',stepCount,running:false,message:error.message}); }
         }, intervalMs);
         if (typeof loopHandle?.unref === 'function') loopHandle.unref();
       }
