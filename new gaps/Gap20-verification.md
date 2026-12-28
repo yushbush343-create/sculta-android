@@ -369,3 +369,5 @@ Everything here ran in a Linux container. No phone, Roblox Studio, AI model or p
   - Mean brightness now differs from Blender by -1.1% to +0.9%, with correlation 0.9975 or higher on 5 by 5 averages.
   - Unresolved: Sculta is noisier than Cycles at equal samples. Sculta's skin scattering has no match in the script, so the skin scenes compare plain skin color only. Point, spot and area lights, textures, hair and full characters were not compared. No specialist tool other than Blender was used.
 - [ ] **60 Release gate, partial.** Debug and release build with Android build-tools 35.0.0. 31 Java unit tests pass. Both APKs pass `zipalign -c -P 16 4`, open `dev.sculta.mobile.MainActivity`, and hold all 827 assets, byte for byte the same as the source tree. The debug APK has a valid v2 signature. The release APK is unsigned because no key is available here. No earlier signed APK or GitHub release exists to test an upgrade against; the version is still 0.4.3 (7), so raise the code before the next release. The APK was not installed on a device.
+
+Full check on the merged branch: 3,340 pass, 0 fail, 1 skipped (Luau is not installed).
