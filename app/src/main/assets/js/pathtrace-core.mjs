@@ -121,10 +121,11 @@ export function sampleSubsurfaceExit(scene,s,rng){
 function spatialDirect(scene,s,wo,rng){
  const a=Math.min(1,Math.max(0,s.m.subsurface??0))*(1-s.m.metalness)*(1-(s.m.transmission??0));
  if(!(a>0&&s.m.subsurfaceRadius>0))return direct(scene,s,wo,rng);
- const exit=sampleSubsurfaceExit(scene,s,rng);const ordinary=direct(scene,{...s,m:{...s.m,subsurface:0}},wo,rng);
- if(!exit)return ordinary;
+ const exit=sampleSubsurfaceExit(scene,s,rng);if(!exit)return direct(scene,{...s,m:{...s.m,subsurface:0}},wo,rng);
+ // A black tint removes the scattered share of the diffuse light and keeps the shine whole.
+ const ordinary=direct(scene,{...s,m:{...s.m,subsurfaceColor:[0,0,0]}},wo,rng);
  const tint=s.m.subsurfaceColor??[1,.5,.35],diff={...exit,m:{...exit.m,subsurface:0,baseColor:prod(exit.m.baseColor,tint),metalness:0,transmission:0,roughness:1}};
- return add(mul(ordinary,1-a),mul(direct(scene,diff,diff.n,rng),a));
+ return add(ordinary,mul(direct(scene,diff,diff.n,rng),a));
 }
 function buildEnvironmentDistribution(scene){
  const map=scene.environmentMap;if(!map)return null;const {width,height}=map;if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width*height>4194304)throw Error('Invalid HDR environment dimensions');

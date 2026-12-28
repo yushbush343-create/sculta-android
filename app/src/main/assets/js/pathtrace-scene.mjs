@@ -40,8 +40,10 @@ export function snapshotTraceScene(scene,camera,{root=null,includeFloor=null,tra
  const id=materials.length;materials.push(out);matIds.set(m,id);return id;
  }
  function visible(o){for(let v=o;v;v=v.parent)if(v.visible===false||v.userData?.componentOverlay)return false;return true}
+ // A hidden object keeps its number, so an ID mask stays on its object when another one hides mid-film.
+ function hidden(o){for(let v=o;v;v=v.parent)if(v.userData?.componentOverlay)return false;return !visible(o)}
  function mesh(o){
- if(!o.isMesh||!visible(o)||!o.geometry?.attributes?.position)return;
+ if(!o.isMesh||!o.geometry?.attributes?.position)return;if(hidden(o))objectId+=o.isInstancedMesh?o.count:1;if(!visible(o))return;
  const geom=o.geometry,pos=geom.attributes.position,normal=geom.attributes.normal,uv=geom.attributes.uv,col=geom.attributes.color,index=geom.index;
  const limit=index?.count??pos.count,drawStart=geom.drawRange?.start??0,drawEnd=Math.min(limit,drawStart+(geom.drawRange?.count??limit));
  const groups=Array.isArray(o.material)?geom.groups:[{start:0,count:limit,materialIndex:0}];if(!groups.length)return;
@@ -66,7 +68,7 @@ export function snapshotTraceScene(scene,camera,{root=null,includeFloor=null,tra
  }}
  const meshes=root??scene;meshes.traverse(mesh);if(includeFloor&&includeFloor!==meshes)mesh(includeFloor);
  let env=color(scene.background,[0,0,0]).map(v=>v*.15);const environmentMap=scene.environment?.mapping===T.EquirectangularReflectionMapping?texture(scene.environment):null; if(scene.environment&&!environmentMap)warnings.push('Only equirectangular environment maps supported in CPU path tracing.');
- scene.traverse(o=>{if(!o.isLight||!visible(o))return;const c=color(o.color).map(v=>v*o.intensity);
+ scene.traverse(o=>{if(o.isRectAreaLight&&hidden(o))objectId++;if(!o.isLight||!visible(o))return;const c=color(o.color).map(v=>v*o.intensity);
  if(o.isDirectionalLight){const from=o.getWorldPosition(new T.Vector3()),to=o.target.getWorldPosition(new T.Vector3());lights.push({type:'directional',direction:array(from.sub(to).normalize()),color:c})}
  else if(o.isSpotLight){const from=o.getWorldPosition(new T.Vector3()),to=o.target.getWorldPosition(new T.Vector3());lights.push({type:'spot',position:array(from),direction:array(to.sub(from).normalize()),angle:o.angle,penumbra:o.penumbra,color:c})}else if(o.isPointLight)lights.push({type:'point',position:array(o.getWorldPosition(new T.Vector3())),color:c});
  else if(o.isAmbientLight||o.isHemisphereLight)env=env.map((v,i)=>v+c[i]*.15);

@@ -44,6 +44,24 @@ function unpack(m,hit){
 }
 const ggx=(c,a)=>a*a/(PI*(c*c*(a*a-1)+1)**2);
 const smith=(c,a)=>c>EPS?2*c/(c+Math.sqrt(a*a+(1-a*a)*c*c)):0;
+// Share of white light one rough GGX bounce keeps, by view angle and roughness. The rest
+// bounces between microfacets; metals add it back (Turquin 2019) or they render too dark.
+const KEPT=16;let keptTable=null;
+function keptLight(co,rough){
+ if(!keptTable){
+  keptTable=new Float32Array(KEPT*KEPT);
+  for(let j=0;j<KEPT;j++)for(let i=0;i<KEPT;i++){
+   const a=Math.max(.001,(j/(KEPT-1))**2),c=Math.max(.01,i/(KEPT-1)),s=Math.sqrt(1-c*c);let sum=0;
+   for(let u=0;u<24;u++)for(let v=0;v<24;v++){
+    const x=(u+.5)/24,ch=Math.sqrt((1-x)/(1+(a*a-1)*x)),oh=s*Math.sqrt(1-ch*ch)*Math.cos(2*PI*(v+.5)/24)+c*ch,ci=2*oh*ch-c;
+    if(oh>EPS&&ci>EPS)sum+=smith(c,a)*smith(ci,a)*oh/(c*ch);
+   }
+   keptTable[j*KEPT+i]=sum/576;
+  }
+ }
+ const x=clamp(co)*(KEPT-1),y=rough*(KEPT-1),i=Math.min(KEPT-2,Math.floor(x)),j=Math.min(KEPT-2,Math.floor(y)),fx=x-i,fy=y-j,k=j*KEPT+i;
+ return (keptTable[k]*(1-fx)+keptTable[k+1]*fx)*(1-fy)+(keptTable[k+KEPT]*(1-fx)+keptTable[k+KEPT+1]*fx)*fy;
+}
 const schlick=(f,c)=>f+(1-f)*(1-clamp(c))**5;
 const zero=()=>({f:[0,0,0],pdf:0});
 // NDF sampling, rejected back-facing samples contribute zero (no retry bias).
@@ -57,8 +75,8 @@ export function evalBSDF(material,N,wo,wi,hit={}){
   const h=norm(add(wo,wi)),ch=dot(N,h),oh=dot(wo,h);
   if(ch<=EPS||oh<=EPS)return {f,pdf};
   const F=fresnelDielectric(oh,m.etaI,m.etaT),D=ggx(ch,m.alpha),G=smith(co,m.alpha)*smith(ci,m.alpha);
-  const scale=D*G/(4*co*ci);
-  f=f.map((v,i)=>v+scale*(m.metal*schlick(m.color[i],oh)+(1-m.metal)*F));
+  const scale=D*G/(4*co*ci),lost=m.metal?1/keptLight(co,m.rough)-1:0;
+  f=f.map((v,i)=>v+scale*(m.metal*schlick(m.color[i],oh)*(1+m.color[i]*lost)+(1-m.metal)*F));
   const reflectProb=m.trans>0?F:1;
   pdf+=(m.pm+m.pg*reflectProb)*D*ch/(4*oh);
  }else if(m.trans>0&&m.rough>.002){
@@ -69,7 +87,8 @@ export function evalBSDF(material,N,wo,wi,hit={}){
   const jac=m.eta*m.eta*Math.abs(ih)/(denom*denom);
   // Radiance convention: the eta^2 radiance scale cancels BTDF's eta^2.
   const value=m.trans*(1-F)*D*G*Math.abs(oh*ih)/(co*a*denom*denom);
-  f=[value,value,value];pdf=m.pg*(1-F)*D*ch*jac;
+  // A solid is crossed twice, so each surface takes the square root of its color.
+  f=m.color.map(v=>value*Math.sqrt(v));pdf=m.pg*(1-F)*D*ch*jac;
  }
  return {f,pdf};
 }
@@ -87,7 +106,7 @@ export function sampleBSDF(material,N,wo,rng,hit={}){
    direction=transmission?refract(wo,h,1/m.eta):reflect(wo,h);
    if(!direction||dot(N,direction)*(transmission?-1:1)<=EPS)return null;
    if(smooth){
-     if(transmission)return {direction,weight:[1,1,1].map(()=>m.trans/Math.max(EPS,m.pg*m.eta*m.eta)),pdf:m.pg*(1-F),delta:true,transmission};
+     if(transmission)return {direction,weight:m.color.map(v=>m.trans*Math.sqrt(v)/Math.max(EPS,m.pg*m.eta*m.eta)),pdf:m.pg*(1-F),delta:true,transmission};
      // Both delta reflection lobes produce the same direction.
      const pdf=m.pm+m.pg*(m.trans>0?F:1);
      return {direction,weight:m.color.map(v=>(m.metal*schlick(v,oh)+(1-m.metal)*F)/Math.max(EPS,pdf)),pdf,delta:true,transmission:false};

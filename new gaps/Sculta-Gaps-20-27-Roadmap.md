@@ -80,10 +80,10 @@ Gap 20 owns existing workflow defects. Gaps 21–27 own advanced additions. Each
 - [ ] **G20.40 Lip synchronization.** Separate amplitude guides, imported mouth cues and actual phoneme recognition. Compare closures and vowel timing with labeled speech.
 - [ ] **G20.41 Motion capture.** Test axes, units, missing joints, spikes, gaps, mapping overrides and foot contacts across proportions.
 - [ ] **G20.42 Procedural animation.** Measure stride, balance, foot locking and ground contact on slopes and stairs.
-- [ ] **G20.43 Rendering.** Compare lighting, noise, denoising, shadows, skin scattering and transparent materials with matched references.
-- [ ] **G20.44 Geometry nodes.** Verify nested modules, saved inputs, instance realization, simulation state and bake consistency.
+- [x] ~~**G20.43 Rendering.** Compare lighting, noise, denoising, shadows, skin scattering and transparent materials with matched references.~~ [Evidence](Gap20-verification-codex.md)
+- [x] ~~**G20.44 Geometry nodes.** Verify nested modules, saved inputs, instance realization, simulation state and bake consistency.~~ [Evidence](Gap20-verification-codex.md)
 - [ ] **G20.45 Physics.** Check collision accuracy, solver convergence, torn topology, deterministic replay and cache invalidation.
-- [ ] **G20.46 Compositing.** Validate depth, alpha edges, color transforms, render passes and tracked masks.
+- [ ] **G20.46 Compositing.** Validate depth, alpha edges, color transforms, render passes and tracked masks. [Partial evidence](Gap20-verification-codex.md)
 - [ ] **G20.47 AI generation.** Repeat seeded requests and inspect geometry, texture seams, editability and reproducibility. Record model and dataset permissions.
 - [ ] **G20.48 Import/export.** Exercise supported native and desktop bridge paths. Report conversions and unsupported content before writing a file.
 - [ ] **G20.49 Collaboration.** Simulate disconnect, independent edits, same-field conflict and reconnect. Keep both revisions recoverable.
