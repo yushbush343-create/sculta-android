@@ -118,6 +118,14 @@ test('voxel quads create a fresh cage from a closed concave source and refuse an
  assert.throws(()=>voxelQuadCage(new PlaneGeometry(2,2)),/closed solid/i);
 });
 
+test('voxel quads accept a dense source up to the advertised triangle limit',async()=>{
+ const {TorusGeometry}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
+ const {voxelQuadCage}=await import('../app/src/main/assets/js/voxel-quad-cage.mjs');
+ const geometry=new TorusGeometry(1,.4,50,100);
+ assert.equal(geometry.index.count/3,10000);
+ assert.equal(voxelQuadCage(geometry,{cells:24}).faces.length,1676);
+});
+
 test('voxel quad density changes cage resolution while rejecting grids over the preview cap',async()=>{
  const {TorusGeometry,BoxGeometry}=await import('../app/src/main/assets/vendor/three/build/three.module.js');
  const {voxelQuadCage}=await import('../app/src/main/assets/js/voxel-quad-cage.mjs');
@@ -414,7 +422,7 @@ test('the voxel cage refuses a body with separate fingers and leaves it untouche
  const {voxelQuadCage}=await import('../app/src/main/assets/js/voxel-quad-cage.mjs');
  const b=createCharacter({hair:{strands:1}}).meshes[0],g=new BufferGeometry(),before=b.positions.slice();
  g.setAttribute('position',new BufferAttribute(b.positions,3));g.setIndex(new BufferAttribute(b.indices,1));
- for(const cells of [36,64]) assert.throws(()=>voxelQuadCage(g,{cells}),/coarser voxel size/);
+ for(const cells of [36,64]) assert.throws(()=>voxelQuadCage(g,{cells}),/different grid density/);
  assert.deepEqual(g.attributes.position.array,before);
  assert.throws(()=>voxelQuadCage(new BoxGeometry(2,1,.7),{cells:64}),/quad budget/i);
 });

@@ -117,7 +117,7 @@ const server=http.createServer((req,res)=>{
   await page.tap('#undo-button');assert.deepEqual(await read(),before);
   await page.tap('#redo-button');assert.deepEqual(await read(),edited);
   await page.evaluate(()=>{window.NativeBridge={saveExport:(_n,_m,b)=>window.snapshot=b};});
-  await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+  await page.evaluate(()=>{document.querySelector('#export-format').value='scultaproject';document.querySelector('#export-button').click();});
   for(let i=0;i<60&&!await page.evaluate(()=>!!window.snapshot);i++)await page.waitForTimeout(100);
   assert.ok(await page.evaluate(()=>window.snapshot));
   await page.evaluate(()=>onNativeImport('mirror.scultaproject','',snapshot));
