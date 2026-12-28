@@ -101,6 +101,9 @@ export function createWorld(J, config, {captureContacts=false,captureContactMoti
   const iface = new J.JoltInterface(js);
   const system = iface.GetPhysicsSystem(), bodies = system.GetBodyInterface();
   system.SetGravity(new J.Vec3(...cfg.gravity));
+  const tuning = system.GetPhysicsSettings();
+  tuning.mPenetrationSlop = .002; // Jolt leaves 2 cm by default, which shows on small objects
+  system.SetPhysicsSettings(tuning);
   const live = new Map(), definitions = new Map();
   const motion = { static: J.EMotionType_Static, dynamic: J.EMotionType_Dynamic, kinematic: J.EMotionType_Kinematic };
   for (const b of cfg.bodies) {
@@ -116,6 +119,7 @@ export function createWorld(J, config, {captureContacts=false,captureContactMoti
     s.mFriction = b.friction;
     s.mRestitution = b.restitution;
     if (b.motion === 'dynamic') {
+      s.mMotionQuality = J.EMotionQuality_LinearCast; // a fast body does not pass through a thin wall
       s.mOverrideMassProperties = J.EOverrideMassProperties_CalculateInertia;
       s.mMassPropertiesOverride.mMass = b.mass;
     }

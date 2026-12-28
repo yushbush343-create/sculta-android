@@ -142,6 +142,21 @@ function push(part,ix,points,side,least,clear,depth,count){
   part.normals=smoothNormals(q,part.indices);
 }
 
+// A few skin points ringed by covered ones, as in an armpit, are covered too. Left in, they come through once the joint bends.
+function fillHoles(cover,{rows,indices}){
+  const next=new Map();
+  for(let i=0;i<indices.length;i+=3) for(let k=0;k<3;k++){
+    const a=rows[indices[i+k]];
+    if(!cover.has(a)) next.set(a,(next.get(a)??new Set()).add(rows[indices[i+(k+1)%3]]).add(rows[indices[i+(k+2)%3]]));
+  }
+  const seen=new Set();
+  for(const row of next.keys()) if(!seen.has(row)){
+    const hole=[row];seen.add(row);
+    for(const a of hole) for(const b of next.get(a)) if(!cover.has(b)&&!seen.has(b)){seen.add(b);hole.push(b);}
+    if(hole.length<=8) for(const a of hole) cover.add(a);
+  }
+}
+
 // Cloth only clears the skin at its own points, so a coarse face, or a layer sunk under another, can let skin through.
 // Push those faces out again from every skin point that shows.
 function clearSkin(parts,body,hidden,unit){
@@ -292,6 +307,7 @@ export function dressHuman(spec,shape,body,skull){
       if(!cover.has(row)&&y<top&&y>top-.15*scale&&Math.abs(x)<.3*scale&&under(x,y,z)&&under(x,y+.01*scale,z)) cover.add(row);
     });
   }
+  if(cover.size) fillHoles(cover,body);
   const hidden=[];
   if(cover.size) for(let i=0;i<body.indices.length;i+=3) if([0,1,2].every(k=>cover.has(body.rows[body.indices[i+k]]))) hidden.push(i/3);
   clearSkin(parts.filter(p=>p.kind!=='hair'&&p.kind!=='hat'),body,hidden,shape.unit);

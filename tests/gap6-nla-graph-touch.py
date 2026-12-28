@@ -91,6 +91,19 @@ try:
         page.wait_for_function("()=>window.heard.includes('clap')&&window.heard.includes('beat')")
         page.tap('#animation-stop')
         assert not nla.evaluate('el => el.open')
+
+        # Without looping, the last tick arrives already stopped: an event on the final frame is still announced, once.
+        page.evaluate('''()=>{const n=document.querySelector('#nla-panel');n.open=true}''')
+        box('time').fill(str(end)); box('time').blur()
+        nla.get_by_label('Marker name').fill('finish')
+        tap('Add marker at time')
+        tap('Play on timeline')
+        page.evaluate("()=>{document.getElementById('face-loop').checked=false;window.heard=[];}")
+        page.fill('#animation-time', '0')
+        page.evaluate("()=>document.getElementById('animation-play').click()")
+        page.wait_for_function("()=>window.heard.includes('finish')")
+        page.wait_for_timeout(300)
+        assert page.evaluate("()=>window.heard.filter(n=>n==='finish').length") == 1
         assert not errors, errors
         print('PASS: graph-baked clip on the timeline with matching motion, events with the panel closed')
         browser.close()
