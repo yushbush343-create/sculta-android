@@ -174,3 +174,31 @@ test('a result over budget is thinned while staying closed, or refused',async()=
   await assert.rejects(runFittedRemesh(engine,[knot],64,1000,true),/without losing detail/);
   const flat=runRemesh(engine,[part],16,20000);assert.equal(restoreDetail([part],flat,.1),flat);
 });
+
+// Position and index data of one mesh in a bundled model.
+async function bundled(name){
+  const b=await readFile(new URL(`../app/src/main/assets/models/${name}.glb`,import.meta.url)),size=b.readUInt32LE(12),doc=JSON.parse(b.subarray(20,20+size)),bin=b.subarray(28+size),positions=[],indices=[];
+  const read=(id,n)=>{const a=doc.accessors[id],v=doc.bufferViews[a.bufferView],wide={5126:4,5125:4,5123:2}[a.componentType],at=(v.byteOffset??0)+(a.byteOffset??0),step=v.byteStride??n*wide;
+    return Array.from({length:a.count*n},(_,i)=>{const o=at+Math.floor(i/n)*step+i%n*wide;return a.componentType===5126?bin.readFloatLE(o):wide===4?bin.readUInt32LE(o):bin.readUInt16LE(o);});};
+  for(const p of doc.meshes[0].primitives){const base=positions.length/3;positions.push(...read(p.attributes.POSITION,3));indices.push(...read(p.indices,1).map(i=>i+base));}
+  return {positions:new Float32Array(positions),indices:new Uint32Array(indices)};
+}
+test('open shells, loose pieces and thin sheets are rebuilt as closed solids',async()=>{
+  const open=box();open.indices=Array.from(open.indices).slice(6);
+  const capped=runRemesh(engine,[open],40,20000,true,{detail:true});checkSurface(capped);
+  assert.ok(capped.closed&&Math.abs(capped.volume-8)<.25,`${capped.volume}`);
+  assert.equal(runRemesh(engine,[box()],40,20000).closed,undefined);
+  // One mesh made of a block and a loose block.
+  const [a,b]=[box(),box(5)],loose={positions:new Float32Array([...a.positions,...b.positions]),indices:[...a.indices,...Array.from(b.indices,i=>i+a.positions.length/3)]};
+  const two=runRemesh(engine,[loose],40,20000,true,{detail:true});checkSurface(two);assert.ok(Math.abs(two.volume-16)<.8,`${two.volume}`);
+  // A bent sheet has no inside, so it gets a thickness instead of vanishing or flattening.
+  const sheet=runRemesh(engine,[{positions:new Float32Array([-1,-1,0,1,-1,0,1,1,0,-1,1,0,1,-1,1,1,1,1]),indices:[0,1,2,0,2,3,1,4,5,1,5,2]}],24,20000,true,{detail:true});
+  checkSurface(sheet);assert.ok(sheet.volume>.3&&sheet.volume<1.2,`${sheet.volume}`);
+});
+test('the bundled castle and fridge remesh on coarse and finest grids',async()=>{
+  const castle=await bundled('medieval-castle');
+  for(const [part,cells] of [[castle,24],[castle,128],[await bundled('kitchen-fridge'),40]]){
+    const mesh=await runFittedRemesh(engine,[part],cells,80000,true,{detail:true});
+    checkSurface(mesh);assert.ok(mesh.closed&&mesh.indices.length/3<=80000);
+  }
+});

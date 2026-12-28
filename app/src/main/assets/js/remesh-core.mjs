@@ -1,4 +1,5 @@
 import {fitSparseTriangleBudget} from './sparse-adaptive-density.mjs';
+import {closeSurface} from './remesh-close.mjs';
 import {createSurfaceProjection,nearestSurfacePlane,transferRegions} from './region-transfer.mjs';
 
 // Standard remeshing runs in the engine, so it can go finer than the pure-JS sparse preview.
@@ -134,10 +135,11 @@ function decode(bytes, plan, scale, count) {
 
 // Voxel surfaces round off edges. Slide each vertex back to the original surface, at most
 // `reach`, and undo any move that would fold or collapse a triangle.
-export function restoreDetail(parts,output,reach){
+export function restoreDetail(parts,output,reach,keep=()=>false){
   const {positions:p,indices:t}=output,from=p.slice(),context=createSurfaceProjection(parts);
   const normal=(q,i)=>{const [a,b,c]=[t[i]*3,t[i+1]*3,t[i+2]*3],u=[0,1,2].map(k=>q[b+k]-q[a+k]),v=[0,1,2].map(k=>q[c+k]-q[a+k]);return [u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];};
   for(let i=0;i<p.length;i+=3){
+    if(keep(from[i],from[i+1],from[i+2]))continue;
     const hit=nearestSurfacePlane(context,from.subarray(i,i+3),reach);
     if(hit)p.set(hit.point,i);
   }
@@ -157,7 +159,19 @@ export function restoreDetail(parts,output,reach){
 }
 
 export function runRemesh(engine, parts, resolution, budget, preserve=false, {transport='auto',detail=false,raw=false}={}) {
-  const plan = planRemesh(parts,resolution,budget);
+  const plan=planRemesh(parts,resolution,budget),options={transport,detail,raw};
+  try{return remeshSolid(engine,parts,resolution,budget,preserve,options,plan);}
+  catch(error){
+    // Results that only miss the budget are fine as they are. Everything else gets one try as a rebuilt solid.
+    if(error.budget)throw error;
+    let closed=closeSurface(parts,plan);
+    // The engine reads at most 200,000 triangles, so close on a slightly wider grid when needed.
+    const count=closed.indices.length/3;
+    if(count>190000)closed=closeSurface(parts,{...plan,voxel:plan.voxel*Math.sqrt(count/175000)});
+    return {...remeshSolid(engine,[closed],resolution,budget,false,options,plan,{parts,slab:closed.slab}),closed:true};
+  }
+}
+function remeshSolid(engine,parts,resolution,budget,preserve,{transport,detail,raw},plan,open=null){
   if(!['auto','glb','obj'].includes(transport))throw Error('Unsupported remesh transport.');
   // Auto preserves the older text semantics on geometry where normalization
   // needs Float64 precision (thin, off-centre or arbitrarily scaled meshes).
@@ -180,29 +194,30 @@ export function runRemesh(engine, parts, resolution, budget, preserve=false, {tr
       expression += i ? ' | union('+load+')' : load;
     });
     let start=performance.now();
-    const source = session.eval('body = '+expression,{strict:true}).parts.body;
+    // A rebuilt solid is closed; strict loading would still refuse separate pieces whose boxes overlap.
+    const source = session.eval('body = '+expression,{strict:!open}).parts.body;
     boundary.sourceEvalMs=performance.now()-start;sourceLoaded=true;
-    if (!source.watertight || source.components !== 1 || !(source.volume>0))
+    if (!source.watertight || source.components !== 1 && (!open||open.parts.length>1) || !(source.volume>0))
       throw Error('Use closed, overlapping solids that form one connected part.');
     start=performance.now();
-    const stats = session.eval('body = body | remesh(voxel_size='+(2/resolution)+')',{strict:true}).parts.body;
+    const stats = session.eval('body = body | remesh(voxel_size='+(2/resolution)+')',{strict:!open}).parts.body;
     boundary.remeshEvalMs=performance.now()-start;
-    if (!stats.watertight || stats.components !== 1 || !stats.consistent_winding ||
+    if (!stats.watertight || stats.components !== 1 && (!open||open.parts.length>1) || !stats.consistent_winding ||
         stats.non_manifold_edges || stats.non_manifold_verts || stats.degenerate_faces ||
         !stats.tris || !(stats.volume>0)) throw Error('Invalid surface. Try another density.');
-    if (stats.tris > (raw?RAW_TRIANGLES:budget)) throw Error(stats.tris+' triangles exceed the budget. Choose a coarser grid.');
+    if (stats.tris > (raw?RAW_TRIANGLES:budget)) throw Object.assign(Error(stats.tris+' triangles exceed the budget. Choose a coarser grid.'),{budget:true});
     const scale = plan.span/2 * (preserve ? Math.cbrt(source.volume/stats.volume) : 1);
     start=performance.now();const outBytes=session.exportSceneBytes('obj');boundary.outputBytes=outBytes.byteLength;
     const output=decode(outBytes,plan,scale,stats.tris);boundary.decodeMs=performance.now()-start;
     let volume=stats.volume*scale**3;
-    if(detail){restoreDetail(parts,output,plan.voxel*1.5);volume=meshVolume(output);}
-    if(!raw)transferRegions(parts,output);
+    if(detail){restoreDetail(open?.parts??parts,output,plan.voxel*1.5,open?.slab);volume=meshVolume(output);}
+    if(!raw)transferRegions(open?.parts??parts,output);
     return {...output,
-      volume, originalVolume:source.volume*(plan.span/2)**3,boundary};
+      volume, originalVolume:open?volume:source.volume*(plan.span/2)**3,boundary};
   } catch(error) {
     // Auto transport safely retries legacy OBJ in a new isolated session.
     // Existing topology and budget errors remain governed by identical checks.
-    if(transport==='auto'&&selected==='glb'&&!sourceLoaded)return runRemesh(engine,parts,resolution,budget,preserve,{transport:'obj',detail,raw});
+    if(transport==='auto'&&selected==='glb'&&!sourceLoaded)return remeshSolid(engine,parts,resolution,budget,preserve,{transport:'obj',detail,raw},plan,open);
     throw error;
   } finally {
     session.free();

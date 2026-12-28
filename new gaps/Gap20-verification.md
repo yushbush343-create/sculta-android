@@ -371,3 +371,13 @@ Everything here ran in a Linux container. No phone, Roblox Studio, AI model or p
 - [ ] **60 Release gate, partial.** Debug and release build with Android build-tools 35.0.0. 31 Java unit tests pass. Both APKs pass `zipalign -c -P 16 4`, open `dev.sculta.mobile.MainActivity`, and hold all 827 assets, byte for byte the same as the source tree. The debug APK has a valid v2 signature. The release APK is unsigned because no key is available here. No earlier signed APK or GitHub release exists to test an upgrade against; the version is still 0.4.3 (7), so raise the code before the next release. The APK was not installed on a device.
 
 Full check on the merged branch: 3,340 pass, 0 fail, 1 skipped (Luau is not installed).
+
+### First phone report: voxel remesh refused the bundled Castle
+
+The debug APK started on the owner's phone. Voxel remesh stopped with "non-manifold result" (1,177 open edges) on the library Castle at 128 cells.
+
+- [x] Cause: Standard remesh accepted closed, single-piece solids only. At 64 cells, 5 of the 58 library models passed (first mesh of each).
+- [x] Fixed: `remesh-close.mjs` rebuilds open, overlapping or loose shells as closed solids when the direct route fails. All 58 pass at 64 cells. Castle passes at 40, 64, 96 and 128 cells; at 128 it is thinned from 92,636 to 80,000 triangles.
+- [x] `tests/remesh.test.mjs` covers an open box, loose blocks, a bent sheet, Castle and the fridge. `tests/remesh-open-touch.py` adds Castle, previews at 128, applies and undoes by touch.
+- [ ] At 128 cells some models still need more than 80,000 triangles and are refused with advice to use a coarser grid. Parts thinner than about one cell, such as Castle's flags, vanish or leave small loose bits. Colors that come from a texture are lost, as before.
+- [ ] The fixed build has not been run on the phone.
