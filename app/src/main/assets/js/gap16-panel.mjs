@@ -188,7 +188,7 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
  }
  // The source is a provenance/hash link, separate from material/mesh overrides.
  // Relinking restores availability for rebuild, not destructive replacement of edited geometry.
- async function gatherSources(projectBytes){
+ function neededSources(projectBytes){
    const project=unpackProject(projectBytes).project,names=new Set(scriptSourceNames(project.script)),required=new Map();
    view()?.modelRoot?.traverse(object=>{
      const link=sceneMetadataFor(object)?.linkedAsset;
@@ -196,16 +196,30 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
      if(required.has(link.label)&&required.get(link.label).sha256!==link.sha256)throw Error('Conflicting linked resource hashes: '+link.label);
      required.set(link.label,link);names.add(link.label);
    });
-   const store=await sources(),assets=[];
-   for(const name of names){
+   return [...names].map(name=>({name,link:required.get(name)}));
+ }
+ async function gatherSources(projectBytes){
+   const needed=neededSources(projectBytes),store=await sources(),assets=[];
+   for(const {name,link} of needed){
      const value=await store.get(name);
      if(!value)throw Error('Missing source '+name+'. Import the exact original resource before bundling.');
-     if(required.has(name)&&await linkedAssetStatus(required.get(name),()=>value)!=='available')throw Error('Source hash mismatch for '+name+'. Relink the exact original.');
+     if(link&&await linkedAssetStatus(link,()=>value)!=='available')throw Error('Source hash mismatch for '+name+'. Relink the exact original.');
      assets.push({label:name,bytes:value});
    }
    return assets;
  }
  async function gatherPinnedSources(bytes){return externalPinsInProject(bytes).length?gatherExternalPins(bytes,(await externalStore()).get):[];}
+ /** Every file the project needs besides itself: available, missing or mismatch (the stored copy changed). */
+ async function dependencies(projectBytes){
+   const store=await sources(),rows=[],pins=externalPinsInProject(projectBytes);
+   for(const {name,link} of neededSources(projectBytes)){
+     const read=()=>store.get(name);
+     rows.push({name,kind:'mesh resource',status:link?await linkedAssetStatus(link,read):await read()?'available':'missing'});
+   }
+   const read=pins.length?(await externalStore()).get:null;
+   for(const pin of new Map(pins.map(p=>[p.sha256,p])).values())rows.push({name:pin.label,kind:'linked project',status:await externalProjectStatus(pin,read)});
+   return rows;
+ }
  panel.append(bar(sourceSelect,button('gap16-source-refresh','Refresh sources',()=>work(listSources))),bar(
   button('gap16-source-link','Link selected',()=>work(async()=>{
     const name=sourceSelect.value;if(!name)throw Error('Select a local imported source.');
@@ -734,7 +748,7 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
  // Read-only, so no work() lock: gap17 reopens this panel while startup is still busy.
  panel.ontoggle=()=>{if(panel.open){refresh();list().then(listSources).catch(error=>{notify(error.message,true);historyStatus.textContent=error.message;});}};
  const observer=new MutationObserver(refresh);observer.observe(host,{childList:true,subtree:true});
- return {refresh,onBundleImport,onExternalProjectImport,async saveAddonVersion(note,guard,signal){
+ return {refresh,onBundleImport,restoreBundle,dependencies,collect:async bytes=>({assets:await gatherSources(bytes),pins:await gatherPinnedSources(bytes)}),onExternalProjectImport,async saveAddonVersion(note,guard,signal){
   if(running||busy())throw Error('Wait for the active project operation.');
   running=true;try{return await saveVersion(note,{guard,signal});}finally{running=false;}
  },dispose(){observer.disconnect();disconnect();panel.remove();storePromise?.then(store=>store.close()).catch(()=>{});sourcePromise?.then(store=>store.close()).catch(()=>{});externalStorePromise?.then(store=>store.close()).catch(()=>{});}};
