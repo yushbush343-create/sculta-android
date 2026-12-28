@@ -161,7 +161,7 @@ export function bindEffects(view,checkpoint,busy,setBusy,save){
   window.addEventListener('sculta-native-pause',stop);
   live.onclick=async()=>{
     if(busy())return;stop();
-    const owner=view(),model=owner?.modelRoot,mesh=meshes(root).get(o.target);
+    const owner=view(),model=owner?.modelRoot,mesh=meshes(root).get(o?.target);
     if(!owner||root!==model||!mesh){status('Choose a scene mesh.');return;}
     if(owner.sculptStroke||owner.weights||owner.paint||owner.retopo){status('Finish active edits before previewing.');return;}
     const controller=new AbortController();previewAbort=controller;

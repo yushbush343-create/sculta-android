@@ -473,7 +473,7 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
    const {server,ownerToken}=createSyncSession(nodes,{requireGeometryPayload:true}),transport=hostLocalSync(server);
    hosting={server,ownerToken,transport,pid};syncRoot=view().modelRoot;permission='owner';connection=connectLocalSync(transport.channel,ownerToken);
    baseSync=server.snapshot(ownerToken);syncStatus.textContent='Hosting local project · revision 0. Save and open same project in second tab.';
- })),button('gap16-sync-disconnect','Disconnect',()=>{if(connection&&globalThis.confirm('Disconnect? Local edits remain; unsynchronized edits will not be pushed.'))disconnect(true);})));
+ })),button('gap16-sync-disconnect','Disconnect',()=>{if(!connection)return notify('Not connected.');if(globalThis.confirm('Disconnect? Local edits remain; unsynchronized edits will not be pushed.'))disconnect(true);})));
  syncPanel.append(bar(role,button('gap16-sync-invite','Create invitation',()=>syncWork(async()=>{
    if(!hosting)throw Error('Only a local host creates invitations.');
    if(lastInvitation)hosting.server.revoke(hosting.ownerToken,lastInvitation);
