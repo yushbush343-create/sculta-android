@@ -33,7 +33,8 @@ export function mountMediaSequence(parent,options={}){
  }
  let playGeneration=0,pendingController=null;
  async function beginPlayback(){
-   if(disposed||!sequenceDuration(doc))return;
+   if(disposed)return;
+   if(!sequenceDuration(doc)){say('Add a clip to the sequence first.',true);return;}
    if(playhead>=sequenceDuration(doc))playhead=0;
    previewJob?.abort();const generation=++playGeneration,controller=new AbortController(),base=playhead,started=performance.now();playPending=true;pendingController=controller;playBtn.textContent='Cancel playback start';
    const fallback={clock:()=>base+Math.round((performance.now()-started)*TIMEBASE/1000),stop:()=>{}};

@@ -18,6 +18,8 @@
   --title: "Bricolage Grotesque", var(--sans);
 }
 * { box-sizing: border-box; }
+/* A display rule on a control must not show it again. */
+[hidden] { display:none !important; }
 html, body { margin: 0; width: 100%; min-height: 100%; background: var(--bg); color: var(--text); font-family: var(--sans); }
 body { min-height: 100vh; }
 button, select, textarea { font: inherit; }

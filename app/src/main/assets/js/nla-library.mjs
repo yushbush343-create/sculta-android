@@ -113,7 +113,8 @@ export function installAnimLibrary(parent,api){
     button('Use asset',api.guard(apply)),
     button('Delete asset',api.guard(async()=>{
       const asset=current();
-      if(!asset||!confirm('Delete '+asset.name+' from this device?')) return;
+      if(!asset) throw Error('Choose a saved asset first.');
+      if(!confirm('Delete '+asset.name+' from this device?')) return;
       await transaction('readwrite',s=>s.delete(asset.name));
       await load();
     })),
