@@ -21,7 +21,7 @@ function noise(x,z,seed){
  return 2*mix(mix(hash(i,j,seed),hash(i+1,j,seed),u),mix(hash(i,j+1,seed),hash(i+1,j+1,seed),u),v)-1;
 }
 function validateField(f){
- if(!f||!Number.isInteger(f.width)||!Number.isInteger(f.height)||f.width<2||f.height<2||f.width>257||f.height>257||
+ if(!f||!Number.isInteger(f.width)||!Number.isInteger(f.height)||f.width<2||f.height<2||f.width>513||f.height>513||
  !Array.isArray(f.origin)||f.origin.length!==2||!f.origin.every(Number.isFinite)||typeof f.spacing!=='number'||!Number.isFinite(f.spacing)||f.spacing<=0||
  !(f.heights instanceof Float32Array)||f.heights.length!==f.width*f.height||!f.heights.every(Number.isFinite))
  throw Error('Invalid heightfield');
@@ -79,10 +79,13 @@ function sourceSample(X,Z,p,seed){
  return [Math.fround(seaLevel+heightOffset+mix(y,y*fall+amp*(fall-.36),island)),r/weight,mix(1,fall,island)];
 }
 export function heightfield(params={},seed=17,signal){
+ return buildField(params,seed,signal,257);
+}
+function buildField(params,seed,signal,limit){
  const p={...terrainDefaults,...params};
- const w=number(p.width,65,2,257,'width',true),h=number(p.height,65,2,257,'height',true),
+ const w=number(p.width,65,2,limit,'width',true),h=number(p.height,65,2,limit,'height',true),
  x0=number(p.originX,-16,-1e6,1e6,'originX'),z0=number(p.originZ,-16,-1e6,1e6,'originZ'),
- spacing=number(p.spacing,.5,.01,100,'spacing');
+ spacing=number(p.spacing,.5,limit===513?.005:.01,100,'spacing');
  const source={amplitude:number(p.amplitude,5,0,100,'amplitude'),
  frequency:number(p.frequency,.08,.0001,10,'frequency'),octaves:number(p.octaves,4,1,8,'octaves',true),
  ridge:number(p.ridge,.3,0,1,'ridge'),island:number(p.island,0,0,1,'island'),valley:number(p.valley,0,0,1,'valley'),
@@ -417,11 +420,12 @@ export function meshTerrain(input,p={},signal){
 // This is a finite region, not an unbounded terrain simulation.
 export function createTerrainRegion(params={},seed=17,signal){
  const chunkSize=number(params.chunkSize,32,4,128,'chunkSize',true);
- const chunksX=number(params.chunksX,2,1,64,'chunksX',true),chunksZ=number(params.chunksZ,2,1,64,'chunksZ',true);
+ const refinement=number(params.refinement,1,1,2,'refinement',true);
+ const chunksX=refinement*number(params.chunksX,2,1,64,'chunksX',true),chunksZ=refinement*number(params.chunksZ,2,1,64,'chunksZ',true);
  const width=chunkSize*chunksX+1,height=chunkSize*chunksZ+1;
- if(width>257||height>257)throw Error('Terrain region exceeds sample budget; reduce tile count or resolution');
- const spacing=number(params.spacing,.5,.01,100,'spacing');
- let field=heightfield({...params.terrain,width,height,spacing,originX:params.originX??-(width-1)*spacing*.5,originZ:params.originZ??-(height-1)*spacing*.5},seed,signal);
+ if(width>513||height>513)throw Error('Terrain region exceeds sample budget; reduce tile count or resolution');
+ const spacing=number(params.spacing,.5,.01,100,'spacing')/refinement;
+ let field=buildField({...params.terrain,width,height,spacing,originX:params.originX??-(width-1)*spacing*.5,originZ:params.originZ??-(height-1)*spacing*.5},seed,signal,513);
  for(const [config,solver] of [[params.hydraulic,(f,p)=>hydraulicErosion(f,p,signal)],[params.thermal,(f,p)=>thermalErosion(f,p,signal)],[params.drainage,(f,p)=>drainage(f,p,signal)],[params.climate,(f,p)=>climate(f,p,seed,signal)],[params.ecosystem,(f,p)=>ecosystem(f,p,seed,signal)]]){
   cancel(signal);
   if(config===undefined||config===false)continue;

@@ -18,8 +18,10 @@ export function base64ToBytes(value) {
 
 export function safeFilename(value, fallback = 'sculta-model') {
   const base = String(value ?? '').split(/[\\/]/).pop() ?? '';
-  const cleaned = base.replace(/[^\w.-]/g, '_').replace(/^\.+/, '').slice(0, 100);
-  return cleaned || fallback;
+  const cleaned = base.replace(/[^\w.-]/g, '_').replace(/^\.+/, '');
+  const suffix = cleaned.match(/\.sculta(?:project|bundle)$/i)?.[0];
+  if (suffix && cleaned.length > 100) return cleaned.slice(0, 100 - suffix.length) + suffix;
+  return cleaned.slice(0, 100) || fallback;
 }
 
 export function extensionForFormat(format) {

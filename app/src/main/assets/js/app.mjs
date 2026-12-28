@@ -962,7 +962,11 @@ async function exportModel() {
     const baseName = safeFilename(el('project-name').value || 'sculta-project', 'sculta-project');
     const filename = safeFilename(format === 'scultaproject' ? `${baseName}.scultaproject` : format === 'sculta' ? 'sculta-model.sculta' : `sculta-model.${format}`);
     const binaryProject = format === 'scultaproject' && bytes[0] === 83;
-    NativeBridge.saveExport(filename, binaryProject ? 'application/octet-stream' : mimeForFormat(format), bytesToBase64(bytes));
+    const mime = binaryProject ? "application/octet-stream" : mimeForFormat(format);
+    if (format === "scultaproject" && NativeBridge.startProject) {
+      const { sendProject } = await import("./project-transfer.mjs");
+      await sendProject(NativeBridge, filename, mime, bytes);
+    } else NativeBridge.saveExport(filename, mime, bytesToBase64(bytes));
     notify(`Preparing ${format.toUpperCase()} export…`);
   } catch (error) {
     notify(error.message || String(error), true);
@@ -1194,9 +1198,15 @@ window.onNativeImport = async (name, mime, encoded) => {
     if (pendingReset) await pendingReset;
     if (!session || appBusy) throw Error('Wait for the current operation before importing.');
     setBusy(true); acquired=true;
-    if(typeof encoded!=='string'||encoded.length>Math.ceil(FILE_LIMIT/3)*4) throw Error('Import exceeds the 25 MiB file limit.');
     const safeName = safeFilename(name, 'imported-mesh.stl');
     const ext = safeName.split('.').pop().toLowerCase();
+    let projectData;
+    if (encoded?.token && ['scultaproject','scultabundle'].includes(ext)) {
+      const { receiveProject } = await import('./project-transfer.mjs');
+      projectData = await receiveProject(NativeBridge, encoded);
+    } else {
+      if(typeof encoded!=='string'||encoded.length>Math.ceil(FILE_LIMIT/3)*4) throw Error('Import exceeds the 25 MiB file limit.');
+    }
     if(ext==='bvh'){
       if(encoded.length>12*1024*1024) throw Error('BVH exceeds 9 MiB.');
       if(await motionStudio.offer(safeName,base64ToBytes(encoded))){
@@ -1233,7 +1243,7 @@ window.onNativeImport = async (name, mime, encoded) => {
       const data=base64ToBytes(encoded);await gap15CachePanel.openCache(new Blob([data],{type:'application/octet-stream'}));return;
     }
     if(ext==='scultabundle'){
-      const data=base64ToBytes(encoded);
+      const data=projectData ?? base64ToBytes(encoded);
       if(data.byteLength>FILE_LIMIT)throw Error('Project bundle exceeds 25 MiB.');
       await gap16Panel.onBundleImport(data);
       return;
@@ -1251,10 +1261,10 @@ window.onNativeImport = async (name, mime, encoded) => {
       return;
     }
     if (ext === 'scultaproject') {
-      // Inspect only the prefix so ordinary projects keep their single decode path.
-      if (atob(encoded.slice(0, 8)).startsWith('SCPM')) {
+      const prefix = projectData ? String.fromCharCode(...projectData.subarray(0,4)) : atob(encoded.slice(0,8));
+      if (prefix.startsWith('SCPM')) {
         const { readPortable } = await import('./quality-portable.mjs');
-        const {project,bytes,media,bundle} = await readPortable(base64ToBytes(encoded));
+        const {project,bytes,media,bundle} = await readPortable(projectData ?? base64ToBytes(encoded));
         if (!confirmReplace('Open '+safeName+'?')) return;
         if (media.length) {
           const {openProductionMediaStore} = await import('./production-media-store.mjs');
@@ -1265,7 +1275,7 @@ window.onNativeImport = async (name, mime, encoded) => {
         await openProject(project, bytes);
         return;
       }
-      const {project,bytes} = unpackProject(base64ToBytes(encoded));
+      const {project,bytes} = projectData ? unpackProject(projectData) : unpackProject(base64ToBytes(encoded));
       if (!confirmReplace('Open '+safeName+'?')) return;
       await openProject(project, bytes);
       return;
@@ -1319,7 +1329,10 @@ window.onNativeImport = async (name, mime, encoded) => {
     notify(ext==='glb'?'Script import uses mesh geometry. Open a Sculta project to restore editable animation.':`Imported ${assetName}. Build the script to add it to the scene.`);
   } catch (error) {
     notify(error.message || String(error), true);
-  } finally { if(acquired) setBusy(false); }
+  } finally {
+    if(acquired) setBusy(false);
+    if (encoded?.token) NativeBridge.releaseProject(encoded.token);
+  }
 };
 
 window.onNativeImportError = (_success, message) => notify(message || 'Mesh import failed.', true);
@@ -1333,12 +1346,16 @@ window.onNativeExternalProjectImport = async(name,encoded) => {
     if(pendingReset)await pendingReset;
     if(!session||appBusy)throw Error('Wait for the current operation before importing.');
     setBusy(true);acquired=true;
-    if(typeof encoded!=='string'||encoded.length>Math.ceil(FILE_LIMIT/3)*4)throw Error('External source exceeds the 25 MiB limit.');
-    const bytes=base64ToBytes(encoded);if(bytes.length>FILE_LIMIT)throw Error('External source exceeds the 25 MiB limit.');
+    if(!encoded?.token && (typeof encoded!=='string'||encoded.length>Math.ceil(FILE_LIMIT/3)*4))throw Error('External source exceeds the 25 MiB limit.');
+    const bytes = encoded?.token ? await (await import('./project-transfer.mjs')).receiveProject(NativeBridge,encoded) : base64ToBytes(encoded);
+    if(bytes.length>FILE_LIMIT)throw Error('External source exceeds the 25 MiB limit.');
     await gap16Panel.onExternalProjectImport(name,bytes);
     notify('External project source staged. Review and link explicitly.');
   } catch(error){notify(error.message||String(error),true);}
-  finally{if(acquired)setBusy(false);}
+  finally {
+    if(acquired)setBusy(false);
+    if (encoded?.token) NativeBridge.releaseProject(encoded.token);
+  }
 };
 window.onNativeExternalProjectImportError=(_success,message)=>notify(message||'External source import failed.',true);
 window.onNativeSaveComplete = (success, message) => notify(message, !success);

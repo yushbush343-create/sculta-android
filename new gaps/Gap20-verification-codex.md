@@ -1,0 +1,65 @@
+# Gap 20 verification by Codex
+
+## G20.30–31 on claude/gap20-01 at b97aba7
+
+### G20.30 — tiled refinement
+
+Before editing, a region of five 64-cell chunks across failed the 257-sample limit. The first regression also failed on the old generator. Shared terrain regions now allow 513 samples per axis. Set refinement to 2 on the Shared terrain region node to double tile counts and halve spacing without changing world extent. The graph charges the refined sample count before generation. Standalone heightfields retain their original limit.
+
+- With seed 17, five by two 32-cell chunks become 321 × 129 samples and 40 tiles. After two hydraulic and two thermal steps, all 33 matching vertices along a central border have exactly equal positions, normals, colors and UVs. Returning to a tile reproduces it exactly. The minimum input spacing of 0.01 now works at 2×. Larger than 513 samples is rejected.
+- Chromium with SwiftShader rendered the node output in a separate Three.js scene using normal shading. Camera x positions −8, 0, 8, −8 gave three distinct frames and a byte-identical return. Generation and four renders including PNG encoding took 3273 ms in one shared CPU run. No visible split in the center view. This is fixed refinement with shared erosion, without camera-driven LOD. Editor viewport navigation and phone frame times were not measured.
+
+### G20.31 — local checkpoint transfer only, still open
+
+Before editing, unpacking 26,214,401 bytes failed and the panel stored whole base64 revisions. The new checkpoint regression initially lacked a chunk implementation. Pack and unpack still cap project packages at 26,214,400 bytes. MainActivity import and export both declare the same ceiling, with additional import policy by type. Native limits were inspected in source only.
+
+Save checkpoint now writes 1 MiB SHA-256-addressed chunks under a per-project Web Lock. A final IndexedDB transaction publishes the manifest and prunes unused chunks. Retrying rechecks chunks and reuses intact data. The previous intact distinct revision is retained. Old checkpoints remain readable before the first chunked save. Web Locks are required. A failed save can leave unpublished chunks until the next successful save.
+
+- Injected storage-full on the second write. Recovery returned the old revision and retry reused one chunk. Corrupting the new tail also recovered the old revision and retry repaired the tail.
+- Chromium touch saved and recovered a 30,633-byte editor project. Separately a synthetic package with a GLB header exercised IndexedDB at exactly 25 MiB in 25 distinct chunks, 2563 ms to save and read including verification. Pack and unpack rejected one extra byte. This checks packaging, not GLB validity or scene loading at that size.
+- Still needed: native import/export boundary measurements, resumable external transfers and actual disk exhaustion. Serialization still allocates the full package.
+
+### Reproduction
+
+- `node --test tests/*terrain*.test.mjs tests/gap20*.test.mjs` passed 93/93.
+- `python tests/gap20-30-31-browser.py /tmp/tiles3031` passed using locally prepared runtime assets.
+- `gradle --offline --max-workers=2 --no-daemon :app:testDebugUnitTest :app:assembleDebug` succeeded. Debug APK passed apksigner verify and zipalign -c 4. All four changed JS files matched the packaged copies byte for byte. SHA-256 was 528d6f23e5be1ba4f7b11fb480f6b522d2a0ca27b282a883b1c3f7a173463414.
+- No physical device, release build or Rust rebuild. Cargo unavailable.
+- `python tests/gap20-touch.py` passed on retry with Chromium 156.0.8078.79, including checkpoint restore. First run failed at the 200-sphere frame comparison (25,435 differing bytes). The unchanged base passed. Retry showed 25,435 differing bytes between two pre-measurement frames and zero across measurement. Cause unresolved. No assertion changed.
+- `npm run check` passed 3,300/3,300 with zero skips (518.9 s). The full run began before the final minimum-spacing and corruption assertions. The 93-test focused rerun covered those changes.
+
+### G20.31 follow-up — Android project export bridge
+
+At 25 MiB the old export required one 34,952,536-character Base64 argument and one decode. There was no way to acknowledge a prefix. Added a failing bridge test and JVM receiver tests before implementing transfer. The main project export now sends at most 262,144 bytes per call (349,528 encoded characters). Android accepts only the current SHA-256 identity and expected offset. A single automatic retry resumes from the acknowledged prefix in the same bridge session. Only a complete matching SHA-256 reaches the file picker. Older bridges retain the single-call path.
+
+- `node --test tests/gap20-project-transfer.test.mjs` passed both tests. A lost reply after chunk one of a 600,000-byte project produced the original bytes without duplicating the first chunk. Persistent rejection stopped before the picker.
+- `python tests/gap20-30-31-browser.py` passed. Chromium touch used the editor Export button with a simulated bridge that lost one reply. Two starts yielded one verified 30,633-byte Untitled_Project.scultaproject. Unpacking recovered the project name. This was a simulated receiver, not an Android WebView run.
+- `gradle --offline --max-workers=2 --no-daemon :app:testDebugUnitTest :app:assembleDebug` passed 28 JVM tests, zero skips. The extracted production stream reader accepted 26,214,400 bytes and refused 26,214,401. The Java receiver resumed at 262,144, delivered all 100 chunks byte-exactly at the limit, rejected oversize requests, stale identities, wrong offsets and hash mismatches. Debug APK SHA-256 0ed0c9e70c16f70fb8c7115dbb6565551faf5f40535dcda2ab1b631ad1b29d25 passed signature, four-byte alignment and comparison of both changed JS assets.
+- Still open. The project cap remains 25 MiB. The bridge retains a complete byte array and does not survive process death. Android import still uses one Base64 payload. The final document-provider write cannot resume or guarantee rollback after disk exhaustion. No live provider, physical phone, release or Rust checks in this follow-up.
+- `npm run check` passed 3,302/3,302 with zero skips in 437.3 s. The Java import reader extraction during this run was covered by the final Gradle run.
+
+### G20.31 follow-up — chunked Android project imports
+
+Previously the Android file reader sent up to 34,952,536 Base64 characters in one evaluateJavascript call with no retry point. The new JS and JVM regressions failed first on missing receiveProject and ProjectImport. Standard and linked .scultaproject and .scultabundle selections now send a token, byte length and SHA-256 digest. The editor pulls 256 KiB at a time, retries an interrupted offset once and verifies the entire payload before applying it. A new selection invalidates the old token. Cleanup releases only the corresponding selection. Older Base64 callbacks still work.
+
+- `node --test tests/gap20-project-transfer.test.mjs` passed 3/3. On 524,295 bytes the read offsets were 0, 262144, 262144, 524288 after an injected failure. Damaged, oversized and permanently interrupted reads were rejected.
+- `gradle --offline --no-daemon --max-workers=2 :app:testDebugUnitTest :app:assembleDebug` passed 29 JVM tests with no skips, including exact tail, invalid offset, replacement and release checks. Debug APK SHA-256 0926896592d4bc168e5cb6e681508c212d06234a6159a01b8c0100491e2561a0 passed apksigner verify, zipalign -c 4 and packaged JS comparison.
+- This remains an in-memory transfer within a live session. The 25 MiB ceiling remains. No process restart recovery, Android document-provider rollback, device or release test. Linked and portable bundle routing was updated but not exercised end-to-end on Android.
+- `python tests/gap20-30-31-browser.py` passed in Chromium. With a simulated bridge, a bad digest left the edited project name unchanged. A lost first response retried successfully and both token-based and legacy Base64 imports restored the exported project name. Both selections were released.
+- Overriding quota on the already-open database did not force a failure. In a fresh context with a 1 MiB origin quota set before opening IndexedDB, attempting a 4 MiB random checkpoint raised QuotaExceededError. The previous manifest and all 30,633 project bytes were unchanged. This checks browser quota enforcement, not a full Android filesystem.
+- First regression run caught the legacy direct decode assertion in gap7-project-wiring. Restored the legacy prefix and direct unpack path alongside the verified chunk path. The eight wiring and transfer cases then passed without changing existing assertions.
+- Final `npm run check` passed 3,303/3,303 with zero skips in 511.1 s.
+
+### G20.31 — restart and document write follow-up on 06e24c8
+
+Before this change Android only held the current prefix in RAM and opened the selected document for truncation without checking its contents. Regression fixtures initially failed to compile against the old receiver and missing document wrapper. A 120-character name also lost its project extension under the 100-character file limit.
+
+- The bridge now syncs one app-private transfer file in no-backup storage. Each acknowledged record has a SHA-256 digest. An identical request can resume at the last verified byte after recreating the receiver. A changed payload starts fresh. A JVM test interrupted a record after two of three payload bytes, resumed at offset two, appended the tail, recreated the receiver again and verified the exact completed bytes.
+- For project and bundle saves, require a readable empty destination before opening for write. On write failure, attempt to truncate back to empty. If cleanup fails, warn that a partial file may remain. In a simulated provider that failed at byte three, the destination returned to zero bytes. A subsequent nonempty destination retained both original bytes when overwrite was refused. Long filenames now preserve both project extensions.
+- `gradle --offline --no-daemon --max-workers=2 :app:testDebugUnitTest :app:assembleDebug` passed 31 JVM tests. Debug APK SHA-256 07cc19db057848d16914ccbcb1ce37d789777fd12a195dcf69337127deb9a904 passed apksigner and zipalign. Packaged core.mjs matched source. `node --test tests/core.test.mjs tests/gap20-project-transfer.test.mjs` passed 7/7 after the filename fix.
+- Still partial. Verify on-device with a writable and read-only provider, interruption during the picker and a full filesystem. No atomic guarantees for third-party storage, including replacement before the provider returns a URI. A partial prefix can remain privately until transfer completion or replacement. Receiver recovery requires identical bytes, does not reconstruct unsaved edits, and ends before the destination picker. The 25 MiB serialized package cap remains. No Rust rebuild or physical Android test.
+- Full npm run check passed 3,303/3,303, zero skips, in 798.7 seconds under concurrent load. It began before the final filename change, covered by the subsequent seven focused tests and APK rebuild.
+
+### G20.31 — checkpoints saved before chunks (found in review by Claude)
+
+After the first chunked save, a checkpoint from an older app version was never read again, even when the chunked one was damaged, and it was never deleted. Recovery now falls back to it, and the save that completes two chunked revisions removes it in the same transaction. Covered in `tests/gap20-30-31.test.mjs` and `tests/gap20-30-31-browser.py`.

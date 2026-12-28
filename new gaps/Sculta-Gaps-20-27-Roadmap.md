@@ -62,7 +62,7 @@ Item 01 remains open. Checked items have fixture-specific limits. Item 15 compar
 - [x] ~~**G20.27 Ragdoll duration.** Record past ten seconds, including animation-to-physics transitions and restart recovery.~~ [Verified scope](Gap20-verification.md#items-18-to-27)
 - [x] ~~**G20.28 Procedural node capacity.** Benchmark graphs above 256 nodes. Re-evaluate only invalidated dependencies.~~ [Verified scope](Gap20-verification.md#large-geometry-graphs)
 - [x] ~~**G20.29 Graph connectivity.** Test beyond 1,024 links. Reject cycles, excessive fan-out and invalid sockets without losing the graph.~~ [Verified scope](Gap20-verification.md#large-geometry-graphs)
-- [ ] **G20.30 Terrain resolution.** Move beyond the documented 257×257 grid with tiled refinement. Check borders, erosion continuity and camera movement.
+- [x] ~~**G20.30 Terrain resolution.** Move beyond the documented 257×257 grid with tiled refinement. Check borders, erosion continuity and camera movement.~~ [Evidence](Gap20-verification-codex.md)
 - [ ] **G20.31 Project size.** Measure current limits by import, save and export path. Add chunked storage with hashes, resumable transfers and storage-full rollback.
 
 ### 32–49 | Resolve earlier partial implementations

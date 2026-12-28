@@ -10,7 +10,6 @@ import {
   stress,
   summary,
   compare,
-  checkpoint,
   recover,
 } from './quality.mjs';
 import { preflight } from './preflight.mjs';
@@ -36,21 +35,14 @@ async function revisions(key, write) {
       });
     const { unpackProject } = await import('./project-core.mjs');
     const validate = (base64) => unpackProject(base64ToBytes(base64));
-    const data = await read();
-    if (!write) return base64ToBytes(await recover(data, validate));
-    const previous = data.get('current');
-    await checkpoint(data, bytesToBase64(write), validate);
-    await new Promise((resolve, reject) => {
-      const tx = db.transaction('revisions', 'readwrite'),
-        store = tx.objectStore('revisions'),
-        request = store.get(key);
-      request.onsuccess = () => {
-        if (request.result?.get('current') !== previous) tx.abort();
-        else store.put(data, key);
-      };
-      tx.oncomplete = resolve;
-      tx.onabort = () => reject(tx.error || Error('Checkpoint changed'));
-    });
+    const { chunkStore, readChunks, saveChunks } = await import('./quality-chunks.mjs');
+    const store = chunkStore(db, key);
+    const transfer = async () => {
+      if (write) return saveChunks(store, write, unpackProject);
+      return readChunks(store, unpackProject, async () => base64ToBytes(await recover(await read(), validate)));
+    };
+    if (!navigator.locks) throw Error('Checkpoint storage requires Web Locks');
+    return await navigator.locks.request('sculta-checkpoint-' + key, transfer);
   } finally {
     db.close();
   }
@@ -277,9 +269,10 @@ export function mountQuality({ host, links = () => null, write, savePortable, re
     }
     if (id === 'save') {
       const bytes = await write('scultaproject');
-      await revisions(key, bytes);
+      const transfer = await revisions(key, bytes);
       return {
         project: key,
+        ...transfer,
         bytes: bytes.length,
         scope: 'Two local revisions per project name. Linked external files are not embedded.',
       };
