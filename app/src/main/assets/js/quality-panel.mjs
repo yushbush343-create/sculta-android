@@ -514,6 +514,8 @@ export function mountQuality({ host, links = () => null, write, savePortable, re
       if (v.qualityFrameProbe === probe) delete v.qualityFrameProbe;
     }
     if (root !== host.view()?.modelRoot) throw Error('Scene changed during sampling');
+    const { frameCost } = await import('./frame-cost.mjs');
+    const cost = await frameCost(v, { still: () => root === host.view()?.modelRoot && !busy() });
     const delta =
       baseline && Object.fromEntries(Object.entries(totals).map(([k, n]) => [k, n - baseline.totals[k]]));
     const changes = baseline && assetChanges(baseline.assets, assets);
@@ -525,6 +527,7 @@ export function mountQuality({ host, links = () => null, write, savePortable, re
       ...result,
       scoreMeaning: 'Percent of tested categories without warnings. Blockers suppress score.',
       scanMs,
+      frameCost: cost,
       resident,
       submittedFrames: v.frameDiagnostics?.report() ?? null,
       drawCalls: v.renderer?.info?.render?.calls ?? null,

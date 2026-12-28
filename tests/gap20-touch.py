@@ -32,6 +32,17 @@ with sync_playwright() as p:
     print('cpuFrames', first['cpuFrames'])
     assert first['cpuFrames']['frames'] > 0 and 'submission' in first['cpuFrames']['meanMs']
     assert page.evaluate('()=>!__gap14.view().qualityFrameProbe')
+    print('frameCost', first['frameCost']); assert first['frameCost']['rounds'] >= 3 and first['frameCost']['frameMs'] > 0
+    # A known load: 200 textured spheres must raise the geometry share, and the picture must stay the same after measuring.
+    live=page.evaluate('''async()=>{const T=await import('./vendor/three/build/three.module.js'),{frameCost}=await import('./js/frame-cost.mjs'),v=__gap14.view(),gl=v.renderer.getContext();
+      const picture=()=>{v.studio.render();const w=gl.drawingBufferWidth,h=gl.drawingBufferHeight,p=new Uint8Array(w*h*4);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,p);return p};
+      const light=await frameCost(v),group=new T.Group(),geometry=new T.SphereGeometry(1,64,48),image=new T.DataTexture(new Uint8Array(4*512*512).fill(200),512,512);image.needsUpdate=true;
+      const material=new T.MeshStandardMaterial({map:image});for(let i=0;i<200;i++){const m=new T.Mesh(geometry,material);m.position.set(i%10-5,(i/10|0)%5-2,-(i/50|0));group.add(m)}
+      const settle=async()=>{for(let i=0;i<9;i++){await new Promise(r=>requestAnimationFrame(r))}},differ=(x,y)=>{let d=0;for(let i=0;i<x.length;i++)if(x[i]!==y[i])d++;return d};
+      v.modelRoot.add(group);await settle();const first=picture();await settle();const a=picture(),heavy=await frameCost(v);await settle();const b=picture();
+      group.removeFromParent();geometry.dispose();material.dispose();image.dispose();return {light,heavy,unmeasured:differ(first,a),different:differ(a,b)}}''')
+    print('known load', live); assert live['different']==0
+    assert live['heavy']['frameMs'] > live['light']['frameMs'] and live['heavy']['ms']['geometry'] > .5*live['heavy']['frameMs'], live
     assert first['confidence']=='limited' and first['changes']==[]
     assert not first['blocked'],first
     assert first['delta']['vertices']==0 and 'Selected mesh' not in first['untested']
