@@ -14,6 +14,7 @@ import {runMakeTool} from './make-tools.mjs';
 import {runFlipbookTool} from './flipbook.mjs';
 import {runQuickMotion} from './quick-motion.mjs';
 import {runRemeshTool} from './remesh-panel.mjs';
+import {CONTROL_TOOL_NAMES,controlPreview,runControlTool} from './control-tools.mjs';
 import {AI_TOOL_NAMES} from './ai-tools.mjs';
 import {runAiTool} from './ai-host.mjs';
 
@@ -95,7 +96,7 @@ export function bindMcpEditor({view,context,prepareSurface,snapshot,restore,refr
   const access=createAccess({
     mode:()=>mode.value,
     state:()=>sceneState(view(),parts()),
-    preview:(name,args)=>changePreview(view()?.selectedObject,name,args),
+    preview:(name,args)=>name==='sculta_control_use'?controlPreview(args):changePreview(view()?.selectedObject,name,args),
     target:()=>{
       const v=view(),m=v?.selectedObject;
       if(busy()||v?.renderingFilm||v?.sculptStroke||v?.paint?.drawing||v?.weights||v?.retopo||v?.animationPlaying)
@@ -143,6 +144,7 @@ export function bindMcpEditor({view,context,prepareSurface,snapshot,restore,refr
       if(CINEMATIC_TOOL_NAMES.includes(name)) return runCinematicTool(view(),name,args,granted,context.checkpoint);
       if(GAP7_TOOL_SET.has(name)) return runGap7McpTool(name,args);
       if(AI_TOOL_NAMES.includes(name)) return runAiTool(name,args,granted);
+      if(CONTROL_TOOL_NAMES.includes(name)) return runControlTool(name,args,granted);
       if(name==='sculta_remesh') return runRemeshTool(view(),args,granted);
       if(['sculta_add_text','sculta_add_tree','sculta_scatter','sculta_add_shape','sculta_draw'].includes(name)) return runMakeTool(name,args);
       if(name==='sculta_quick_motion') return runQuickMotion(args);

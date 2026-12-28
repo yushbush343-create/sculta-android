@@ -381,3 +381,14 @@ The debug APK started on the owner's phone. Voxel remesh stopped with "non-manif
 - [x] `tests/remesh.test.mjs` covers an open box, loose blocks, a bent sheet, Castle and the fridge. `tests/remesh-open-touch.py` adds Castle, previews at 128, applies and undoes by touch.
 - [ ] At 128 cells some models still need more than 80,000 triangles and are refused with advice to use a coarser grid. Parts thinner than about one cell, such as Castle's flags, vanish or leave small loose bits. Colors that come from a texture are lost, as before.
 - [ ] The fixed build has not been run on the phone.
+
+### AI access to every panel
+
+Paired AI agents had 262 tools, but the inventory counted 1,797 of 1,886 controls as unsupported.
+
+- [x] Added `sculta_controls`, `sculta_control_use` and `sculta_canvas_view` (265 tools). In a fresh project they reach 1,311 controls in 137 panels. More appear when a panel or dialog creates them.
+- [x] Uses pass the existing gate: read-only refusal, phone review that names the control, scene token, project rollback.
+- [x] Kept out: AI access and pairing, passwords and tokens, file pickers, add-ons, collaboration and online library, worker consent, and permanent deletion of saved items. `tests/control-tools-touch.py` checks the listing and guessed ids.
+- [x] In Chromium, tool calls alone added a video clip to the timeline, masked it, viewed it and tracked it over 31 frames.
+- [ ] Rollback restores the project, not app settings changed through a control.
+- [ ] Not tried by a real AI agent through the relay, nor on a phone. Dragging on a canvas is not offered.
