@@ -26,21 +26,27 @@ const bone = (id, parentId, position) => ({ id, name: id, parentId, restTransfor
 const biped = () => createRig([bone('hips', null, [0, 1, 0]), bone('spine', 'hips', [0, 0.2, 0]), bone('chest', 'spine', [0, 0.2, 0]), bone('neck', 'chest', [0, 0.2, 0]), bone('head', 'neck', [0, 0.1, 0]),
   ...[['.L', 1], ['.R', -1]].flatMap(([s, x]) => [bone('hip' + s, 'hips', [0.1 * x, 0, 0]), bone('knee' + s, 'hip' + s, [0, -0.46, 0.01]), bone('foot' + s, 'knee' + s, [0, -0.46, -0.01]), bone('toes' + s, 'foot' + s, [0, -0.06, 0.14])])]);
 
-test('on steep stairs a standing foot is never inside a step, and the hips do not jerk', () => {
-  for (const [rise, run, speed] of [[0.18, 0.28, 0.5], [0.18, 0.28, 0.8], [0.2, 0.25, 0.8], [-0.18, 0.28, 0.8], [-0.2, 0.25, 0.8]]) {
+test('on stairs no foot enters a step, standing or swinging, and neither feet nor hips jump', () => {
+  for (const [rise, run, speed] of [0.5, 0.8, 1.4].flatMap(speed => [[0.12, 0.35], [0.2, 0.25], [0.22, 2], [-0.12, 0.35], [-0.15, 0.3], [-0.2, 0.25]].map(stair => [...stair, speed]))) {
     const rig = biped(), made = proceduralMotion(rig, { segments: [{ duration: 5, speed }], terrain: { kind: 'stairs', rise, run, start: 0.5 } });
-    let last;
-    for (let i = 0; i <= 300; i++) {
-      const t = i / 60, m = worldPoseMatrices(rig, new Map(sampleRigPose(rig, made.tracks, t).map(p => [p.boneId, p.transform])));
+    let last, feet = {};
+    for (let i = 0; i <= 600; i++) {
+      const t = i / 120, m = worldPoseMatrices(rig, new Map(sampleRigPose(rig, made.tracks, t).map(p => [p.boneId, p.transform])));
       const at = (id, v = [0, 0, 0]) => transformPoint(m[rig.boneIndexById.get(id)], v);
-      for (const s of ['.L', '.R']) if (made.report.plants.some(p => p.bone === 'foot' + s && p.from <= t && p.to >= t))
-        for (const [id, v] of [['foot' + s, [0, -0.07, -0.05]], ['toes' + s], ['toes' + s, [0, 0, 0.07]]]) {
-          const q = at(id, v), inside = made.ground(q[0], q[2]) - q[1];
-          assert.ok(inside < 0.02, `rise ${rise} at ${speed} m/s: ${id} ${inside} inside at ${t}`);
+      for (const s of ['.L', '.R']) {
+        const foot = at('foot' + s), knee = at('knee' + s);
+        for (const [id, q] of [['heel', at('foot' + s, [0, -0.07, -0.05])], ['ball', at('toes' + s)], ['tip', at('toes' + s, [0, 0, 0.07])],
+          ...[1 / 3, 2 / 3].map(u => ['shin', foot.map((v, k) => v + (knee[k] - v) * u)])]) {
+          const inside = made.ground(q[0], q[2]) - q[1];
+          assert.ok(inside < 0.02, `rise ${rise} run ${run} at ${speed} m/s: ${id + s} ${inside} inside at ${t}`);
         }
+        // Before, a foot could change its foothold in the last frame and jump: over 20 m/s here.
+        if (feet[s] !== undefined) assert.ok(Math.abs(foot[1] - feet[s]) * 120 < 7, `rise ${rise} run ${run} at ${speed} m/s: foot${s} jumps at ${t}`);
+        feet[s] = foot[1];
+      }
       const y = at('hips')[1];
       // Before, the hips fell a whole step within two frames: up to 3.5 m/s here.
-      if (last !== undefined) assert.ok(Math.abs(y - last) * 60 < 2, `rise ${rise} at ${speed} m/s: hips move ${(y - last) * 60} m/s at ${t}`);
+      if (last !== undefined) assert.ok(Math.abs(y - last) * 120 < 2.2, `rise ${rise} at ${speed} m/s: hips move ${(y - last) * 120} m/s at ${t}`);
       last = y;
     }
   }

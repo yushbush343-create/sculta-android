@@ -246,12 +246,14 @@ export function proceduralMotion(source,spec={},{height,obstacles=[],movers=[],f
     const ball=l.toe?rig.rest.get(l.toe).p.clone().sub(l.foot):V(0,-l.foot.y,own?num(own.toe,0,0,L,'Paw reach'):.08*L);
     l.sole={heel:V(0,-l.foot.y,own?num(own.heel,0,-L,L,'Paw heel'):-(l.toe?.4*ball.z:.08*L)),ball,tip:V(ball.x,-l.foot.y,ball.z*(l.toe?1.5:1))};
   }
+  // Along the sole, with 4% to spare at both ends so that no toe tip stands right against a riser.
+  const under=(leg,u)=>leg.sole.heel.clone().lerp(leg.sole.tip,1.08*u-.04);
   // Whether a level foot put here would straddle a step or a block's edge.
-  const straddles=(leg,at,yaw)=>{let last;for(let i=0;i<=8;i++){const p=leg.sole.heel.clone().lerp(leg.sole.tip,i/8).applyAxisAngle(UP,yaw).add(at),y=land(p.x,p.z);if(i&&Math.abs(y-last)>.05*L) return true;last=y;}return false;};
+  const straddles=(leg,at,yaw)=>{let last;for(let i=0;i<=8;i++){const p=under(leg,i/8).applyAxisAngle(UP,yaw).add(at),y=land(p.x,p.z);if(i&&Math.abs(y-last)>.05*L) return true;last=y;}return false;};
   // On treads shorter than the foot, its heel or toes may hang over an edge, but no part may be inside a higher step.
-  const blocked=(leg,at,yaw)=>{const y=land(at.x,at.z);for(let i=0;i<=8;i++){const p=leg.sole.heel.clone().lerp(leg.sole.tip,i/8).applyAxisAngle(UP,yaw).add(at);if(land(p.x,p.z)-y>.05*L) return true;}return false;};
+  const blocked=(leg,at,yaw)=>{const y=land(at.x,at.z);for(let i=0;i<=8;i++){const p=under(leg,i/8).applyAxisAngle(UP,yaw).add(at);if(land(p.x,p.z)-y>.05*L) return true;}return false;};
   const centre=legs.reduce((a,l)=>a.add(l.foot),V()).divideScalar(legs.length).setY(0);
-  const byZ=[...legs].sort((a,b)=>b.foot.z-a.foot.z),pairs=Math.ceil(legs.length/2),hops=legs.length===1,humanoid=humanLegs(legs);
+  const byZ=[...legs].sort((a,b)=>b.foot.z-a.foot.z),pairs=Math.ceil(legs.length/2),hops=legs.length===1,uneven=!!(spec.terrain||height),humanoid=humanLegs(legs);
   byZ.forEach((l,i)=>{
     const p=Math.floor(i/2),o=l.foot.x>0||hops?0:.5,at=name=>hops?0:frac(GAITS[name](p,o,pairs));l.pair=p;
     l.walk=at(gait==='auto'?'walk':gait);l.run=at(gait!=='auto'?gait:pairs===2?'trot':'walk');l.gallop=at(gait!=='auto'?gait:pairs===2?'gallop':'walk');
@@ -543,20 +545,24 @@ export function proceduralMotion(source,spec={},{height,obstacles=[],movers=[],f
     // The swing between two stances turns from one roll to the next, and rises early enough for its whole sole.
     for(let r=1;r<runs.length+1;r++){
       const a=runs[r-1][1],z=runs[r]?.[0]??N+1;if(z-a<2) continue;
-      const start=foot[a],end=foot[z]??{pitch:0},y=[];
+      // On uneven ground a swing the clip cuts short still heads for its foothold, so its last frames do not jump.
+      const cut=z>N&&uneven?state[i].swing:null,span=cut?Math.max(z-a,(N-a)/cut.w):z-a;
+      const start=foot[a],end=foot[z]??(cut?{at:cut.to,yaw:cut.yaw1,pitch:0}:{pitch:0}),y=[];
       // Reconstruct a complete swing from its immutable stance endpoints. Changing the predicted target every
       // planning step caused a late foot lurch. A smooth arc has zero vertical velocity at lift and touchdown.
-      const creatureSwing=pairs>1&&z<=N;
+      const creatureSwing=(pairs>1||uneven)&&(z<=N||!!cut);
       const targetStart=start.flat??start.at,targetEnd=end.flat??end.at;
       const lift=creatureSwing?Math.max(0,...foot.slice(a+1,z).map(f=>f.at.y-Math.max(targetStart.y,targetEnd.y,land(f.at.x,f.at.z)+leg.foot.y))):0;
       const sprint=humanoid&&z<=N?ease((frames[a].b.v-3.2)/2.5):0;
       const clearance=sprint?Math.max(0,...foot.slice(a+1,z).map(f=>f.at.y-mix(start.flat?.y??start.at.y,end.flat?.y??end.at.y,.5))):0;
+      // Up a step the foot rises before it goes forward; down a step it goes forward before it sinks.
+      const step=creatureSwing&&uneven?targetEnd.y-targetStart.y:0,climbs=Math.abs(step)>.05*L?Math.sign(step):0,wait=climbs?.2:0;
       // The swing sets off from where the roll left the ankle and arrives where the next one starts.
       const off=f=>f.flat?f.at.clone().sub(f.flat):V(),left=off(start),next=off(end);
       for(let k=a+1;k<Math.min(z,N+1);k++){
-        const f=foot[k],w=(k-a)/(z-a),u=ease(w);
+        const f=foot[k],w=(k-a)/span,early=ease(w/(1-wait)),late=ease((w-wait)/(1-wait)),u=climbs>0?late:climbs<0?early:ease(w);
         if(creatureSwing){
-          f.at=targetStart.clone().lerp(targetEnd,u);f.at.y=Math.max(f.at.y,land(f.at.x,f.at.z)+leg.foot.y)+lift*Math.sin(Math.PI*w)**2;
+          f.at=targetStart.clone().lerp(targetEnd,u);f.at.y=mix(targetStart.y,targetEnd.y,climbs>0?early:climbs<0?late:u);f.at.y=Math.max(f.at.y,land(f.at.x,f.at.z)+leg.foot.y)+lift*Math.sin(Math.PI*w)**2;
           f.yaw=mix(start.yaw,end.yaw,u);
         }
         f.at=f.at.clone().addScaledVector(left,1-u).addScaledVector(next,u);
@@ -564,17 +570,20 @@ export function proceduralMotion(source,spec={},{height,obstacles=[],movers=[],f
         f.level=level(f.at,f.yaw);f.pitch=mix(start.pitch,end.pitch,u);f.toe=mix(0,end.toe??0,u);
       }
       for(let k=a+1;k<Math.min(z,N+1);k++){
-        const f=foot[k],turn=rolled(about(UP,f.yaw),f.pitch),{heel,ball,tip}=leg.sole;
+        const f=foot[k],turn=rolled(f.level,f.pitch),{heel,ball,tip}=leg.sole,inner=ease(4*Math.min(k-a,a+span-k)/span);
         // A last point ahead of the toes, allowed lower by its distance, keeps the shin behind an edge.
-        const points=[heel,heel.clone().lerp(ball,.5),ball,tip,tip.clone().setZ(1.6*tip.z)].map(p=>p.clone().applyQuaternion(turn));
-        const lack=at=>Math.max(...points.map((p,j)=>land(at.x+p.x,at.z+p.z)-p.y-at.y-(j===4?.55*tip.z:0)));
-        // Halfway to each neighbour too, or a quick foot cuts the edge between two keys. A planted neighbour cannot rise, so this one rises for both.
-        const half=n=>foot[n]?lack(f.at.clone().lerp(foot[n].at,.5))*(n===a||n===z?2:1):0;
-        y.push(Math.max(0,lack(f.at),half(k-1),half(k+1)));
+        const points=[heel,heel.clone().lerp(ball,.5),ball].map(p=>p.clone().applyQuaternion(turn));
+        // The toes turn on their own joint: they stay flat while the heel is up.
+        points.push(tip.clone().sub(ball).applyQuaternion(leg.toe?rolled(f.level,f.toe):turn).add(points[2]));
+        points.push(points.at(-1).clone().addScaledVector(FWD.clone().applyQuaternion(f.level),.6*tip.z));
+        const lack=at=>Math.max(...points.map((p,j)=>land(at.x+p.x,at.z+p.z)-p.y-at.y-(j===4?.55*tip.z+(1-inner)*L:0)));
+        // On the way to each neighbour too, or a quick foot cuts the edge between two keys. A planted neighbour cannot rise, so this one rises for both.
+        const way=n=>foot[n]?Math.max(...(uneven?[.25,.5,.75]:[.5]).map(u=>lack(f.at.clone().lerp(foot[n].at,u))/(n===a||n===z?1-u:1))):0;
+        y.push(Math.max(0,lack(f.at),way(k-1),way(k+1)));
       }
       // Only what the swing lacks is added, spread over its neighbours so that the foot does not hop at the edge.
       const extra=box([0,...y,0],3);
-      for(let k=a+1;k<Math.min(z,N+1);k++) foot[k].at=foot[k].at.clone().setY(foot[k].at.y+extra[k-a]);
+      for(let k=a+1;k<Math.min(z,N+1);k++) foot[k].at=foot[k].at.clone().setY(foot[k].at.y+Math.max(y[k-a-1],extra[k-a]*ease(Math.min(k-a,a+span-k)/4)));
     }
   });
 
@@ -585,9 +594,9 @@ export function proceduralMotion(source,spec={},{height,obstacles=[],movers=[],f
     // IK amplifies a small change in ankle position into a large knee acceleration. Fade the reserve
     // and airborne reach assistance in with actual speed, so jogging and walk contacts are untouched.
     const sprint=humanoid?ease((frames[k].b.v-3.2)/2.5):0;
-    return Math.max(0,...legs.map((l,i)=>{const weight=feet[i].down?1:sprint;if(!weight)return 0;const h=rig.world(l.bones[0]).p,f=feet[i].at,d=Math.hypot(h.x-f.x,h.z-f.z),R=mix(.998,.965,sprint)*l.reach;return weight*(d<R?h.y-f.y-Math.sqrt(R*R-d*d):h.y-f.y-.2*l.reach);}));
+    return Math.max(0,...legs.map((l,i)=>{const weight=feet[i].down||uneven?1:sprint;if(!weight)return 0;const h=rig.world(l.bones[0]).p,f=feet[i].at,d=Math.hypot(h.x-f.x,h.z-f.z),R=mix(.998,.965,sprint)*l.reach;return weight*(d<R?h.y-f.y-Math.sqrt(R*R-d*d):h.y-f.y-.2*l.reach);}));
   });
-  const drop=box(need,spec.terrain||height?5:1),keys=new Map(rig.order.map(id=>[id,[]]));let short=0;
+  const drop=box(need,uneven?5:1),keys=new Map(rig.order.map(id=>[id,[]]));let short=0;
   frames.forEach(({t,b,feet},k)=>{
     pose(k,drop[k]);
     legs.forEach((leg,i)=>{
