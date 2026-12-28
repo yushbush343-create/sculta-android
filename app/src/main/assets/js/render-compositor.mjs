@@ -53,6 +53,18 @@ function premulSample(image,w,h,x,y,out,idx){
  for(let j=0;j<2;j++)for(let i=0;i<2;i++){const px=ix+i,py=iy+j;if(px<0||px>=w||py<0||py>=h)continue;const k=(py*w+px)*4,v=(i?dx:1-dx)*(j?dy:1-dy)*clamp(image[k+3]);a+=v;r+=v*image[k];g+=v*image[k+1];b+=v*image[k+2];}
  out[idx]=a?r/a:0;out[idx+1]=a?g/a:0;out[idx+2]=a?b/a:0;out[idx+3]=a;
 }
+function transform(image,w,h,p,signal){
+ const out=output(w*h),step=1/p.scale,n=Math.max(1,Math.ceil(step)),one=new Float32Array(4);
+ for(let y=0;y<h;y++){cancelled(signal);for(let x=0;x<w;x++){
+  const sx=(x-(w-1)/2-p.x)*step+(w-1)/2,sy=(y-(h-1)/2-p.y)*step+(h-1)/2,k=(y*w+x)*4;
+  if(n===1){premulSample(image,w,h,sx,sy,out,k);continue;}
+  // Average every source pixel under a shrunken one, or thin lines vanish.
+  if(Math.abs(sx-(w-1)/2)>(w+step)/2+1||Math.abs(sy-(h-1)/2)>(h+step)/2+1)continue;
+  let a=0,r=0,g=0,b=0;
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){premulSample(image,w,h,sx+((i+.5)/n-.5)*step,sy+((j+.5)/n-.5)*step,one,0);a+=one[3];r+=one[0]*one[3];g+=one[1]*one[3];b+=one[2]*one[3];}
+  if(a){out[k]=r/a;out[k+1]=g/a;out[k+2]=b/a;out[k+3]=a/(n*n);}
+ }}return out;
+}
 function filtered(image,w,h,radius,signal){if(!radius)return image.slice();
  // Separable box filter with premultiplied intermediate, sliding-window O(N).
  const tmp=output(w*h),out=output(w*h);
@@ -95,10 +107,10 @@ export function evaluateCompositor(raw,result,{signal,maxBytes=128*1024*1024}={}
    if(n.type==='blur')r=filtered(I.image,w,h,p.radius,signal);
    else if(n.type==='denoise')r=denoise(p,I,w,h,signal);
    else if(n.type==='visualize')r=visualize(I.value,nodeTypes.get(n.inputs.value),count);
-   else if(n.type==='transform'){r=output(count);for(let y=0;y<h;y++){cancelled(signal);for(let x=0;x<w;x++)premulSample(I.image,w,h,(x-(w-1)/2-p.x)/p.scale+(w-1)/2,(y-(h-1)/2-p.y)/p.scale+(h-1)/2,r,(y*w+x)*4);}}
+   else if(n.type==='transform')r=transform(I.image,w,h,p,signal);
    else if(n.type==='glow'){
     const b=output(count);for(let i=0;i<b.length;i+=4){const factor=Math.max(0,luminance(I.image,i)-p.threshold)/Math.max(1e-10,luminance(I.image,i));for(let c=0;c<3;c++)b[i+c]=I.image[i+c]*factor;b[i+3]=I.image[i+3];}
-    const f=filtered(b,w,h,p.radius,signal);r=output(count);for(let i=0;i<r.length;i+=4){const a=clamp(I.image[i+3]),g=clamp(f[i+3]*p.strength),alpha=a+g*(1-a);for(let c=0;c<3;c++)r[i+c]=alpha?(I.image[i+c]*a+f[i+c]*g)/alpha:0;r[i+3]=alpha;}
+    const f=filtered(b,w,h,p.radius,signal);r=output(count);for(let i=0;i<r.length;i+=4){const a=clamp(I.image[i+3]),g=f[i+3]*p.strength,alpha=a+clamp(g)*(1-a);for(let c=0;c<3;c++)r[i+c]=alpha?(I.image[i+c]*a+f[i+c]*g)/alpha:0;r[i+3]=alpha;}
    }else if(n.type==='depthMask'||n.type==='idMask'){r=new Float32Array(count);for(let i=0;i<count;i++)r[i]=n.type==='idMask'?Number(I.ids[i]===p.id):I.depth[i]>0?clamp((I.depth[i]-p.near)/(p.far-p.near)):0;}
    else{
     r=output(count);for(let i=0;i<r.length;i+=4){if((i&65535)===0)cancelled(signal);

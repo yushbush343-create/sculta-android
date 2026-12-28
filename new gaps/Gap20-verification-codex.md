@@ -79,3 +79,31 @@ After the first chunked save, a checkpoint from an older app version was never r
 - A 24-cell cage of a dense limb with **Fit to surface**, with transferred weights, keeps 97.3% of the source volume bent by 110 degrees and stays within 0.6% of the limb width.
 - Open: Sculta's own body (9,928 triangles) is still refused by voxel quads, because fingers are thinner than the grid. **Pair existing triangles** accepts it and keeps all 4,966 points, but gives 4,004 quads among 5,924 faces, and no closed edge loop was found around the left knee, elbow, shoulder or hip.
 - Not checked: Android, a phone, or imported characters.
+
+## G20.43, G20.44 and G20.46 — rendering, geometry nodes and compositing (continued by Claude)
+
+Tests are in `tests/gap20-43-46.test.mjs`. The six that cover fixes fail on the code before them.
+
+### G20.43 Rendering (production path tracer)
+
+References are analytic: in an evenly lit white room, a white surface must return 1.
+
+- Fixed: rough metal lost the light that bounces between microfacets. Full roughness returned 0.32 and half roughness 0.90; now 0.98 and 1.00.
+- Fixed: glass ignored its base color. A solid ball now tints light by its color once.
+- Fixed: subsurface amount also dimmed the highlight, to about half at amount 1. The highlight is now unchanged.
+- Error against a 700 sample reference, raw then denoised: 4 samples 0.067 and 0.063, 16 samples 0.032 and 0.025, 64 samples 0.0246 and 0.0242. The default denoiser helps little on very noisy or already clean pictures.
+- Soft and hard shadows were covered by the existing suite only.
+- Limits: directional, point and spot lights do not shine through glass. Rough clear glass returns 0.93. No comparison with Blender was made.
+
+### G20.44 Geometry nodes
+
+No fault found. A module, a module inside a module and the saved and reopened graph give the same buffers as the plain graph, sync and async, including random nodes and simulated water. Realized instances equal direct instancing. Editing an exposed input with a warm cache equals a fresh run, and preview equals final for the water graph. Mirrored and unevenly scaled transforms keep outward faces and normals.
+
+### G20.46 Compositing (still open: tracked masks)
+
+- Fixed: glow stopped growing at strength 1 on a solid picture, though the control goes to 8.
+- Fixed: shrinking a picture skipped source pixels. A one pixel line vanished at quarter size; its light is now kept.
+- Fixed: hiding one object during a film renumbered later ones, so an ID mask could jump to another object. Hidden objects now keep their number.
+- Linear 0.18, 0.5 and 1 become 118, 188 and 255 in sRGB. Depth, alpha edges and passes are covered by the existing suite.
+- Limits: ID masks have hard edges, so a cut-out can keep a thin rim of its background. Adding or deleting objects still renumbers. Sculta has no tracker for masks on imported footage.
+- No Android package or phone check.
