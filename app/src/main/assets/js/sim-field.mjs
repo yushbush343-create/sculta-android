@@ -1,5 +1,5 @@
 // Signed-distance grid of the visible model, so cloth, jelly and liquid can touch its real surface.
-const LIMITS = Object.freeze({ triangles: 200000, cells: 96 });
+const LIMITS = Object.freeze({ triangles: 800000, cells: 96 });
 
 function closest(px, py, pz, A, B, C, out) { // closest point on a triangle (Ericson)
   const abx = B[0] - A[0], aby = B[1] - A[1], abz = B[2] - A[2], acx = C[0] - A[0], acy = C[1] - A[1], acz = C[2] - A[2];

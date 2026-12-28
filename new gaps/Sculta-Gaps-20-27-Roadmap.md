@@ -50,16 +50,16 @@ Item 01 remains open. Checked items have fixture-specific limits. Item 15 compar
 ### 17–31 | Expand existing limits safely
 
 - [x] ~~**G20.17 Simulation recording duration.** Replace the model recorder’s eight-second window with disk-backed chunks. Scrub and recover a 60-second take.~~ [Verified scope](Gap20-verification.md#items-01-12-13-14-and-17)
-- [ ] **G20.18 Capture rate.** Evaluate 24, 30 and 60 fps output against 12 fps. Separate simulation steps, preview rate and recorded rate. Check timestamps and drift.
-- [ ] **G20.19 Simulation geometry.** Profile below and above 300,000 triangles. Use proxies, local updates and measured allocation budgets. Compare final shape error.
-- [ ] **G20.20 Flipbook duration.** Test 3,000 or more frames against the 300-frame baseline using reusable drawings and lazy loading. Measure seek latency.
-- [ ] **G20.21 Flipbook layers.** Migrate the three fixed layers to named, reorderable groups. Verify legacy drawing order and masking.
-- [ ] **G20.22 Flipbook audio tracks.** Mix dialogue, effects and ambience with independent trims, levels, mute and waveform alignment.
-- [ ] **G20.23 Flipbook audio duration.** Stream past the 60-second, 16 kHz baseline. Preserve source quality and measure drift after seeking and export.
-- [ ] **G20.24 Quick Motion library.** Preserve the six original loops. Add reusable parameterized motion presets with previews and migration.
-- [ ] **G20.25 Rigged motion.** Replace rejection with an explicit bone or controller workflow. Preserve the bind pose and avoid double root motion.
-- [ ] **G20.26 Ragdoll scale.** Stress beyond 40 limbs using adaptive solving and explicit joint budgets. Check limits, contacts and pose continuity.
-- [ ] **G20.27 Ragdoll duration.** Record past ten seconds, including animation-to-physics transitions and restart recovery.
+- [x] ~~**G20.18 Capture rate.** Evaluate 24, 30 and 60 fps output against 12 fps. Separate simulation steps, preview rate and recorded rate. Check timestamps and drift.~~ [Verified scope](Gap20-verification.md#items-18-to-27)
+- [x] ~~**G20.19 Simulation geometry.** Profile below and above 300,000 triangles. Use proxies, local updates and measured allocation budgets. Compare final shape error.~~ [Verified scope](Gap20-verification.md#items-18-to-27)
+- [x] ~~**G20.20 Flipbook duration.** Test 3,000 or more frames against the 300-frame baseline using reusable drawings and lazy loading. Measure seek latency.~~ [Verified scope](Gap20-verification.md#items-18-to-27)
+- [x] ~~**G20.21 Flipbook layers.** Migrate the three fixed layers to named, reorderable groups. Verify legacy drawing order and masking.~~ [Verified scope](Gap20-verification.md#items-18-to-27)
+- [x] ~~**G20.22 Flipbook audio tracks.** Mix dialogue, effects and ambience with independent trims, levels, mute and waveform alignment.~~ [Verified scope](Gap20-verification.md#items-18-to-27)
+- [x] ~~**G20.23 Flipbook audio duration.** Stream past the 60-second, 16 kHz baseline. Preserve source quality and measure drift after seeking and export.~~ [Verified scope](Gap20-verification.md#items-18-to-27)
+- [x] ~~**G20.24 Quick Motion library.** Preserve the six original loops. Add reusable parameterized motion presets with previews and migration.~~ [Verified scope](Gap20-verification.md#items-18-to-27)
+- [x] ~~**G20.25 Rigged motion.** Replace rejection with an explicit bone or controller workflow. Preserve the bind pose and avoid double root motion.~~ [Verified scope](Gap20-verification.md#items-18-to-27)
+- [x] ~~**G20.26 Ragdoll scale.** Stress beyond 40 limbs using adaptive solving and explicit joint budgets. Check limits, contacts and pose continuity.~~ [Verified scope](Gap20-verification.md#items-18-to-27)
+- [x] ~~**G20.27 Ragdoll duration.** Record past ten seconds, including animation-to-physics transitions and restart recovery.~~ [Verified scope](Gap20-verification.md#items-18-to-27)
 - [x] ~~**G20.28 Procedural node capacity.** Benchmark graphs above 256 nodes. Re-evaluate only invalidated dependencies.~~ [Verified scope](Gap20-verification.md#large-geometry-graphs)
 - [x] ~~**G20.29 Graph connectivity.** Test beyond 1,024 links. Reject cycles, excessive fan-out and invalid sockets without losing the graph.~~ [Verified scope](Gap20-verification.md#large-geometry-graphs)
 - [ ] **G20.30 Terrain resolution.** Move beyond the documented 257×257 grid with tiled refinement. Check borders, erosion continuity and camera movement.

@@ -60,8 +60,10 @@ export async function encodeMedia(options){
  check(typeof frameAt==='function','Frame provider required.');abort(signal);
  const duration=frameTimestamp(o.frameCount,o.fps),withAudio=audio!=null;
  if(withAudio){
+  // `block(first,n)` hands out a long mix piece by piece, already at the encoder's rate.
+  if(audio.block)check(Number.isSafeInteger(audio.length)&&audio.length>0,'Invalid audio PCM source.');else{
   check(audio.left instanceof Float32Array&&(!audio.right||audio.right instanceof Float32Array)&&(!audio.right||audio.right.length===audio.left.length)&&Number.isInteger(audio.rate)&&audio.rate>=8000&&audio.rate<=96000&&audio.left.length>0,'Invalid audio PCM source.');
-  check(audio.left.every(Number.isFinite)&&(!audio.right||audio.right.every(Number.isFinite)),'Audio PCM contains non-finite samples.');
+  check(audio.left.every(Number.isFinite)&&(!audio.right||audio.right.every(Number.isFinite)),'Audio PCM contains non-finite samples.');}
  }
  const caps=await probeMediaCodecs({...o,audio:withAudio}),chosen=caps[o.format];
  check(chosen.supported,chosen.reason??'Codec unavailable.');
@@ -95,9 +97,11 @@ export async function encodeMedia(options){
   if(withAudio){
    audioEncoder=new AudioEncoder({output:(chunk,meta)=>add(a,chunk,meta,'audio'),error:e=>error=e});audioEncoder.configure(chosen.audioConfig);
    const sampleRate=chosen.audioConfig.sampleRate,channels=chosen.audioConfig.numberOfChannels,count=Math.round(duration*sampleRate/1e6),block=chosen.audioConfig.codec==='opus'?960:1024;
+   check(!audio.block||audio.rate===sampleRate,'Mix the audio at '+sampleRate+' Hz.');
    for(let offset=0;offset<count;offset+=block){
     checkError();const n=Math.min(block,count-offset),pcm=new Float32Array(n*channels);
-    for(let ch=0;ch<channels;ch++)for(let i=0;i<n;i++)pcm[ch*n+i]=Math.max(-1,Math.min(1,audioSample(audio,ch,offset+i,sampleRate)));
+    if(audio.block){const mix=audio.block(offset,n);for(let ch=0;ch<channels;ch++)pcm.set(ch?mix.right:mix.left,ch*n);}
+    else for(let ch=0;ch<channels;ch++)for(let i=0;i<n;i++)pcm[ch*n+i]=Math.max(-1,Math.min(1,audioSample(audio,ch,offset+i,sampleRate)));
     const data=new AudioData({format:'f32-planar',sampleRate,numberOfFrames:n,numberOfChannels:channels,timestamp:Math.round(offset*1e6/sampleRate),data:pcm});
     try{audioEncoder.encode(data);}finally{data.close();}
     if(audioEncoder.encodeQueueSize>8)await backpressure(audioEncoder,8,checkError);

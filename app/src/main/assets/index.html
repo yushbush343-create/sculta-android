@@ -770,12 +770,19 @@
         </details>
         <details id="quick-motion" class="sculpt-panel">
           <summary>Quick motion</summary>
-          <p>Select a part, choose a motion, and tap Add. It loops. It replaces the keys that part had.</p>
+          <p>Select a part, choose a motion, and tap Add. It loops. It replaces the keys that part had. For a rigged model, choose the bone that moves.</p>
+          <label>Preset<select id="quick-motion-preset"></select></label>
+          <label id="quick-motion-bone-row" hidden>Bone<select id="quick-motion-bone"></select></label>
           <label>Motion<select id="quick-motion-kind"></select></label>
           <label>Seconds for one loop<input id="quick-motion-seconds" type="number" min="0.1" max="60" step="0.1" value="2"></label>
           <label>Strength, %<input id="quick-motion-strength" type="number" min="5" max="500" value="100"></label>
           <label>Loops<input id="quick-motion-times" type="number" min="1" max="50" value="1"></label>
+          <canvas id="quick-motion-look" width="240" height="120" role="img" aria-label="Motion preview"></canvas>
+          <button id="quick-motion-preview" type="button">Preview</button>
           <button id="quick-motion-add" type="button">Add motion</button>
+          <label>Name for a new preset<input id="quick-motion-name" type="text" maxlength="40"></label>
+          <button id="quick-motion-save" type="button">Save as preset</button>
+          <button id="quick-motion-forget" type="button" disabled>Delete this preset</button>
           <p id="quick-motion-status" role="status"></p>
         </details>
         <details id="make" class="sculpt-panel">

@@ -468,7 +468,7 @@ export const PHYSICS_MCP_TOOLS = Object.freeze([
   {
     name: 'sculta_phys_sim_start',
     description: "Run jelly, cloth, liquid or tearing fabric on the visible model. soft: the model (or selected part) falls as jelly. cloth: a sheet drapes over it. liquid: liquid pours on it, or into it if it is hollow. tear: stretchy fabric that rips when pulled; then use sculta_phys_sim_rip. cloth and liquid also work on a rigged model in its current pose; tight tear fabric is put on in its rest pose, and the pose comes back after. Shows a preview; the model itself stays unchanged. Then use sculta_phys_sim_step, sculta_render to look, and sculta_phys_sim_end.",
-    inputSchema: {"type": "object", "properties": {"kind": {"type": "string", "enum": ["soft", "cloth", "liquid", "tear"]}, "shape": {"type": "string", "enum": ["wrap", "curtain"], "description": "tear only: skin-tight around the model, or hanging in front of it"}, "color": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "tear only"}, "what": {"type": "string", "enum": ["whole", "selected"], "description": "soft and tear: which part"}, "softness": {"type": "number", "minimum": 0, "maximum": 1, "description": "soft only"}, "lift": {"type": "number", "minimum": 0, "maximum": 3, "description": "soft only, in model sizes"}, "fabric": {"type": "string", "enum": ["silk", "cotton", "denim", "leather", "canvas", "tights", "rubber", "paper"], "description": "cloth: silk, cotton, denim, leather, canvas. tear: tights, cotton, denim, rubber, paper"}, "size": {"type": "number", "minimum": 0.3, "maximum": 3, "description": "cloth or curtain width in model sizes"}, "wind": {"type": "number", "minimum": 0, "maximum": 20, "description": "cloth only"}, "liquid": {"type": "string", "enum": ["water", "honey", "slime", "chocolate", "lava"]}, "amount": {"type": "string", "enum": ["small", "medium", "large"], "description": "liquid only"}, "aim": {"type": "string", "enum": ["middle", "selected"], "description": "liquid only: pour over the middle or the selected part"}}, "required": ["kind"]},
+    inputSchema: {"type": "object", "properties": {"kind": {"type": "string", "enum": ["soft", "cloth", "liquid", "tear"]}, "fps": {"type": "integer", "enum": [12, 24, 30, 60], "description": "pictures recorded each second for the animation, 12 if left out"}, "shape": {"type": "string", "enum": ["wrap", "curtain"], "description": "tear only: skin-tight around the model, or hanging in front of it"}, "color": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "tear only"}, "what": {"type": "string", "enum": ["whole", "selected"], "description": "soft and tear: which part"}, "softness": {"type": "number", "minimum": 0, "maximum": 1, "description": "soft only"}, "lift": {"type": "number", "minimum": 0, "maximum": 3, "description": "soft only, in model sizes"}, "fabric": {"type": "string", "enum": ["silk", "cotton", "denim", "leather", "canvas", "tights", "rubber", "paper"], "description": "cloth: silk, cotton, denim, leather, canvas. tear: tights, cotton, denim, rubber, paper"}, "size": {"type": "number", "minimum": 0.3, "maximum": 3, "description": "cloth or curtain width in model sizes"}, "wind": {"type": "number", "minimum": 0, "maximum": 20, "description": "cloth only"}, "liquid": {"type": "string", "enum": ["water", "honey", "slime", "chocolate", "lava"]}, "amount": {"type": "string", "enum": ["small", "medium", "large"], "description": "liquid only"}, "aim": {"type": "string", "enum": ["middle", "selected"], "description": "liquid only: pour over the middle or the selected part"}}, "required": ["kind"]},
     handler: simTool((sim, { kind, ...args }, ctx) => ctx.startSim(kind, args))
   },
   {
@@ -512,9 +512,9 @@ export const PHYSICS_MCP_TOOLS = Object.freeze([
   },
   {
     name: 'sculta_phys_ragdoll',
-    description: "Make a rigged model go limp: it falls on real joints, knees and elbows fold the right way, and it lands on the floor and on other plain parts. The fall is written as bone keys from the current time, replacing later keys, as one undo step. Select the rig first if there are several. direction is degrees from the way it faces: 0 forward, 180 back. push 0 to 8, limp 0 stiff to 1 loose, scene false ignores other parts. Then use sculta_ai_animation_seek and sculta_render to look.",
-    inputSchema: {"type": "object", "properties": {"push": {"type": "number", "minimum": 0, "maximum": 8}, "direction": {"type": "number", "minimum": -180, "maximum": 180}, "limp": {"type": "number", "minimum": 0, "maximum": 1}, "seconds": {"type": "number", "minimum": 0.5, "maximum": 10}, "scene": {"type": "boolean"}}, "additionalProperties": false},
-    handler: modelTool((ctx, args) => ctx.ragdoll(args))
+    description: "Make a rigged model go limp: it falls on real joints, knees and elbows fold the right way, and it lands on the floor and on other plain parts. The fall is written as bone keys from the current time, replacing later keys, as one undo step. A moving rig carries its speed into the fall. seconds is the longest it may take, up to 60; it ends sooner once everything lies still. Select the rig first if there are several. direction is degrees from the way it faces: 0 forward, 180 back. push 0 to 8, limp 0 stiff to 1 loose, scene false ignores other parts. Then use sculta_ai_animation_seek and sculta_render to look.",
+    inputSchema: {"type": "object", "properties": {"push": {"type": "number", "minimum": 0, "maximum": 8}, "direction": {"type": "number", "minimum": -180, "maximum": 180}, "limp": {"type": "number", "minimum": 0, "maximum": 1}, "seconds": {"type": "number", "minimum": 0.5, "maximum": 60}, "scene": {"type": "boolean"}}, "additionalProperties": false},
+    handler: simTool((_, args, ctx) => ctx.ragdoll(args))
   },
   {
     name: 'sculta_phys_drop_model',
@@ -1646,9 +1646,9 @@ export function registerPhysicsPanel(host) {
   function ragdollControls(doc) {
     const { box, select, slider, buttons: row } = controlBox(doc, 'ragdoll', 'Ragdoll: a rigged model falls down');
     const way = select('ragdoll-way', 'Falls', [['180', 'Backward'], ['0', 'Forward'], ['90', 'To its left'], ['-90', 'To its right']]);
-    const push = slider('ragdoll-push', 'Push', 0, 8, 1, 0.5), limp = slider('ragdoll-limp', 'Limp', 0, 1, 0.7, 0.05), seconds = slider('ragdoll-seconds', 'Seconds', 1, 10, 4, 1);
-    row([['ragdoll-btn', 'Fall down', () => {
-      const result = host.ragdoll({ direction: Number(way.value), push: Number(push.value), limp: Number(limp.value), seconds: Number(seconds.value) });
+    const push = slider('ragdoll-push', 'Push', 0, 8, 1, 0.5), limp = slider('ragdoll-limp', 'Limp', 0, 1, 0.7, 0.05), seconds = slider('ragdoll-seconds', 'Seconds at most', 1, 60, 4, 1);
+    row([['ragdoll-btn', 'Fall down', async () => {
+      const result = await host.ragdoll({ direction: Number(way.value), push: Number(push.value), limp: Number(limp.value), seconds: Number(seconds.value), onProgress: (t) => setStatus(`Falling: ${t.toFixed(1)} s`) });
       host.playModel();
       running = false;
       setStatus(`${result.limbs} limbs fell. The fall is in the animation from ${result.from.toFixed(1)} s. Undo takes it out.`);
@@ -1659,6 +1659,7 @@ export function registerPhysicsPanel(host) {
   function simControls(doc) {
     const { box, select, slider, buttons: row } = controlBox(doc, 'sim', 'Jelly, cloth, liquid and tearing');
     const kind = select('sim-kind', 'Make', [['soft', 'Jelly: the whole model'], ['soft-selected', 'Jelly: the selected part'], ['cloth', 'Cloth over the model'], ['tear', 'Tight fabric you can rip: whole model'], ['tear-selected', 'Tight fabric you can rip: selected part'], ['tear-curtain', 'Hanging fabric you can rip'], ['liquid', 'Liquid poured on the model'], ['liquid-selected', 'Liquid poured on the selected part']]);
+    const rate = select('sim-fps', 'Recorded pictures a second', [['12', '12, small file'], ['24', '24, film'], ['30', '30'], ['60', '60, every step']]);
     const softness = slider('sim-softness', 'Softness', 0, 1, 0.5, 0.05);
     const fabric = select('sim-fabric', 'Fabric', [['cotton', 'Cotton'], ['silk', 'Silk'], ['denim', 'Denim'], ['leather', 'Leather'], ['canvas', 'Canvas']]);
     const size = slider('sim-size', 'Sheet size', 0.5, 2.5, 1.6, 0.1), wind = slider('sim-wind', 'Wind', 0, 15, 0, 1);
@@ -1685,7 +1686,7 @@ export function registerPhysicsPanel(host) {
       ['sim-btn', 'Start', () => {
         const [name, selected] = kind.value.split('-');
         const args = { soft: { softness: Number(softness.value), what: selected ?? 'whole' }, cloth: { fabric: fabric.value, size: Number(size.value), wind: Number(wind.value) }, liquid: { liquid: liquid.value, amount: amount.value, aim: selected ?? 'middle' }, tear: { fabric: ripped.value, ...(color.value && { color: color.value }), shape: selected === 'curtain' ? 'curtain' : 'wrap', what: selected === 'selected' ? 'selected' : 'whole' } }[name];
-        host.startSim(name, args); part = {};
+        host.startSim(name, { ...args, fps: Number(rate.value) }); part = {};
         running = false;
         host.sim.play((error) => setStatus(error.message));
         host.sim.tool = finger.value;
@@ -1697,7 +1698,7 @@ export function registerPhysicsPanel(host) {
       }],
       ['sim-back-btn', 'Put back', () => { host.sim.end(false); setStatus('The model is as it was.'); }],
       ['sim-keep-btn', 'Keep', () => { const r = host.sim.end(true); setStatus(kept(r.undoSteps) + (r.follows ? ' It follows the character.' : '')); }],
-      ['sim-film-btn', 'Keep as animation', async () => { const r = await host.sim.end(true, { animate: true, ...part }); part = {}; setStatus(`${r.seconds} seconds are now an animation. Press Play above. ${kept(1)}`); }]
+      ['sim-film-btn', 'Keep as animation', async () => { const r = await host.sim.end(true, { animate: true, ...part }); part = {}; setStatus(`${r.seconds} seconds are now an animation with ${Math.round(10 * r.fps) / 10} pictures a second. Press Play above. ${kept(1)}`); }]
     ]);
     return box;
   }

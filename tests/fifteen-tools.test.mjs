@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from '../app/src/main/assets/vendor/three/build/three.module.js';
 import {shapeMesh} from '../app/src/main/assets/js/sketch-core.mjs';
-import {MOTIONS,motionKeys} from '../app/src/main/assets/js/quick-motion.mjs';
+import {MOTIONS,PRESETS,motionKeys,readPresets} from '../app/src/main/assets/js/quick-motion.mjs';
 
 const measure=({positions:p,indices})=>{
   const at=i=>[0,1,2].map(k=>Math.round(p[3*i+k]*1e5)).join(),edges=new Map(); let volume=0;
@@ -47,4 +47,8 @@ test('quick motions loop, keep their pivot and work under a turned parent',()=>{
     pose(keys[0]);
   }
   assert.throws(()=>motionKeys(part,{motion:'spin',seconds:0}),/Seconds/); assert.throws(()=>motionKeys(part,{motion:'fly'}),/Choose/);
+  assert.deepEqual(MOTIONS.slice(0,6),['spin','bounce','float','swing','pulse','shake']); // older projects and tools name these
+  assert.deepEqual(readPresets(JSON.stringify(PRESETS)),PRESETS);
+  assert.deepEqual(readPresets(JSON.stringify([{name:'ok',motion:'nod',seconds:1,strength:50,times:2,extra:1},{name:'gone',motion:'moonwalk',seconds:1,strength:50,times:2},{name:'bad',motion:'spin',seconds:1e9,strength:50,times:2},null])),[{name:'ok',motion:'nod',seconds:1,strength:50,times:2}]);
+  for(const text of [null,'{','{}','5']) assert.deepEqual(readPresets(text),[]);
 });

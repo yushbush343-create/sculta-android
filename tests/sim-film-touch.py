@@ -53,10 +53,10 @@ with sync_playwright() as p:
     film = page.locator('#gap7-physics-sim-film-btn'); film.scroll_into_view_if_needed(); b = film.bounding_box(); assert b['height'] >= 44 and b['x'] + b['width'] <= 390, b
     film.tap(); assert 'now an animation' in page.locator('#gap7-physics-status').inner_text(), page.locator('#gap7-physics-status').inner_text(); call('undo'); assert count() == n
     # Your own sound in the flipbook
-    page.evaluate("()=>{const b=document.querySelector('#flipbook-open');for(let e=b;e;e=e.parentElement)if(e.tagName==='DETAILS')e.open=true;b.click();document.querySelector('#flipbook details').open=true}")
+    page.evaluate("()=>{const b=document.querySelector('#flipbook-open');for(let e=b;e;e=e.parentElement)if(e.tagName==='DETAILS')e.open=true;b.click();document.querySelectorAll('#flipbook details').forEach(d=>d.open=true)}")
     buffer = io.BytesIO(); w = wave.open(buffer, 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(22050); w.writeframes(b''.join(struct.pack('<h', int(9000 * math.sin(i / 8))) for i in range(22050))); w.close()
     page.set_input_files('#flip-music', {'name': 'song.wav', 'mimeType': 'audio/wav', 'buffer': buffer.getvalue()}); page.wait_for_function("()=>document.querySelector('#flip-status').textContent.includes('plays under the film')")
-    assert call('flipbook_get')['music'] == 'song.wav'
+    assert call('flipbook_get')['tracks'][0]['name'] == 'song.wav'
     page.set_input_files('#flip-music', {'name': 'bad.mp3', 'mimeType': 'audio/mpeg', 'buffer': b'nope'}); page.wait_for_function("()=>document.querySelector('#flip-status').textContent.includes('cannot read')")
     if folder: page.screenshot(path=str(folder / 'music.png'))
     page.locator('#flipbook [data-do=quiet]').tap(); assert 'music' not in call('flipbook_get'); page.locator('#flipbook [data-do=close]').tap()

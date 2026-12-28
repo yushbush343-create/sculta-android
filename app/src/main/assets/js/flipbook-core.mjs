@@ -6,56 +6,109 @@ import {check,within} from './make-core.mjs';
 import {tube} from './sketch-core.mjs';
 import {getAudioPreset,renderAudioPreset} from './vfx-audio-library.mjs';
 
-export const FLIP_LIMITS={frames:300,strokes:400,points:600,total:150000,hold:60,sceneTriangles:200000};
+// `total` counts the points of different strokes: a stroke that many frames share is stored once.
+export const FLIP_LIMITS={frames:6000,strokes:400,points:600,total:150000,uses:600000,hold:60,layers:12,tracks:12,sceneTriangles:200000,sceneDrawings:300};
 export const PAGES={wide:16/9,square:1,tall:9/16};
-export const LAYERS=['back','middle','front'];
+/** The layers of a new flipbook, from the back to the front. */
+export const LAYERS=[{id:'back',name:'Back'},{id:'middle',name:'Middle'},{id:'front',name:'Front'}];
+export const KINDS=['dialogue','effects','ambience'];
+/** `bytes` is all sound files together, as they were picked; `total` is their seconds together, because playing them needs memory. */
+export const SOUND={rate:48000,seconds:600,total:900,bytes:9*1024*1024};
 const HEX=/^#[0-9a-f]{6}$/i,round=x=>Math.round(x*1e4)/1e4;
 
-function stroke(s) {
+const clean=new WeakSet(); // strokes and tracks that passed the checks; they never change, so they pass again and stay shared
+function stroke(s,layers) {
+  if(clean.has(s)) { check(layers.some(l=>l.id===s.layer),'Choose a layer: '+layers.map(l=>l.id).join(', ')+'.'); return s; }
   check(s&&typeof s==='object'&&Array.isArray(s.points)&&s.points.length,'Every stroke needs points.');
   check(s.points.length<=FLIP_LIMITS.points,`Use up to ${FLIP_LIMITS.points} points in a stroke.`);
   const color=s.color??'#222222'; check(HEX.test(color),'Color looks like #ff8800.');
-  const layer=s.layer??'middle'; check(LAYERS.includes(layer),'Choose a layer: '+LAYERS.join(', ')+'.');
+  const layer=s.layer??(layers.find(l=>l.id==='middle')??layers[0]).id; check(layers.some(l=>l.id===layer),'Choose a layer: '+layers.map(l=>l.id).join(', ')+'.');
   const pressed=s.points.some(p=>p?.length===4),points=s.points.map(p=>{
     check(Array.isArray(p)&&p.length>=2&&p.length<=4&&p.every(n=>Number.isFinite(n)&&Math.abs(n)<=20),'Every point needs x, y and maybe z, from -20 to 20.');
     return [round(p[0]),round(p[1]),round(p[2]??0),...(pressed?[round(within(p[3]??1,.05,1,'Pressure'))]:[])];
   });
-  return {points,color:color.toLowerCase(),width:within(s.width??.012,.001,.5,'Width'),layer,...(s.fill===true?{fill:true}:{})};
+  const made={points,color:color.toLowerCase(),width:within(s.width??.012,.001,.5,'Width'),layer,...(s.fill===true?{fill:true}:{})}; clean.add(made); return made;
 }
-export function frameOf(f) {
+export function frameOf(f,layers=LAYERS) {
   check(f&&typeof f==='object'&&Array.isArray(f.strokes),'Every frame needs a list of strokes.');
   check(f.strokes.length<=FLIP_LIMITS.strokes,`Use up to ${FLIP_LIMITS.strokes} strokes in a frame.`);
   if(f.sound) getAudioPreset(f.sound);
-  return {hold:Math.round(within(f.hold??1,1,FLIP_LIMITS.hold,'Hold')),strokes:f.strokes.map(stroke),...(f.sound?{sound:f.sound}:{})};
+  const strokes=f.strokes.map(s=>stroke(s,layers));
+  return {hold:Math.round(within(f.hold??1,1,FLIP_LIMITS.hold,'Hold')),strokes:strokes.every((s,i)=>s===f.strokes[i])?f.strokes:strokes,...(f.sound?{sound:f.sound}:{})};
 }
-export const newFlipbook=()=>({version:1,fps:12,page:'wide',paper:'#ffffff',frames:[{hold:1,strokes:[]}]});
-export const isEmpty=book=>!book.music&&book.frames.every(f=>!f.strokes.length&&!f.sound);
-/** Your own sound under the whole film: 16-bit mono at MUSIC.rate, as base64 so it saves with the project. */
-export const MUSIC={rate:16000,seconds:60};
-export function packMusic(samples,name='Sound') {
-  const pcm=new Uint8Array(2*Math.min(samples.length,MUSIC.rate*MUSIC.seconds)),view=new DataView(pcm.buffer);let text='';
-  for(let i=0;i<pcm.length/2;i++) view.setInt16(2*i,Math.round(Math.max(-1,Math.min(1,samples[i]))*32767),true);
-  for(let i=0;i<pcm.length;i+=8192) text+=String.fromCharCode(...pcm.subarray(i,i+8192));
-  return musicOf({name:String(name).slice(0,80),data:btoa(text)});
+export const newFlipbook=()=>({version:2,fps:12,page:'wide',paper:'#ffffff',layers:LAYERS,frames:[{hold:1,strokes:[]}],tracks:[],cue:1});
+export const isEmpty=book=>!book.tracks.length&&book.frames.every(f=>!f.strokes.length&&!f.sound);
+const base64=text=>typeof text==='string'&&text.length>0&&text.length%4===0&&/^[A-Za-z0-9+/]+={0,2}$/.test(text);
+/** A sound of your own: the picked file as it was, in base64, playing from second `from` to `to` of itself, `start` seconds into the film. */
+export function trackOf(t) {
+  if(clean.has(t)) return t;
+  check(t&&typeof t==='object'&&/^[\w-]{1,40}$/.test(t.id)&&typeof t.name==='string'&&KINDS.includes(t.kind)&&base64(t.data)&&t.data.length<=Math.ceil(SOUND.bytes/3)*4,'A sound in this flipbook is broken or too long.');
+  const seconds=within(t.seconds,.001,SOUND.seconds,'Sound length'),from=within(t.from??0,0,seconds,'Trim start'),to=within(t.to??seconds,0,seconds,'Trim end'); check(to>from,'The trim must end after it starts.');
+  const made={id:t.id,name:t.name.slice(0,80),kind:t.kind,start:within(t.start??0,0,36000,'Start'),from,to,gain:within(t.gain??1,0,2,'Level'),...(t.mute===true?{mute:true}:{}),seconds,data:t.data}; clean.add(made); return made;
 }
-function musicOf(m) {
-  check(m&&typeof m==='object'&&typeof m.name==='string'&&m.name.length<=80&&typeof m.data==='string'&&m.data.length>0&&m.data.length<=Math.ceil(2*MUSIC.rate*MUSIC.seconds/3)*4&&m.data.length%4===0&&/^[A-Za-z0-9+/]+={0,2}$/.test(m.data),'The sound in this flipbook is broken or too long.');
-  return {name:m.name,data:m.data};
+// Version 1 kept one sound as bare 16-bit mono samples at 16 kHz. A WAV header makes it a file like any other.
+function oldMusic(m) {
+  check(typeof m==='object'&&typeof m.name==='string'&&base64(m.data),'The sound in this flipbook is broken or too long.');
+  const pcm=atob(m.data),size=pcm.length&~1,head=new DataView(new ArrayBuffer(44)); check(size,'The sound in this flipbook is broken or too long.');
+  [...'RIFF    WAVEfmt '].forEach((c,i)=>head.setUint8(i,c.charCodeAt())); [...'data'].forEach((c,i)=>head.setUint8(36+i,c.charCodeAt()));
+  for(const [at,x,wide] of [[4,36+size,1],[16,16,1],[20,1],[22,1],[24,16000,1],[28,32000,1],[32,2],[34,16],[40,size,1]]) wide?head.setUint32(at,x,true):head.setUint16(at,x,true);
+  return {id:'music',name:m.name,kind:'ambience',seconds:size/32000,data:btoa(String.fromCharCode(...new Uint8Array(head.buffer))+pcm.slice(0,size))};
+}
+function layersOf(list) {
+  check(Array.isArray(list)&&list.length>=1&&list.length<=FLIP_LIMITS.layers,`Use 1 to ${FLIP_LIMITS.layers} layers.`);
+  const layers=list.map(l=>{ check(/^[\w-]{1,40}$/.test(l?.id)&&typeof l.name==='string'&&l.name.trim()&&l.name.length<=40,'A layer needs a name of up to 40 letters.'); return {id:l.id,name:l.name.trim(),...(l.hidden===true?{hidden:true}:{})}; });
+  check(new Set(layers.map(l=>l.id)).size===layers.length,'Two layers share an id.'); return layers;
 }
 export function normalizeFlipbook(input) {
-  check(input&&typeof input==='object'&&input.version===1,'This flipbook is from another version.');
+  check(input&&typeof input==='object'&&[1,2].includes(input.version),'This flipbook is from another version.');
+  const old=input.version===1;
   check(Object.hasOwn(PAGES,input.page),'Choose a page: '+Object.keys(PAGES).join(', ')+'.'); check(HEX.test(input.paper),'Color looks like #ff8800.');
   check(Array.isArray(input.frames)&&input.frames.length>=1&&input.frames.length<=FLIP_LIMITS.frames,`Use 1 to ${FLIP_LIMITS.frames} frames.`);
-  return limit({version:1,fps:Math.round(within(input.fps,1,30,'Frames per second')),page:input.page,paper:input.paper.toLowerCase(),frames:input.frames.map(frameOf),...(input.music?{music:musicOf(input.music)}:{})});
+  const layers=old?LAYERS:layersOf(input.layers);let frames=input.frames;
+  if(!old&&input.strokes!==undefined) { // packed: frames hold numbers into one list of strokes
+    check(Array.isArray(input.strokes)&&input.strokes.length<=FLIP_LIMITS.total,'This flipbook is full. Use fewer or shorter strokes.');
+    const list=input.strokes.map(s=>stroke(s,layers)),same=new Map();
+    frames=frames.map(f=>{
+      check(Array.isArray(f?.strokes)&&f.strokes.length<=FLIP_LIMITS.strokes&&f.strokes.every(i=>Number.isInteger(i)&&i>=0&&i<list.length),'A frame points to a stroke that is missing.');
+      const key=f.strokes.join(); if(!same.has(key)) same.set(key,f.strokes.map(i=>list[i])); return {...f,strokes:same.get(key)};
+    });
+  }
+  const tracks=(old?(input.music?[oldMusic(input.music)]:[]):input.tracks??[]); check(Array.isArray(tracks),'A sound in this flipbook is broken or too long.');
+  return limit({version:2,fps:Math.round(within(input.fps,1,30,'Frames per second')),page:input.page,paper:input.paper.toLowerCase(),layers,frames:frames.map(f=>frameOf(f,layers)),tracks:tracks.map(trackOf),cue:within(input.cue??1,0,2,'Level')});
+}
+/** The form that is saved: every stroke once, however many frames show it. */
+export function packFlipbook(book) {
+  const strokes=[],at=new Map();
+  return {...book,strokes,frames:book.frames.map(f=>({...f,strokes:f.strokes.map(s=>{ if(!at.has(s)) at.set(s,strokes.push(s)-1); return at.get(s); })}))};
 }
 export function limit(book) {
   check(book.frames.length>=1&&book.frames.length<=FLIP_LIMITS.frames,`Use 1 to ${FLIP_LIMITS.frames} frames.`);
-  let n=0; for(const f of book.frames) { check(f.strokes.length<=FLIP_LIMITS.strokes,`Use up to ${FLIP_LIMITS.strokes} strokes in a frame.`); for(const s of f.strokes) n+=s.points.length; }
-  check(n<=FLIP_LIMITS.total,'This flipbook is full. Use fewer or shorter strokes.');
+  let n=0,uses=0;const seen=new Set(); for(const f of book.frames) { check(f.strokes.length<=FLIP_LIMITS.strokes,`Use up to ${FLIP_LIMITS.strokes} strokes in a frame.`); uses+=f.strokes.length; for(const s of f.strokes) if(!seen.has(s)) { seen.add(s); n+=s.points.length; } }
+  check(n<=FLIP_LIMITS.total&&uses<=FLIP_LIMITS.uses,'This flipbook is full. Use fewer or shorter strokes.');
+  check(book.tracks.length<=FLIP_LIMITS.tracks,`Use up to ${FLIP_LIMITS.tracks} sounds.`); check(new Set(book.tracks.map(t=>t.id)).size===book.tracks.length,'Two sounds share an id.');
+  check(book.tracks.reduce((n,t)=>n+t.data.length*.75,0)<=SOUND.bytes+3*FLIP_LIMITS.tracks,'The sounds are too big together. Use up to 9 MB; MP3 and M4A are small.');
+  check(book.tracks.reduce((n,t)=>n+t.seconds,0)<=SOUND.total,'The sounds are too long together. Use up to 15 minutes.');
   return book;
+}
+/** Adds a layer in front (no id), or changes one: name, place from 1 at the back, hidden, or remove with everything drawn on it. */
+export function editLayer(book,id,{name,place,hidden,remove}={}) {
+  let layers=[...book.layers],frames=book.frames;
+  if(id===undefined) { let n=layers.length+1; while(layers.some(l=>l.id==='layer-'+n)) n++; id='layer-'+n; layers.push({id,name:name??'Layer '+n}); }
+  const from=layers.findIndex(l=>l.id===id); check(from>=0,'Choose a layer: '+layers.map(l=>l.id).join(', ')+'.');
+  const [layer]=layers.splice(from,1);
+  if(remove) { const left=new Map(),keep=list=>{ if(!left.has(list)) left.set(list,list.some(s=>s.layer===id)?list.filter(s=>s.layer!==id):list); return left.get(list); }; frames=frames.map(f=>({...f,strokes:keep(f.strokes)})); }
+  else layers.splice(place===undefined?from:Math.round(within(place,1,layers.length+1,'Place'))-1,0,{...layer,name:name??layer.name,hidden:hidden??layer.hidden});
+  return limit({...book,layers:layersOf(layers),frames});
+}
+/** Changes one sound: name, kind, start, from, to, gain, mute, or remove. */
+export function editTrack(book,id,{remove,...change}) {
+  check(book.tracks.some(t=>t.id===id),book.tracks.length?'Choose a sound: '+book.tracks.map(t=>t.id).join(', ')+'.':'There is no sound of yours yet.');
+  return limit({...book,tracks:remove?book.tracks.filter(t=>t.id!==id):book.tracks.map(t=>t.id===id?trackOf({...t,...change}):t)});
 }
 /** Which drawing shows on each tick, with held drawings repeated. */
 export const timeline=book=>book.frames.flatMap((f,i)=>Array(f.hold).fill(i));
+/** Ticks before frame `end`, or in the whole film. */
+export const ticksTo=(book,end=book.frames.length)=>{ let n=0; for(let i=0;i<end;i++) n+=book.frames[i].hold; return n; };
 
 /** Rubs out everything within `radius` of `at`. `flat` turns a point into screen [x,y]. Fills go as a whole. */
 export function erase(strokes,at,radius,flat=p=>p) {
@@ -120,10 +173,10 @@ export function camera(turn=0,tilt=0) {
 }
 const sharp=(a,b,c)=>{ const u=[b[0]-a[0],b[1]-a[1]],v=[c[0]-b[0],c[1]-b[1]]; return u[0]*v[0]+u[1]*v[1]<.5*Math.hypot(...u)*Math.hypot(...v); }; // a turn of 60 degrees or more is a corner
 /** Draws strokes on a 2D canvas context that is `height` pixels tall. */
-export function paintStrokes(ctx,strokes,{width,height,view=camera(),tint,alpha=1}) {
+export function paintStrokes(ctx,strokes,{width,height,view=camera(),tint,alpha=1,layers=LAYERS}) {
   ctx.save(); ctx.globalAlpha=alpha; ctx.lineCap=ctx.lineJoin='round';
-  const list=strokes.map((s,i)=>{ const p=s.points.map(view.see); return {s,i,p,depth:p.reduce((n,q)=>n+q[2],0)/p.length}; });
-  list.sort((a,b)=>LAYERS.indexOf(a.s.layer)-LAYERS.indexOf(b.s.layer)||(Math.abs(a.depth-b.depth)>1e-3?a.depth-b.depth:0)||a.i-b.i);
+  const order=new Map(layers.map((l,i)=>[l.id,l.hidden?-1:i])),list=strokes.filter(s=>order.get(s.layer)>=0).map((s,i)=>{ const p=s.points.map(view.see); return {s,i,p,depth:p.reduce((n,q)=>n+q[2],0)/p.length}; });
+  list.sort((a,b)=>order.get(a.s.layer)-order.get(b.s.layer)||(Math.abs(a.depth-b.depth)>1e-3?a.depth-b.depth:0)||a.i-b.i);
   for(const {s,p} of list) {
     const at=p.map(q=>[width/2+q[0]*height,height/2-q[1]*height]);
     ctx.fillStyle=ctx.strokeStyle=tint??s.color; ctx.beginPath(); ctx.moveTo(...at[0]);
@@ -142,14 +195,14 @@ export function paintStrokes(ctx,strokes,{width,height,view=camera(),tint,alpha=
 }
 
 /** One drawing as a mesh with vertex colours: tubes for lines, flat two-sided sheets for fills. */
-export function drawingMesh(strokes,size=1) {
-  const out={positions:[],normals:[],colors:[],indices:[]},lift={back:-.012,middle:0,front:.012};
+export function drawingMesh(strokes,size=1,layers=LAYERS) {
+  const out={positions:[],normals:[],colors:[],indices:[]},lift=Object.fromEntries(layers.map((l,i)=>[l.id,(i-1)*.012]));
   const put=(part,s)=>{
     const base=out.positions.length/3,c=new Color(s.color);
     for(let i=0;i<part.positions.length;i+=3) { out.positions.push(part.positions[i]*size,part.positions[i+1]*size,(part.positions[i+2]+lift[s.layer])*size); out.colors.push(c.r,c.g,c.b); }
     for(const x of part.normals) out.normals.push(x); for(const i of part.indices) out.indices.push(i+base);
   };
-  strokes.forEach((s,order)=>{
+  strokes.filter(s=>!layers.find(l=>l.id===s.layer).hidden).forEach((s,order)=>{
     const kept=s.points.filter((p,i,all)=>!i||Math.hypot(...[0,1,2].map(k=>p[k]-all[i-1][k]))>5e-4),points=kept.map(p=>new Vector3(p[0],p[1],p[2])),radii=kept.map(p=>s.width/2*(p[3]??1));
     if(!s.fill) {
       if(points.length===1) { points.push(points[0].clone().add(new Vector3(s.width*.5,0,0))); radii.push(radii[0]); }
@@ -179,21 +232,35 @@ export function showKeys(spans,total,fps,position) {
 }
 
 const heard=new Map();
-/** All sounds of the film mixed into one mono track as long as the film, or null when there are none. */
-export function soundtrack(book,rate=22050) {
-  if(!book.music&&!book.frames.some(f=>f.sound)) return null;
-  const left=new Float32Array(Math.round(timeline(book).length/book.fps*rate));let tick=0;
+/**
+ * Every sound of the film in stereo, made block by block so a long film never sits in memory as a whole. Null when nothing sounds.
+ * `pcmOf(track)` gives {rate, channels}: one or two Float32Array or Int16Array.
+ */
+export function mixer(book,pcmOf,rate=SOUND.rate) {
+  const length=Math.round(ticksTo(book)/book.fps*rate),clips=[];let tick=0;
   for(const f of book.frames) {
-    if(f.sound) {
-      if(!heard.has(f.sound)) heard.set(f.sound,renderAudioPreset(getAudioPreset(f.sound),{sampleRate:rate}));
-      const samples=heard.get(f.sound),from=Math.round(tick/book.fps*rate); for(let i=0;i<samples.length&&from+i<left.length;i++) left[from+i]+=samples[i];
+    if(f.sound&&book.cue) {
+      const key=f.sound+rate; if(!heard.has(key)) heard.set(key,renderAudioPreset(getAudioPreset(f.sound),{sampleRate:rate}));
+      const samples=heard.get(key); clips.push({l:samples,r:samples,at:Math.round(tick/book.fps*rate),count:samples.length,skip:0,step:1,gain:book.cue});
     }
     tick+=f.hold;
   }
-  if(book.music) {
-    const pcm=atob(book.music.data),n=pcm.length>>1,at=i=>i<n?((pcm.charCodeAt(2*i)|pcm.charCodeAt(2*i+1)<<8)<<16>>16)/32768:0;
-    for(let i=0;i<left.length;i++) { const t=i*MUSIC.rate/rate,k=Math.floor(t); if(k>=n) break; left[i]+=at(k)+(at(k+1)-at(k))*(t-k); }
+  for(const t of book.tracks) if(!t.mute&&t.gain) {
+    const pcm=pcmOf(t),l=pcm.channels[0],step=pcm.rate/rate; clips.push({l,r:pcm.channels[1]??l,at:Math.round(t.start*rate),count:Math.round((t.to-t.from)*rate),skip:t.from*pcm.rate,step,gain:t.gain*(l instanceof Int16Array?1/32768:1)});
   }
-  for(let i=0;i<left.length;i++) left[i]=Math.max(-1,Math.min(1,left[i]));
-  return {left,rate};
+  if(!clips.length) return null;
+  return {rate,length,block(first,n) {
+    const left=new Float32Array(n),right=new Float32Array(n);
+    for(const c of clips) for(let i=Math.max(0,c.at-first),end=Math.min(n,c.at+c.count-first);i<end;i++) {
+      const t=c.skip+(first+i-c.at)*c.step,k=Math.floor(t),w=t-k; if(k>=c.l.length) break;
+      left[i]+=c.gain*(w?c.l[k]*(1-w)+(c.l[k+1]??0)*w:c.l[k]); right[i]+=c.gain*(w?c.r[k]*(1-w)+(c.r[k+1]??0)*w:c.r[k]);
+    }
+    for(let i=0;i<n;i++) { left[i]=Math.max(-1,Math.min(1,left[i])); right[i]=Math.max(-1,Math.min(1,right[i])); }
+    return {left,right};
+  }};
+}
+/** The loudest sample, from 0 to 1, in each of `bins` equal parts between two seconds of a sound. */
+export function loudness({rate,channels:[data]},from,to,bins) {
+  const scale=data instanceof Int16Array?1/32768:1;
+  return Array.from({length:bins},(_,b)=>{ const at=k=>Math.floor((from+(to-from)*k/bins)*rate);let top=0; for(let i=Math.max(0,at(b)),end=Math.min(data.length,at(b+1));i<end;i++) top=Math.max(top,Math.abs(data[i])); return top*scale; });
 }

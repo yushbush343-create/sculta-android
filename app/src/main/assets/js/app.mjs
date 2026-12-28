@@ -115,6 +115,7 @@ const toast = el('toast');
 
 let engine = null;
 let session = null;
+let listMotionBones=null;
 let viewport = null;
 let productionHost=null,productionRender=null,productionSequence=null,pendingProductionMedia=null;
 let pgEditor=null, pgDraft=null, pgPreview=null, pgHiddenRoot=null, pgHiddenVisibility=true;
@@ -487,7 +488,7 @@ function updateEditState(state) {
 }
 
 function renderRigPanel() {
-  syncWardrobe(viewport);
+  syncWardrobe(viewport); listMotionBones?.();
   if (!viewport) return;
   const state = viewport.describeRig();
   const canRig = Boolean(viewport.selectedObject?.isMesh && !viewport.selectedObject.isSkinnedMesh && viewport.componentMode === 'object');
@@ -2418,7 +2419,7 @@ bindSurface(()=>viewport,createBase,scheduleCheckpoint,()=>appBusy);
 bindLibrary(()=>viewport,()=>appBusy,scheduleCheckpoint,renderMaterialPanel);
 bindStarterModels(()=>viewport,()=>appBusy,scheduleCheckpoint,renderMaterialPanel);
 bindMakeTools(()=>viewport,()=>appBusy,scheduleCheckpoint,renderMaterialPanel);
-bindQuickMotion(()=>viewport,()=>appBusy,scheduleCheckpoint);
+listMotionBones=bindQuickMotion(()=>viewport,()=>appBusy,scheduleCheckpoint);
 motionEventsPanel=mountMotionEvents(el('rig-motion-events-root'),{getState:()=>viewport?.riggedMeshes.get(viewport.selectedObject),playhead:()=>viewport?.animationCurrentTime??0,onChange:()=>{if(viewport){viewport.hasEdits=true;scheduleCheckpoint();}}});
 assetHost=createAssetHost({
  captureMotion:async(kind,name)=>{const {captureMotionFromViewport}=await import('./asset-library-motion.mjs');return captureMotionFromViewport(viewport,{kind,name});},

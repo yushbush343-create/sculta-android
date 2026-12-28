@@ -105,3 +105,28 @@ test('break and drop throws the pieces apart, and Put back joins them', async ()
   host.startSim('cloth'); assert.equal(host.hasModel, false); assert.ok(wide() < 4.01); assert.equal(host.sim.active, true);
   host.dropModel({}); assert.equal(host.sim.active, false);
 });
+
+test('every capture rate keeps the solver time, and the film weighs what is new in each picture', async () => {
+  const openStore = async () => { throw Error('none'); }, film = (fps, seconds = 2) => {
+    const v = view(mesh(new THREE.SphereGeometry(1, 16, 12))), sim = createModelSim(() => v, { openStore }); let made = null, tracks = null;
+    Object.assign(v, { animationObjectId: (o) => o.uuid, stopAnimation() {}, seekAnimation() {}, swapMeshes(out, add, t) { made = add; tracks = t; } });
+    sim.start('cloth', { fps }); for (let left = seconds; left > 0; left -= 2) sim.step(Math.min(2, left)); const at = sim.pause(), kept = sim.end(true, { animate: true });
+    return { at, kept, made, starts: tracks.map((t) => t.keyframes.find((k) => k.transform.scale[0] === 1).time) };
+  };
+  const last = [];
+  for (const fps of [12, 24, 30, 60]) {
+    const { at, kept, made, starts } = film(fps);
+    assert.equal(at.seconds, 2); assert.equal(kept.fps, fps); assert.equal(made.length, 2 * fps + 1);
+    starts.forEach((t, i) => assert.ok(Math.abs(t - i / fps) <= 1 / 60 + 1e-9, `${fps} fps, picture ${i} at ${t}`));
+    assert.ok(Math.abs(starts.at(-1) - 2) < 1e-9, 'no drift'); assert.equal(new Set(made.map((m) => m.geometry.index)).size, 1); assert.equal(new Set(made.map((m) => m.geometry.getAttribute('uv'))).size, 1);
+    made.at(-1).scale.setScalar(1); last.push(box(made.at(-1)));
+  }
+  for (const p of last.slice(1)) assert.ok(p.min.distanceTo(last[0].min) + p.max.distanceTo(last[0].max) < 1e-5); // the rate changes what is kept, never the motion
+  const long = film(60, 4).kept; assert.ok(long.frames * 2048 > 300000 && long.fps === 60, JSON.stringify(long));
+  assert.throws(() => createModelSim(() => view(mesh(new THREE.BoxGeometry())), { openStore }).start('soft', { fps: 25 }), /fps/);
+});
+test('a model above 300,000 triangles falls like its light copy', () => {
+  const shape = (w, h) => { const m = mesh(new THREE.SphereGeometry(1, w, h), [0, 1, 0]), v = view(m), sim = createModelSim(() => v, { openStore: async () => { throw Error('none'); } }); sim.start('soft', { softness: 0.7 }); sim.step(1); const b = box(v.scene.children.at(-1)); sim.end(true); return { b, count: m.geometry.index.count / 3 }; };
+  const heavy = shape(560, 280), light = shape(64, 32);
+  assert.ok(heavy.count > 300000, String(heavy.count)); assert.ok(heavy.b.min.distanceTo(light.b.min) < 0.04 && heavy.b.max.distanceTo(light.b.max) < 0.04, JSON.stringify([heavy, light]));
+});

@@ -911,6 +911,11 @@ body.focus-view { overflow:hidden; }
 #flipbook [data-color] { border-radius:50%; padding:0; width:44px; }
 #flipbook input[type=color] { flex:none; width:52px; height:44px; padding:2px; }
 #flipbook input[type=range] { min-height:44px; }
+#flipbook input[type=text] { min-height:44px; min-width:0; box-sizing:border-box; padding:0 10px; border:1px solid #6b6690; border-radius:8px; background:#282633; color:#dedde8; font:inherit; }
+#flip-seek-row label, #flip-seek { flex:1; }
+#flip-seek-row[hidden], #flip-track-box[hidden] { display:none; }
+#flip-wave { width:100%; height:72px; }
+#flip-track { max-width:60vw; }
 .flip-row label { display:flex; gap:8px; align-items:center; flex:none; }
 #flip-stage { flex:1 1 auto; min-height:220px; display:grid; place-items:center; overflow:hidden; background:#0f0e14; }
 #flip-page { touch-action:none; }
