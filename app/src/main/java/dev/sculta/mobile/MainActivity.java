@@ -75,6 +75,7 @@ public final class MainActivity extends Activity {
     private final AtomicBoolean surfacePending = new AtomicBoolean();
     private WebView webView;
     private ValueCallback<Uri[]> webFileCallback;
+    private boolean pendingProject;
     private volatile byte[] pendingExport;
     private LocalMcpServer mcpServer;
     private volatile McpTunnel mcpTunnel;
@@ -675,7 +676,8 @@ public final class MainActivity extends Activity {
             });
         }
 
-        private final ProjectTransfer project = new ProjectTransfer(MAX_EXPORT_BYTES);
+        private final ProjectTransfer project = new ProjectTransfer(MAX_EXPORT_BYTES,
+                new java.io.File(getNoBackupFilesDir(), "project-transfer.part"));
 
         @JavascriptInterface
         public int startProject(String hash, int length) {
@@ -700,8 +702,10 @@ public final class MainActivity extends Activity {
 
         private synchronized boolean chooseDestination(String filename, String mimeType, byte[] bytes) {
             if (pendingExport != null) return false;
-            pendingExport = bytes;
             String pendingExportName = safeName(filename);
+            String lower = pendingExportName.toLowerCase(java.util.Locale.ROOT);
+            pendingProject = lower.endsWith(".scultaproject") || lower.endsWith(".scultabundle");
+            pendingExport = bytes;
             runOnUiThread(() -> {
                 Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
@@ -803,6 +807,7 @@ public final class MainActivity extends Activity {
 
     private void saveToUri(Uri uri) {
         byte[] bytes = pendingExport;
+        boolean project = pendingProject;
         pendingExport = null;
         if (bytes == null) {
             notifyPage("onNativeSaveComplete", false, "There is no pending export.");
@@ -810,10 +815,21 @@ public final class MainActivity extends Activity {
         }
         // "wt" truncates: since Android 10 "w" can leave the tail of a longer old file behind.
         new Thread(() -> {
-            try (OutputStream output = getContentResolver().openOutputStream(uri, "wt")) {
-                if (output == null) throw new IOException("The selected destination could not be opened.");
-                output.write(bytes);
-                output.flush();
+            try {
+                if (project) {
+                    new ProjectDocument() {
+                        public InputStream read() throws IOException {
+                            return getContentResolver().openInputStream(uri);
+                        }
+                        public OutputStream truncate() throws IOException {
+                            return getContentResolver().openOutputStream(uri, "wt");
+                        }
+                    }.save(bytes);
+                } else try (OutputStream output = getContentResolver().openOutputStream(uri, "wt")) {
+                    if (output == null) throw new IOException("The selected destination could not be opened.");
+                    output.write(bytes);
+                    output.flush();
+                }
             } catch (IOException | RuntimeException exception) {
                 notifyPage("onNativeSaveComplete", false, "Save failed: " + exception.getMessage());
                 return;

@@ -62,3 +62,12 @@ test('project import retries only the interrupted offset and rejects corruption'
   await assert.rejects(receiveProject(bridge,{...ticket,length:26214401}),/Invalid/);
   await assert.rejects(receiveProject({readProjectChunk:()=>''},ticket),/interrupted/);
 });
+
+test('long project names keep the extension used by Android recovery', async()=>{
+  const {safeFilename}=await import('../app/src/main/assets/js/core.mjs');
+  for(const ext of ['.scultaproject','.scultabundle']){
+    const name=safeFilename('z'.repeat(120)+ext);
+    assert.equal(name.length,100);
+    assert.ok(name.endsWith(ext));
+  }
+});

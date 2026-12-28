@@ -76,4 +76,48 @@ public class ProjectTransferTest {
         source.release(next);
         assertNull(source.read(next, 0));
     }
+
+    @Test public void restartResumesOnlyMatchingVerifiedRecords() throws Exception {
+        java.io.File path = java.io.File.createTempFile("transfer", ".part");
+        try {
+            byte[] data = {2,3,4};
+            String id = hash(data);
+            ProjectTransfer first = new ProjectTransfer(100, path);
+            assertEquals(0, first.begin(id, 3));
+            assertTrue(first.append(id, 0, new byte[]{2,3}));
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(path, true)) {
+                out.write(7); // interrupted record
+            }
+            ProjectTransfer restarted = new ProjectTransfer(100, path);
+            assertEquals(2, restarted.begin(id, 3));
+            assertTrue(restarted.append(id, 2, new byte[]{4}));
+            ProjectTransfer complete = new ProjectTransfer(100, path);
+            assertEquals(3, complete.begin(id, 3));
+            assertArrayEquals(data, complete.finish(id));
+            assertEquals(0, new ProjectTransfer(100, path).begin(hash(new byte[]{1}), 1));
+        } finally { path.delete(); }
+    }
+
+    @Test public void fullProviderRestoresEmptyDocumentAndRefusesExistingData() throws Exception {
+        java.io.ByteArrayOutputStream stored = new java.io.ByteArrayOutputStream();
+        ProjectDocument destination = new ProjectDocument() {
+            public java.io.InputStream read() { return new java.io.ByteArrayInputStream(stored.toByteArray()); }
+            public java.io.OutputStream truncate() {
+                stored.reset();
+                return new java.io.OutputStream() {
+                    public void write(int b) throws java.io.IOException {
+                        if (stored.size() >= 2) throw new java.io.IOException("full");
+                        stored.write(b);
+                    }
+                };
+            }
+        };
+        try { destination.save(new byte[]{1,2,3}); fail(); }
+        catch (java.io.IOException expected) { assertEquals("full", expected.getMessage()); }
+        assertEquals(0, stored.size());
+        destination.save(new byte[]{5,6});
+        try { destination.save(new byte[]{7}); fail(); }
+        catch (java.io.IOException expected) { assertTrue(expected.getMessage().contains("empty")); }
+        assertArrayEquals(new byte[]{5,6}, stored.toByteArray());
+    }
 }
