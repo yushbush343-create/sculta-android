@@ -107,3 +107,27 @@ No fault found. A module, a module inside a module and the saved and reopened gr
 - Linear 0.18, 0.5 and 1 become 118, 188 and 255 in sRGB. Depth, alpha edges and passes are covered by the existing suite.
 - Limits: ID masks have hard edges, so a cut-out can keep a thin rim of its background. Adding or deleting objects still renumbers. Sculta has no tracker for masks on imported footage.
 - No Android package or phone check.
+
+## G20.48 and G20.49 (2026-12-28)
+
+Tests: `tests/gap20-48-49.test.mjs`, `tests/gap20-48-49-browser.py`. Outside readers: `bpy` 5.1.2 and `usd-core` 25.11.
+
+### G20.48 Import/export
+
+- Fixed: STL held only the first object of a scene. A two object scene wrote 672 of 1,344 triangles. The engine's STL writer still does this; the app now builds STL from the engine's OBJ, which holds every object.
+- Fixed: STL, OBJ, 3MF, STEP and SVG showed no notes on units or lost content. The export panel now opens with them when the format is chosen, and says when live edits block the format.
+- Fixed: import notes (skipped OBJ materials, unknown GLB extensions) were computed and never shown. OBJ and STL imports also say that numbers are read as millimeters.
+- Both desktop bridges now print their notes before writing. The Blender bridge without a target, and the USD `glb` command without a target, report and write nothing.
+- GLB, Studio GLB, binary FBX, STL and OBJ reopened in Blender with the right size. 3MF and STEP were checked by reading the file only.
+- Bridge runs: Blender to GLB, FBX, STL and USDC; USD inspect, flatten, package and GLB; both Alembic checks pass.
+- Not checked: static ASCII FBX (Blender cannot read it), the bridge's FBX file with a light (the reader failed in this Blender module), Android file picker, phone, Roblox Studio.
+
+### G20.49 Collaboration
+
+- Fixed: sending a queued edit moved the base revision past remote edits that were never shown. The next edit to such a field replaced the remote value with no conflict.
+- Fixed: a repeated request after a lost reply put the old value over a newer one in the local copy.
+- Fixed: discarding the queue, or a scene change during a push, moved the base the same way.
+- Pulling over unsent local edits first saves them as the project version "Local edits before pull". History holds 12 versions, so this can push out the oldest.
+- Connecting with a scene that differs from the host now says so, and queueing it asks first.
+- Two older browser tests could not reach the panel; the tests were repaired. All 14 `gap16` browser tests pass.
+- Not checked: two real devices or a real network. The transport is localhost only.

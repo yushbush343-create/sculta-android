@@ -57,7 +57,7 @@ import {bindRegions,renderRegions} from './region-panel.mjs';
 import {levelsFor,MAX_LEVEL,levelTriangleLimit} from './multires.mjs';
 import {bindRemeshPanel} from './remesh-panel.mjs';
 import { loadSculta } from '../engine/sculta-edge.mjs';
-import { base64ToBytes, bytesToBase64, extensionForFormat, mimeForFormat, safeFilename } from './core.mjs';
+import { base64ToBytes, bytesToBase64, extensionForFormat, mimeForFormat, safeFilename, sceneBytes as writeScene } from './core.mjs';
 import {bindMcpEditor} from './mcp-editor.mjs';
 import { createProject, parseProject, serializeProject, packProject, unpackProject, packageSize, FILE_LIMIT } from './project-core.mjs';
 import { animationTimelineEnd, createAnimationTrack } from './animation-core.mjs';
@@ -876,7 +876,13 @@ function checkExport(show=true) {
     return;
   }
   if(!['glb','fbx','binaryfbx','roblox'].includes(format)) {
-    out.textContent='Scene checks cover GLB, Studio checks and FBX.';
+    const lost={step:'Millimeters. Keeps solids and colors; textures, rigs and animations are not included.',
+      '3mf':'Millimeters. Keeps shapes and object names; colors, textures, rigs and animations are not included.',
+      stl:'Triangles only, no unit in the file: numbers are millimeters, so scale by 0.001 in an app that uses meters. Object names, colors, textures, rigs and animations are not included.',
+      obj:'Triangles and object names, no unit in the file: numbers are millimeters, so scale by 0.001 in an app that uses meters. Colors, textures, rigs and animations are not included.',
+      svg:'Flat blueprint drawing, not a 3D model.'}[format];
+    out.textContent=lost&&viewport?.hasEdits?'Export blocked\n'+SCRIPT_ONLY:lost??'Scene checks cover 3D model formats.';
+    if(lost&&show)el('preflight').open=true;
     return;
   }
   const report=preflight(viewport,format,(studio||binary)?clip.value:'',!el('face-bones-row').hidden&&el('face-bones').checked);
@@ -908,10 +914,11 @@ el('studio-clip').onchange=()=>checkExport();
 el('export-format').addEventListener('change',()=>{
   // Shape keys stay the default for FBX, which also goes to Blender and other tools.
   el('face-bones').checked=el('export-format').value==='roblox';
-  checkExport(['fbx','binaryfbx','roblox'].includes(el('export-format').value));
+  checkExport(['fbx','binaryfbx','roblox','step','3mf','stl','obj','svg','quadobj'].includes(el('export-format').value));
 });
 el('face-bones').onchange=()=>checkExport();
 
+const SCRIPT_ONLY='This scene has live mesh edits. Export as GLB or PNG to preserve the current viewport; script and other CAD exports still reflect the last Sculta build.';
 async function exportModel() {
   if (!session) return;
   clearPgPreview();
@@ -947,7 +954,7 @@ async function exportModel() {
     } else if (viewport?.hasEdits) {
       if (format === 'glb') bytes = await viewport.exportEditedGlb();
       else if (format === 'png') bytes = await viewport.exportPngBytes();
-      else throw new Error('This scene has live mesh edits. Export as GLB or PNG to preserve the current viewport; script and other CAD exports still reflect the last Sculta build.');
+      else throw new Error(SCRIPT_ONLY);
     } else if (format === 'sculta' || format === 'txt') {
       bytes = new TextEncoder().encode(editor.value);
     } else if (format === 'svg') {
@@ -955,7 +962,7 @@ async function exportModel() {
     } else if (format === 'png') {
       bytes = session.exportScenePngBytes(1024, 'quad');
     } else {
-      bytes = session.exportSceneBytes(format);
+      bytes = writeScene(session, format);
     }
     if(format==='glb'&&!viewport?.modelRoot) verifyBytes(bytes,'glb');
     if (bytes.byteLength > 25 * 1024 * 1024) throw new Error('This mobile build limits individual exports to 25 MB.');
@@ -1114,7 +1121,7 @@ const mcpContext = {
       if (typeof session.markRendered === 'function') session.markRendered();
       return png;
     }
-    return session.exportSceneBytes(format);
+    return writeScene(session, format);
   },
   getMaterial() {
     if (!viewport) throw new Error('The interactive viewport is unavailable.');
@@ -1325,8 +1332,9 @@ window.onNativeImport = async (name, mime, encoded) => {
     editor.value = `${standalone || !existing ? '' : existing + "\n\n"}${safeVariable} = load(${JSON.stringify(assetName)})\n`;
     updateLineCount();
     persistDraft();
-    if (standalone) return notify('Tap Build to open the GLB scene.');
-    notify(ext==='glb'?'Script import uses mesh geometry. Open a Sculta project to restore editable animation.':`Imported ${assetName}. Build the script to add it to the scene.`);
+    const notes=[...importReport.warnings,...(['obj','stl'].includes(ext)?['The file has no unit; numbers are read as millimeters.']:[])].map(w=>' Note: '+w).join('');
+    if (standalone) return notify('Tap Build to open the GLB scene.'+notes);
+    notify((ext==='glb'?'Script import uses mesh geometry. Open a Sculta project to restore editable animation.':`Imported ${assetName}. Build the script to add it to the scene.`)+notes);
   } catch (error) {
     notify(error.message || String(error), true);
   } finally {

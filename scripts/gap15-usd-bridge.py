@@ -265,7 +265,8 @@ def main():
     args=parser.parse_args()
     if not args.trusted_input:parser.error("Only trusted local stages and asset refs; no resolver sandbox.")
     source=args.source.resolve(strict=True)
-    if args.command!="inspect" and (args.target is None or args.target.exists()):parser.error("A new output path is required.")
+    # glb without a target reports the conversion and writes nothing.
+    if args.command not in ("inspect","glb") and args.target is None or args.target and args.target.exists():parser.error("A new output path is required.")
     stage=open_stage(source,args.variant)
     time=Usd.TimeCode.Default() if args.time is None else Usd.TimeCode(args.time)
     report=stage_report(stage,source,time)
@@ -278,8 +279,9 @@ def main():
         if args.target.suffix!=".usdz":parser.error("Expected .usdz output.")
         atomic_publish(args.target,lambda p:UsdUtils.CreateNewUsdzPackage(Sdf.AssetPath(str(source)),str(p)))
     elif args.command=="glb":
-        if args.target.suffix!=".glb":parser.error("Expected .glb output.")
+        if args.target and args.target.suffix!=".glb":parser.error("Expected .glb output.")
         bs=glb(stage,time,report)
-        atomic_publish(args.target,lambda p:p.write_bytes(bs))
+        for warning in report["warnings"]:print("SCULTA_NOTE",warning,file=sys.stderr,flush=True)
+        if args.target:atomic_publish(args.target,lambda p:p.write_bytes(bs))
     print(json.dumps(report,indent=2,allow_nan=False))
 if __name__=="__main__":main()

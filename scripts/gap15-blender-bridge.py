@@ -186,21 +186,28 @@ def main():
     if args.capabilities:
         print(json.dumps({"blender":bpy.app.version_string,"usd":bpy.app.build_options.usd,"alembic":bpy.app.build_options.alembic,"blend":True,"glb":True,"fbx":True}))
         return
-    if not args.trusted_input or args.source is None or args.target is None:
-        parser.error("Explicit --trusted-input and source/target paths required.")
-    source=args.source.resolve(strict=True);target=args.target.absolute()
-    if source==target.resolve() or target.exists() or target.with_suffix(target.suffix+".json").exists():
+    if not args.trusted_input or args.source is None:
+        parser.error("Explicit --trusted-input and a source path required; omit the target to report without writing.")
+    source=args.source.resolve(strict=True);target=args.target.absolute() if args.target else None
+    if target and (source==target.resolve() or target.exists() or target.with_suffix(target.suffix+".json").exists()):
         raise RuntimeError("Output must be a new path; existing files will not be overwritten.")
-    if source.suffix.lower() not in FORMATS or target.suffix.lower() not in FORMATS or target.suffix.lower()==".gltf":
+    if source.suffix.lower() not in FORMATS or target and (target.suffix.lower() not in FORMATS or target.suffix.lower()==".gltf"):
         raise RuntimeError("Unsupported source or target format.")
     if bpy.context.preferences.filepaths.use_scripts_auto_execute:
         raise RuntimeError("Start Blender with --disable-autoexec.")
     if source.stat().st_size>2*1024**3:
         raise RuntimeError("Source exceeds the desktop bridge 2 GiB file size limit.")
-    check_operator(source.suffix.lower());check_operator(target.suffix.lower(),True)
+    check_operator(source.suffix.lower())
+    if target:check_operator(target.suffix.lower(),True)
     digest=file_hash(source)
     open_source(source)
     metadata=describe_scene(source,digest)
+    if target and target.suffix.lower()==".stl":
+        metadata["warnings"].append("STL keeps triangles only: names, materials, UVs, rigs and animations are not included.")
+    # Shown before anything is written, so the conversion can be stopped or planned.
+    for warning in metadata["warnings"]:print("SCULTA_NOTE",warning,flush=True)
+    if not target:
+        print("SCULTA_REPORT",json.dumps(metadata,allow_nan=False));return
     # Stage output with correct suffix so format sniffing works. The caller's target is
     # new and must not be overwritten; publish only after conversion and report pass.
     target.parent.mkdir(parents=True,exist_ok=True)

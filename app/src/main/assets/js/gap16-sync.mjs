@@ -151,11 +151,13 @@ export function createSyncSession(nodes,{now=()=>Date.now(),leaseMs=30_000,owner
   return {ownerToken,server:{grant,revoke,snapshot,apply,acquireMeshLease,releaseMeshLease,setPresence,listPresence,uploadGeometry,readGeometry}};
 }
 export class SyncClient {
-  #pending=[];#snapshot;
+  #pending=[];#snapshot;#acknowledged=[]; // own accepted operations newer than the snapshot revision
   constructor(snapshot,queue=[]){this.reconcile(snapshot);
     if(!Array.isArray(queue)||queue.length>MAX_PENDING)throw Error('Invalid offline queue.');
     this.#pending=queue.map(op=>({id:id(op.id),baseRevision:op.baseRevision,updates:sanitizeUpdates(op.updates),...(op.lease?{lease:structuredClone(op.lease)}:{}),predecessors:(op.predecessors??[]).map(id)}));
     for(const op of this.#pending)checkRevision(op.baseRevision,this.#snapshot.revision);
+    const waiting=new Set(this.#pending.map(op=>op.id));
+    this.#acknowledged=[...new Set(this.#pending.flatMap(op=>op.predecessors))].filter(op=>!waiting.has(op));
   }
   get localSnapshot(){
     const g=new SceneGraph(this.#snapshot.nodes,{historyBytes:0}),geometry=new Map(this.#snapshot.geometry);
@@ -170,10 +172,26 @@ export class SyncClient {
   }
   enqueue(updates,lease){
     if(this.#pending.length>=MAX_PENDING)throw Error('Offline operation queue full.');
-    const op={id:crypto.randomUUID(),baseRevision:this.#snapshot.revision,updates:sanitizeUpdates(updates),predecessors:this.#pending.map(op=>op.id),...(lease?{lease:structuredClone(lease)}:{})};
+    const op={id:crypto.randomUUID(),baseRevision:this.#snapshot.revision,updates:sanitizeUpdates(updates),predecessors:[...this.#acknowledged,...this.#pending.map(op=>op.id)].slice(-MAX_PENDING),...(lease?{lease:structuredClone(lease)}:{})};
     this.#pending.push(op);
     try{this.localSnapshot;}catch(error){this.#pending.pop();throw error;}
     return op.id;
+  }
+  #acknowledge(op,result){
+    if(!result||!Number.isSafeInteger(result.revision)||result.operationId!==op.id)throw Error('Invalid synchronization acknowledgement.');
+    // A repeated request may return a revision that a newer snapshot already contains.
+    if(result.revision>this.#snapshot.revision){
+      const g=new SceneGraph(this.#snapshot.nodes,{historyBytes:0}),geometry=new Map(this.#snapshot.geometry);
+      g.edit(op.updates.map(({id,changes})=>{
+        const c={...changes};if(own(c,'geometryHash')){geometry.set(id,c.geometryHash);delete c.geometryHash;}
+        return {id,changes:c};
+      }));
+      // Advance only when nothing from another writer lies between; otherwise a later edit would hide the conflict.
+      const seen=result.revision===this.#snapshot.revision+1;
+      this.#snapshot={revision:seen?result.revision:this.#snapshot.revision,nodes:g.snapshot(),geometry:[...geometry]};
+      if(!seen)this.#acknowledged.push(op.id);
+    }
+    this.#pending.shift();
   }
   flush(send){
     const accepted=[];
@@ -181,18 +199,8 @@ export class SyncClient {
     // named predecessor operations, not a remote writer between acknowledgements.
     while(this.#pending.length){
       const op=this.#pending[0];
-      try{
-        const result=send(structuredClone(op));
-        if(!result||!Number.isSafeInteger(result.revision)||result.operationId!==op.id)throw Error('Invalid synchronization acknowledgement.');
-        const g=new SceneGraph(this.#snapshot.nodes,{historyBytes:0});
-        const geometry=new Map(this.#snapshot.geometry);
-        const updates=op.updates.map(({id,changes})=>{
-          const c={...changes};if(own(c,'geometryHash')){geometry.set(id,c.geometryHash);delete c.geometryHash;}
-          return {id,changes:c};
-        });g.edit(updates);
-        this.#snapshot={revision:Math.max(this.#snapshot.revision,result.revision),nodes:g.snapshot(),geometry:[...geometry]};
-        accepted.push(op.id);this.#pending.shift();
-      }catch(error){return {accepted,remaining:this.#pending.length,error:error.message};}
+      try{this.#acknowledge(op,send(structuredClone(op)));accepted.push(op.id);}
+      catch(error){return {accepted,remaining:this.#pending.length,error:error.message};}
     }
     return {accepted,remaining:0};
   }
@@ -200,16 +208,8 @@ export class SyncClient {
     const accepted=[];
     while(this.#pending.length){
       const op=this.#pending[0];
-      try{
-        const result=await send(structuredClone(op));
-        if(!result||!Number.isSafeInteger(result.revision)||result.operationId!==op.id)throw Error('Invalid synchronization acknowledgement.');
-        const g=new SceneGraph(this.#snapshot.nodes,{historyBytes:0}),geometry=new Map(this.#snapshot.geometry);
-        const updates=op.updates.map(({id,changes})=>{
-          const c={...changes};if(own(c,'geometryHash')){geometry.set(id,c.geometryHash);delete c.geometryHash;}return {id,changes:c};
-        });g.edit(updates);
-        this.#snapshot={revision:Math.max(this.#snapshot.revision,result.revision),nodes:g.snapshot(),geometry:[...geometry]};
-        accepted.push(op.id);this.#pending.shift();
-      }catch(error){return {accepted,remaining:this.#pending.length,error:error.message};}
+      try{this.#acknowledge(op,await send(structuredClone(op)));accepted.push(op.id);}
+      catch(error){return {accepted,remaining:this.#pending.length,error:error.message};}
     }
     return {accepted,remaining:0};
   }
@@ -220,7 +220,7 @@ export class SyncClient {
     const geometry=snapshot.geometry.map(([node,hash])=>{
       if(!graph.get(node)||! /^[a-f0-9]{64}$/.test(hash))throw Error('Invalid geometry reference.');return [id(node),hash];
     });
-    this.#snapshot={revision:snapshot.revision,nodes:graph.snapshot(),geometry};
+    this.#snapshot={revision:snapshot.revision,nodes:graph.snapshot(),geometry};this.#acknowledged=[];
   }
   exportQueue(){return structuredClone(this.#pending);}
   exportBase(){return structuredClone(this.#snapshot);}
