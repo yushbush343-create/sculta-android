@@ -10,7 +10,7 @@ import {normalizeGraph} from './pg-runtime.mjs';
 import {registry as pgRegistry} from './pg-registry.mjs';
 import {recipe} from './effects-core.mjs';
 import {normalizeAsset as vfxAsset} from './vfx-contract.mjs';
-import {normalizeFlipbook} from './flipbook-core.mjs';
+import {normalizeFlipbook,packFlipbook} from './flipbook-core.mjs';
 import {createCustomBrush} from './custom-sculpt-brush.mjs';
 import { validateStripDraft } from './strip-draft.mjs';
 import {settings} from './render-core.mjs';
@@ -129,7 +129,7 @@ function workspace(value) {
       v.every(n => Number.isFinite(n) && Math.abs(n) < 1e12)) ||
       position.every((n,i) => n === target[i])) throw Error('Invalid saved camera.');
   const mode=['all','model','sculpt','uv','paint','rig','animate','render'].includes(value.mode)?{mode:value.mode}:{};
-  return { workspace: { ...mode, ...(value.effects ? {effects:recipe(value.effects)} : {}), ...(value.vfx ? {vfx:vfxAsset(value.vfx)} : {}), ...(value.flipbook ? {flipbook:normalizeFlipbook(value.flipbook)} : {}), ...(Array.isArray(value.vfxSheets) && value.vfxSheets.length ? {vfxSheets:value.vfxSheets.slice(0,32).map(({options,data}) => ({options:{...options},data:String(data)}))} : {}), ...(value.render ? {render:settings(value.render)} : {}), position: [...position], target: [...target] } };
+  return { workspace: { ...mode, ...(value.effects ? {effects:recipe(value.effects)} : {}), ...(value.vfx ? {vfx:vfxAsset(value.vfx)} : {}), ...(value.flipbook ? {flipbook:packFlipbook(normalizeFlipbook(value.flipbook))} : {}), ...(Array.isArray(value.vfxSheets) && value.vfxSheets.length ? {vfxSheets:value.vfxSheets.slice(0,32).map(({options,data}) => ({options:{...options},data:String(data)}))} : {}), ...(value.render ? {render:settings(value.render)} : {}), position: [...position], target: [...target] } };
 }
 
 function geometryGraph(value){
@@ -306,7 +306,7 @@ function packageHeader(project, sceneLength) {
   saved.rigs = saved.rigs.map(rig => ({...rig, tracks:rig.tracks.map(packTrack)})); // one object per key runs past the limit
   const metadata = new TextEncoder().encode(JSON.stringify(saved));
   const length = 16 + metadata.length + sceneLength;
-  if (length > FILE_LIMIT) throw Error('Project exceeds 25 MiB. Save a GLB copy or reduce texture sizes.');
+  if (length > FILE_LIMIT) throw Error('Project exceeds 25 MiB. Save a GLB copy, or reduce texture sizes or flipbook sounds.');
   return {metadata,length};
 }
 
