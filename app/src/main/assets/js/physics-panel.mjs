@@ -512,9 +512,9 @@ export const PHYSICS_MCP_TOOLS = Object.freeze([
   },
   {
     name: 'sculta_phys_ragdoll',
-    description: "Make a rigged model go limp: it falls on real joints, knees and elbows fold the right way, and it lands on the floor and on other plain parts. The fall is written as bone keys from the current time, replacing later keys, as one undo step. Select the rig first if there are several. direction is degrees from the way it faces: 0 forward, 180 back. push 0 to 8, limp 0 stiff to 1 loose, scene false ignores other parts. Then use sculta_ai_animation_seek and sculta_render to look.",
-    inputSchema: {"type": "object", "properties": {"push": {"type": "number", "minimum": 0, "maximum": 8}, "direction": {"type": "number", "minimum": -180, "maximum": 180}, "limp": {"type": "number", "minimum": 0, "maximum": 1}, "seconds": {"type": "number", "minimum": 0.5, "maximum": 10}, "scene": {"type": "boolean"}}, "additionalProperties": false},
-    handler: modelTool((ctx, args) => ctx.ragdoll(args))
+    description: "Make a rigged model go limp: it falls on real joints, knees and elbows fold the right way, and it lands on the floor and on other plain parts. The fall is written as bone keys from the current time, replacing later keys, as one undo step. A moving rig carries its speed into the fall. seconds is the longest it may take, up to 60; it ends sooner once everything lies still. Select the rig first if there are several. direction is degrees from the way it faces: 0 forward, 180 back. push 0 to 8, limp 0 stiff to 1 loose, scene false ignores other parts. Then use sculta_ai_animation_seek and sculta_render to look.",
+    inputSchema: {"type": "object", "properties": {"push": {"type": "number", "minimum": 0, "maximum": 8}, "direction": {"type": "number", "minimum": -180, "maximum": 180}, "limp": {"type": "number", "minimum": 0, "maximum": 1}, "seconds": {"type": "number", "minimum": 0.5, "maximum": 60}, "scene": {"type": "boolean"}}, "additionalProperties": false},
+    handler: simTool((_, args, ctx) => ctx.ragdoll(args))
   },
   {
     name: 'sculta_phys_drop_model',
@@ -1646,9 +1646,9 @@ export function registerPhysicsPanel(host) {
   function ragdollControls(doc) {
     const { box, select, slider, buttons: row } = controlBox(doc, 'ragdoll', 'Ragdoll: a rigged model falls down');
     const way = select('ragdoll-way', 'Falls', [['180', 'Backward'], ['0', 'Forward'], ['90', 'To its left'], ['-90', 'To its right']]);
-    const push = slider('ragdoll-push', 'Push', 0, 8, 1, 0.5), limp = slider('ragdoll-limp', 'Limp', 0, 1, 0.7, 0.05), seconds = slider('ragdoll-seconds', 'Seconds', 1, 10, 4, 1);
-    row([['ragdoll-btn', 'Fall down', () => {
-      const result = host.ragdoll({ direction: Number(way.value), push: Number(push.value), limp: Number(limp.value), seconds: Number(seconds.value) });
+    const push = slider('ragdoll-push', 'Push', 0, 8, 1, 0.5), limp = slider('ragdoll-limp', 'Limp', 0, 1, 0.7, 0.05), seconds = slider('ragdoll-seconds', 'Seconds at most', 1, 60, 4, 1);
+    row([['ragdoll-btn', 'Fall down', async () => {
+      const result = await host.ragdoll({ direction: Number(way.value), push: Number(push.value), limp: Number(limp.value), seconds: Number(seconds.value), onProgress: (t) => setStatus(`Falling: ${t.toFixed(1)} s`) });
       host.playModel();
       running = false;
       setStatus(`${result.limbs} limbs fell. The fall is in the animation from ${result.from.toFixed(1)} s. Undo takes it out.`);

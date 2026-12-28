@@ -141,7 +141,7 @@ function carryEdit(start, before, after) {
 
 export function createGap7PhysicsHost(getViewport = () => null, onChanged = null, rootEl = null, options = {}) {
   const poser = createModelPoser(getViewport);
-  const sim = createModelSim(getViewport);
+  const sim = createModelSim(getViewport, { onKept: () => onChanged?.() }); // autosave what was kept
   const surface = (body) => modelSurface(getViewport(), body);
   let scene = createStarterScene();
   let initialSnapshot = snapshotScene(scene);
@@ -296,16 +296,19 @@ export function createGap7PhysicsHost(getViewport = () => null, onChanged = null
       return sim.start(kind, args);
     },
     playModel: () => getViewport().playAnimation(false),
-    ragdoll: (args = {}) => {
+    ragdoll: async (args = {}) => {
       stopLoop();
       sim.stop();
       if (host.hasModel) host.endModel(false);
-      return dropRagdoll(getViewport(), () => false, args);
+      const result = await dropRagdoll(getViewport(), () => false, args);
+      if (typeof onChanged === 'function') onChanged(); // or a restart would lose the fall
+      return result;
     },
     breakModel: async (args = {}) => {
       sim.stop();
       if (host.hasModel) host.endModel(false);
       const result = await breakModel(getViewport(), args);
+      if (typeof onChanged === 'function') onChanged();
       if (args.drop) { host.dropModel({ mode: 'parts', lift: args.lift, tilt: 0, burst: args.burst ?? 0.4 }); result.falling = true; }
       return result;
     },

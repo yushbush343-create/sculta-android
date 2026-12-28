@@ -148,7 +148,7 @@ const MAKE = { soft: softSim, cloth: clothSim, liquid: liquidSim, tear: tearSim 
 const replay = (frame) => ({ step: () => { throw Error('A recovered take cannot run on. Keep it, or put it back and start again.'); }, surfaces: () => frame.surfaces, info: () => ({ recovered: true }) });
 const samePoints = (a, b) => a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) < 1e-4);
 
-export function createModelSim(getViewport, { openStore = openTakeStore } = {}) {
+export function createModelSim(getViewport, { openStore = openTakeStore, onKept = () => {} } = {}) {
   let run = null, tool = 'pull', store = null, look = 0;
   const disk = () => (store ??= openStore().then((s) => (diskStore = s)).catch((error) => { store = null; throw error; }));
   let diskStore = null; // start() is not async, so the store is opened ahead of time
@@ -245,7 +245,7 @@ export function createModelSim(getViewport, { openStore = openTakeStore } = {}) 
       tracks.push({ objectId: viewport.animationObjectId(mesh, true), keyframes: showKeys([[from, to]], seconds, 1, position), step: true });
     }
     discard();
-    viewport.stopAnimation(); viewport.swapMeshes(removed, made.map((m) => m.mesh), tracks); viewport.seekAnimation(0);
+    viewport.stopAnimation(); viewport.swapMeshes(removed, made.map((m) => m.mesh), tracks); viewport.seekAnimation(0); onKept();
     return { kept: true, animated: true, undoSteps: 1, frames: shots.length, seconds: Math.round(seconds * 100) / 100 };
   }
   /** Frames of the take between two times: from disk, then the newest ones that are still only in memory. */
@@ -395,7 +395,7 @@ export function createModelSim(getViewport, { openStore = openTakeStore } = {}) 
         placeInRoot(viewport.modelRoot, mesh, c);
         viewport.insertLibraryMesh(mesh);
       });
-      discard();
+      discard(); onKept();
       return { kept: true, undoSteps: surfaces.length, ...(follows && { follows }) };
     }
   };
