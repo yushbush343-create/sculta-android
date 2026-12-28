@@ -39,3 +39,15 @@ test('interrupted checkpoint resumes only verified chunks and keeps prior revisi
  assert.equal((await saveChunks(store,bytes)).reused,1);
  assert.deepEqual(await readChunks(store),bytes);
 });
+
+test('a checkpoint from before chunks is still recovered when the only chunked one is damaged',async()=>{
+ const {saveChunks,readChunks}=await import('../app/src/main/assets/js/quality-chunks.mjs');
+ const map=new Map(),store={get:k=>map.get(k),put:(k,v)=>{map.set(k,v)}},before=Uint8Array.of(7),older=async()=>before,none=async()=>{throw Error('No recoverable revision')};
+ assert.deepEqual(await readChunks(store,undefined,older),before);
+ await assert.rejects(readChunks(store,undefined,none),/No recoverable revision/);
+ await saveChunks(store,Uint8Array.of(1));
+ assert.deepEqual(await readChunks(store,undefined,older),Uint8Array.of(1));
+ map.get(map.get('head')[0].hashes[0])[0]^=1;
+ assert.deepEqual(await readChunks(store,undefined,older),before);
+ await assert.rejects(readChunks(store,undefined,none),/No intact chunked checkpoint/);
+});

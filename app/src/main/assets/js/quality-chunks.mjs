@@ -17,12 +17,14 @@ async function assemble(store, manifest, validate) {
   validate?.(result);
   return result;
 }
-export async function readChunks(store, validate) {
+/** older: reads the checkpoint saved before chunks existed, for when no chunked revision is usable. */
+export async function readChunks(store, validate, older) {
   const revisions = await store.get('head');
-  if (!revisions) return null;
-  for (const entry of revisions) {
+  for (const entry of revisions ?? []) {
     try { return await assemble(store, entry, validate); } catch { /* Try previous revision. */ }
   }
+  if (older) try { return await older(); } catch (error) { if (!revisions) throw error; }
+  if (!revisions) return null;
   throw Error('No intact chunked checkpoint');
 }
 export async function saveChunks(store, bytes, validate) {
@@ -55,6 +57,8 @@ export function chunkStore(db, key) {
     const table = tx.objectStore('revisions');
     const request = value === undefined ? table.get([key,id]) : table.put(value,[key,id]);
     if (id === 'head' && value) {
+      // Two chunked revisions replace the checkpoint saved before chunks existed.
+      if (value.length > 1) table.delete(key);
       const keep = new Set(['head',...value.flatMap(v=>v.hashes)]);
       const cursor = table.openKeyCursor(IDBKeyRange.bound([key],[key,[]]));
       cursor.onsuccess = () => {

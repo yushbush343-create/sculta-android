@@ -39,8 +39,7 @@ async function revisions(key, write) {
     const store = chunkStore(db, key);
     const transfer = async () => {
       if (write) return saveChunks(store, write, unpackProject);
-      const bytes = await readChunks(store, unpackProject);
-      return bytes || base64ToBytes(await recover(await read(), validate));
+      return readChunks(store, unpackProject, async () => base64ToBytes(await recover(await read(), validate)));
     };
     if (!navigator.locks) throw Error('Checkpoint storage requires Web Locks');
     return await navigator.locks.request('sculta-checkpoint-' + key, transfer);

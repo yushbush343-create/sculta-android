@@ -63,6 +63,19 @@ with sync_playwright() as p:
     page.locator("#q-restore").tap()
     page.wait_for_function("()=>document.querySelector('#q-output').innerText.includes('Checkpoint restored')")
     print("Recovered checkpoint")
+    # A checkpoint from before chunks stays until two chunked revisions replace it.
+    kept = page.evaluate("""async () => {
+      const {chunkStore,saveChunks}=await import('./js/quality-chunks.mjs');
+      const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('sculta-quality',1);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+      const run=f=>new Promise((resolve,reject)=>{const tx=db.transaction('revisions','readwrite'),r=f(tx.objectStore('revisions'));tx.oncomplete=()=>resolve(r.result);tx.onabort=()=>reject(tx.error)});
+      try{
+        await run(t=>t.put(new Map([['current','old']]),'Legacy'));
+        const store=chunkStore(db,'Legacy'),kept=[];
+        for(const n of [1,2]){await saveChunks(store,Uint8Array.of(n));kept.push(!!await run(t=>t.get('Legacy')))}
+        return kept;
+      }finally{db.close()}
+    }""")
+    assert kept==[True,False],kept
     # Exercise the package boundary with synthetic payloads, without rendering them.
     boundary = page.evaluate("""async () => {
       const {chunkStore,saveChunks,readChunks}=await import('./js/quality-chunks.mjs');
