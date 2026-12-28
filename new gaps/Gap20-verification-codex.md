@@ -105,13 +105,18 @@ References are analytic: in an evenly lit white room, a white surface must retur
 
 No fault found. A module, a module inside a module and the saved and reopened graph give the same buffers as the plain graph, sync and async, including random nodes and simulated water. Realized instances equal direct instancing. Editing an exposed input with a warm cache equals a fresh run, and preview equals final for the water graph. Mirrored and unevenly scaled transforms keep outward faces and normals.
 
-### G20.46 Compositing (still open: tracked masks)
+### G20.46 Compositing
 
 - Fixed: glow stopped growing at strength 1 on a solid picture, though the control goes to 8.
 - Fixed: shrinking a picture skipped source pixels. A one pixel line vanished at quarter size; its light is now kept.
 - Fixed: hiding one object during a film renumbered later ones, so an ID mask could jump to another object. Hidden objects now keep their number.
 - Linear 0.18, 0.5 and 1 become 118, 188 and 255 in sRGB. Depth, alpha edges and passes are covered by the existing suite.
-- Limits: ID masks have hard edges, so a cut-out can keep a thin rim of its background. Adding or deleting objects still renumbers. Sculta has no tracker for masks on imported footage.
+- Limits: ID masks have hard edges, so a cut-out can keep a thin rim of its background. Adding or deleting objects still renumbers.
+- New: clips in the video sequencer can have an ellipse or box mask with feather and invert, drawn by touch or set by numbers. **Track forward** and **Track backward** follow the picture inside it (move, turn and size). A mask is stored in source time and source position, so split, trim, speed and reverse keep it in place, and preview and export use the same code.
+- Tracker on made-up 960 x 540 footage, 90 frames, worst error of the center: move, turn and grow 1.2 px; with a moving camera 1.0; with noise 1.0; with light falling by a third 1.1; behind a passing bar 1.3; one full turn 1.1 px and 7 degrees. 25 px a frame is followed, 60 px a frame is not. It stops at a hard cut, and stops as the object leaves the picture, by then up to 8 px off. About 15 ms a frame here, without decoding.
+- In the app with an encoded WebM clip: 60 frames tracked both ways from a mask drawn by touch, shown area within 0.8 px and 6% of the object.
+- Tracker limits: one flat shape per clip, no freehand outline, no perspective. It needs texture or corners, and 3,600 keys a mask (two minutes at 30 fps). It was not tried on camera footage of real objects.
+- Tests: `tests/gap20-46-tracker.test.mjs`, `tests/gap20-46-tracker-browser.mjs`.
 - No Android package or phone check.
 
 ## G20.48 and G20.49 (2026-12-28)

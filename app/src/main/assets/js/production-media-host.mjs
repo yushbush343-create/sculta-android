@@ -47,7 +47,7 @@ export function createProductionMediaHost({getViewport,saveFile,chooseMedia,noti
  getProject:()=>sequence.assets.length||Object.keys(settings).length||Object.keys(audioSettings).length?{sequence,render:settings,audioSettings}:undefined,
  getAudioSettings:()=>structuredClone(audioSettings),setAudioSettings:s=>{applyMediaMixSettings(sequence,s);audioSettings=structuredClone(s);change();},
  restoreProject(p){abort();sequence=p?.sequence?normalizeSequence(p.sequence):blank();settings=p?.render??{};audioSettings=p?.audioSettings??{};},
- importMedia,relinkMedia,generateProxy,getFrame:frame,exportMedia,cancelExport:abort,abort,usage:async()=> {const r=await (await store()).usage();return {...r,quotaBytes:r.quota};},setQuota:async bytes=>(await store()).setQuota(bytes),
+ importMedia,relinkMedia,generateProxy,getFrame:frame,sourceFrame:async(asset,t,o)=>(await provider()).frame(asset,t,o),exportMedia,cancelExport:abort,abort,usage:async()=> {const r=await (await store()).usage();return {...r,quotaBytes:r.quota};},setQuota:async bytes=>(await store()).setQuota(bytes),
  async addRender(){const r=await renderProduction(getViewport(),{backend:'raster',width:sequence.width,height:sequence.height,samples:1,bounces:1,seed:1});const c=canvasFor(r.width,r.height);c.getContext('2d').putImageData(new ImageData(displayRGBA(r.passes.beauty,{tone:'linear',exposure:0}),r.width,r.height),0,0);return addCanvas(c);},
  async addDisplayed({canvas}){return insertAsset(await addCanvas(canvas));}, renderAnimation,
  async audioWaveform(asset){const p=await provider(),pcm=await p.pcm(asset);const peaks=waveformPeaks(pcm,256).channels[0];return Array.from(peaks.min,(x,i)=>[x,peaks.max[i]]);},
