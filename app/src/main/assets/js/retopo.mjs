@@ -1,5 +1,6 @@
 import {AnimationClip,Vector3,Triangle} from '../vendor/three/build/three.module.js';
 import {buildSculptConnectivity} from './sculpt-connectivity.mjs';
+import {cutJointRings} from './joint-loops.mjs';
 
 export const cages = new WeakMap();
 const key = (a,b) => a<b ? a+','+b : b+','+a;
@@ -87,14 +88,15 @@ export function inspect({points,edges,faces,bands}) {
 
 // Pair adjacent compatible triangles; this preserves the existing positions
 // and surfaces. Unlike guided projection, holes or concavities need no rays.
-export function pairSourceTriangles(geometry,{keepRenderSeams=false,faceIds,materialIds,guideEdges=[],autoFlowAxis}={}){
+export function pairSourceTriangles(geometry,{keepRenderSeams=false,faceIds,materialIds,guideEdges=[],autoFlowAxis,joints=[]}={}){
   const index=geometry?.index,position=geometry?.attributes.position;
   const total=index?.count??position?.count??0;
   check(position?.itemSize===3&&total>=3&&total%3===0&&total<=30000,
     'Pairing needs a triangle mesh with up to 10,000 faces.');
   check(faceIds===undefined||faceIds instanceof Uint8Array&&faceIds.length===total/3,'Invalid source face sets.');
   check(materialIds===undefined||materialIds instanceof Uint8Array&&materialIds.length===total/3&&materialIds.every(id=>id<8),'Invalid source material groups.');
-  const points=[],byPosition=new Map(),remap=new Map(),indices=new Uint32Array(total),sourceIndices=new Uint32Array(total);
+  const points=[],byPosition=new Map(),remap=new Map();
+  const indices=new Uint32Array(total),sourceIndices=new Uint32Array(total);
   for(let i=0;i<total;i++){
     const id=index?index.getX(i):i;
     check(Number.isInteger(id)&&id>=0&&id<position.count,'Invalid source triangle index.');
@@ -140,6 +142,7 @@ export function pairSourceTriangles(geometry,{keepRenderSeams=false,faceIds,mate
       if(alignment<=.08||alignment>=.995){guides.add(id);autoFlowProtectedEdges++;}
     }
   }
+  const rings=joints.length?cutJointRings(points,indices,joints):null;
   const {faces,twin,next,origin}=buildSculptConnectivity(Float32Array.from(points.flat()),indices);
   const vectors=points.map(vector),candidates=[];
   const normals=faces.map(([a,b,c])=>new Triangle(vectors[a],vectors[b],vectors[c]).getNormal(new Vector3()));
@@ -148,6 +151,7 @@ export function pairSourceTriangles(geometry,{keepRenderSeams=false,faceIds,mate
     const mate=twin[h];
     if(mate<=h)continue;
     const aFace=Math.floor(h/3),bFace=Math.floor(mate/3),dot=normals[aFace].dot(normals[bFace]);
+    if(rings?.cut.has(aFace)||rings?.cut.has(bFace))continue;
     if(dot<.72||faceIds&&faceIds[aFace]!==faceIds[bFace]||materialIds&&materialIds[aFace]!==materialIds[bFace])continue;
     const a=origin[h],b=origin[next[h]],c=origin[next[next[h]]],d=origin[next[next[mate]]];
     if(guides.has(key(a,b)))continue;
@@ -212,10 +216,14 @@ export function pairSourceTriangles(geometry,{keepRenderSeams=false,faceIds,mate
     used.add(face);
     if(choice.aFace===face)selected.set(face,choice);
   }
-  const draft={points,edges:[],faces:faces.flatMap((f,i)=>selected.has(i)?[selected.get(i).corners]:used.has(i)?[]:[f])};
+  const draft={points,edges:[],faces:faces.flatMap((f,i)=>selected.has(i)?[selected.get(i).corners]:used.has(i)||rings?.cut.has(i)?[]:[f])};
+  if(rings){
+    draft.points=[...points,...rings.points];draft.faces.push(...rings.faces);draft.jointLoops=rings.loops;
+    check(draft.faces.length<=10000&&draft.points.length<=10000,'Too many faces for joint loops. Turn them off or reduce the source.');
+  }
   inspect(draft);
   if(autoFlowAxis!==undefined)draft.autoFlowProtectedEdges=autoFlowProtectedEdges;
-  if(used.size===faces.length&&[...selected.values()].every(choice=>choice.original)){
+  if(!rings?.loops&&used.size===faces.length&&[...selected.values()].every(choice=>choice.original)){
     const packed=[],labels=faceIds?new Uint8Array(faces.length):null,slots=materialIds?new Uint8Array(faces.length):null;
     for(let i=0;i<faces.length;i++)if(selected.has(i)){
       const pair=selected.get(i),[a,b,c,d]=pair.original;
@@ -237,6 +245,14 @@ export function quadPanels(cage){
     throw Error('Use consistently wound quad faces. Loose guides are excluded.');
   if(pinched.length)throw Error('Fix each pinched vertex: nearby faces must share edges, not just a corner.');
   return cage.faces.flatMap(([a,b,c,d])=>[a,b,c,a,c,d]);
+}
+
+// Any bounded cage: quads become two triangles, triangles stay.
+export function cageTriangles(cage){
+  const {winding,pinched}=inspect(cage);
+  if(!cage.faces.length||winding)throw Error('Use consistently wound faces. Loose guides are excluded.');
+  if(pinched.length)throw Error('Fix each pinched vertex: nearby faces must share edges, not just a corner.');
+  return cage.faces.flatMap(([a,b,c,d])=>d===undefined?[a,b,c]:[a,b,c,a,c,d]);
 }
 
 export function trace(cage,ids,mode) {

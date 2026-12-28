@@ -73,11 +73,17 @@ After the first chunked save, a checkpoint from an older app version was never r
 - `sculpt-adaptive-touch.cjs` (plain, RGBA, UV0 and UV1), `sculpt-adaptive-mirror-touch.cjs` and `sculpt-layers-touch.py` pass in Chromium. The two adaptive scripts stopped at the export list, which had moved to the Project page; only the scripts changed.
 - Multiresolution was checked by its existing suites, not by a new measurement.
 
-### G20.33 Retopology (still open)
+### G20.33 Retopology
 
 - Fixed: voxel quads advertise sources up to 10,000 triangles, but in the shapes tried a 9,600 triangle source was refused at every density with "Sparse triangle visit budget exceeded" while a 3,120 triangle one worked. The visit budget is now 2,000,000. Outline match, front and side: sphere 99.3% and 99.3%, torus 98.3% and 95.5% on Auto. A cage takes 0.2 to 1.1 s here.
 - A 24-cell cage of a dense limb with **Fit to surface**, with transferred weights, keeps 97.3% of the source volume bent by 110 degrees and stays within 0.6% of the limb width.
-- Open: Sculta's own body (9,928 triangles) is still refused by voxel quads, because fingers are thinner than the grid. **Pair existing triangles** accepts it and keeps all 4,966 points, but gives 4,004 quads among 5,924 faces, and no closed edge loop was found around the left knee, elbow, shoulder or hip.
+- Limit: Sculta's own body (9,928 triangles) is still refused by voxel quads, because fingers are thinner than the grid. Use **Pair existing triangles** for it.
+- Fixed: pairing the body gave no closed edge loop at any main joint. With **Joint loops** on (default for a rest-pose copy of a rigged mesh), pairing cuts one closed loop and a support loop on each side into the surface. On the body it made loops at 22 of 41 joints, including knee, hip, elbow, shoulder, wrist and ankle on both sides, in about 0.6 s. The cage has 9,009 faces, 6,229 of them quads.
+- Silhouette and landmarks: every source point is kept and new points lie on source edges. At rest the greatest distance from the source is 0.00 mm and the volume is equal.
+- Deformation with transferred weights: with knees or elbows at 110 degrees, hips at 90 or shoulders at 60, volume stays within 0.3% of the source. Loop points sit up to 25 mm (elbow) and 15 mm (knee) from the bent source facets, mostly outward, because the new points round the bend. Sharp folds stay about level: 33 against 29 at the knee, 32 against 32 at the elbow, 26 against 28 at the hip, 20 against 22 at the shoulder.
+- Fixed: weights could only go to 4,000 points while a cage may hold 10,000, and a cage with any triangle could not become a mesh. **Add quads with copied rig** and the plain copies now take such cages. Paint and texture copies still need quads only.
+- Limits: **Add paired mesh with UVs** needs **Joint loops** off, since new points have no UVs. A joint is skipped when its loop would meet another loop, run around the torso, or pass the 10,000 face limit. On the body that is most finger joints and the root. New faces near a loop can be thin: 1,698 stretched faces against 709.
+- Tests: `tests/gap20-33-joint-loops.test.mjs` and `tests/gap20-33-touch.py` (mobile size Chromium: auto-rigged base, rest-pose copy, pairing with loops at 12 joints, copied rig, exported GLB).
 - Not checked: Android, a phone, or imported characters.
 
 ## G20.43, G20.44 and G20.46 — rendering, geometry nodes and compositing (continued by Claude)

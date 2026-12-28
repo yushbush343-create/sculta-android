@@ -4,7 +4,8 @@ import {generate,paintBand,bend,scanStress,captureGuidedGeometry} from './guided
 import {stamp,evictUndo} from './history.mjs';
 import * as T from '../vendor/three/build/three.module.js';
 import {bytesToBase64} from './core.mjs';
-import {cages,inspect,edit,trace,obj,quadPanels,pairSourceTriangles,insertQuadLoop} from './retopo.mjs';
+import {rigJoints} from './joint-loops.mjs';
+import {cages,inspect,edit,trace,obj,quadPanels,cageTriangles,pairSourceTriangles,insertQuadLoop} from './retopo.mjs';
 
 const el=id=>document.getElementById('cage-'+id);
 
@@ -102,6 +103,8 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       button('cancel').disabled=!preview&&!guideJob;
       button('preview').disabled=!!guideJob;
       button('pair').disabled=!!guideJob||!!preview;
+      el('joint-loops-row').hidden=!view.retopoRigSource(mesh);
+      el('joint-loops').disabled=!!guideJob||!!preview;
       button('voxel').disabled=!!guideJob||!!preview;
       button('pair-textured').hidden=!paired;
       button('pair-textured').disabled=!paired;
@@ -203,7 +206,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       try{return sameIds(saved,projectMaterialIds(mesh));}catch{return false;}
     }
     function showPreview(result,sourceFaceIds,sourceMaterialIds){
-      const {renderIndices,renderFaceIds,renderMaterialIds,relaxed,fittedFeatures,surfaceFitted,...cage}=result;
+      const {renderIndices,renderFaceIds,renderMaterialIds,relaxed,fittedFeatures,surfaceFitted,jointLoops,...cage}=result;
       inspect(cage);
       paired=renderIndices&&!mesh.morphTargetInfluences?.length
         ?{indices:renderIndices,renderFaceIds,renderMaterialIds,sourceFaceIds,sourceMaterialIds,
@@ -214,6 +217,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       tool.selectedIndex=0;
       el('show').checked=true;
       draw();
+      if(jointLoops!==undefined)notify(jointLoops?'Closed loops added around '+jointLoops+' joints.':'No joint could get a closed loop; this is the plain pairing.');
       if(fittedFeatures!==undefined)notify(fittedFeatures?fittedFeatures+' feature vertices fitted.':'No safe feature fit; keeping the original voxel preview.');
       if(surfaceFitted!==undefined)notify(surfaceFitted?'Cage fitted closer to the source.':'No safe surface improvement; keeping the original cage.');
       if(relaxed===false)notify('No safe spacing improvement; keeping the original voxel preview.');
@@ -224,13 +228,14 @@ export function bindCage(getViewport,notify,checkpoint,create) {
       const keepRenderSeams=!!geometry.attributes.uv||!!geometry.attributes.uv1;
       const faceIds=strategy==='pairing'?regions.get(geometry)?.ids.slice():undefined;
       const materialIds=strategy==='pairing'?projectMaterialIds(mesh):undefined;
+      const joints=strategy==='pairing'&&el('joint-loops').checked?rigJoints(view.retopoRigSource(mesh)?.[0]):[];
       if(strategy==='voxel'&&typeof Worker!=='function')throw Error('Voxel quads need workers in this WebView.');
       if(strategy!=='voxel'&&(count<24000||typeof Worker!=='function'))
-        return showPreview(strategy==='pairing'?pairSourceTriangles(geometry,{keepRenderSeams,faceIds,materialIds}):generate(geometry,axis.selectedIndex,cage.bands,resolution),faceIds,materialIds);
+        return showPreview(strategy==='pairing'?pairSourceTriangles(geometry,{keepRenderSeams,faceIds,materialIds,joints}):generate(geometry,axis.selectedIndex,cage.bands,resolution),faceIds,materialIds);
       if(strategy==='voxel'&&(count>30000||position.count>30000))throw Error('Voxel quads support a source with up to 10,000 triangles.');
       if(count>90000||position.count>90000)throw Error('Use a source with at most 30,000 triangles and 90,000 vertices.');
       const {positions,indices}=captureGuidedGeometry(geometry);
-      return runCageWorker({positions,indices,axis:axis.selectedIndex,bands:cage.bands,resolution,strategy,keepRenderSeams,faceIds,materialIds,
+      return runCageWorker({positions,indices,axis:axis.selectedIndex,bands:cage.bands,resolution,strategy,keepRenderSeams,faceIds,materialIds,joints,
         voxelBudget:el('voxel-budget').valueAsNumber,
         voxelCells:el('voxel-density').value==='auto'?'auto':+el('voxel-density').value,voxelMirrorAxes:['x','y','z'].filter((axis,i)=>el(i?'voxel-mirror-'+axis:'voxel-mirror').checked),
         voxelRelax:el('voxel-relax').checked,voxelFeatureFit:el('voxel-features').checked,voxelSurfaceFit:el('voxel-surface').checked},
@@ -376,7 +381,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
         if(guideJob||preview||bent.checked)throw Error('Finish preview and turn off bend first.');
         if(action==='texture'||action==='paint')return addProjectedCage(action==='texture');
         if(action==='model'||action==='insert'||action==='insert-rig'){
-          const indices=quadPanels(cage);
+          const indices=cageTriangles(cage);
           const geometry=new T.BufferGeometry();
           geometry.setAttribute('position',new T.Float32BufferAttribute(cage.points.flat(),3));
           geometry.setIndex(indices);
@@ -384,7 +389,7 @@ export function bindCage(getViewport,notify,checkpoint,create) {
           const withRig=action==='insert-rig';
           const base=withRig?new T.SkinnedMesh(geometry,new T.MeshStandardMaterial()):new T.Mesh(geometry,new T.MeshStandardMaterial());
           base.name=withRig?'QuadCage-rig':'QuadCage';
-          base.userData.scultaQuadPanels=true;
+          if(cage.faces.every(face=>face.length===4))base.userData.scultaQuadPanels=true;
           if(action==='insert'||withRig){
             let disposed=false;
             const cleanup=()=>{if(!disposed&&!base.parent){disposed=true;geometry.dispose();base.material.dispose();}};
