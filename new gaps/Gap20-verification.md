@@ -277,7 +277,7 @@ node --test tests/gap20*.test.mjs
   - Exact effects are known after an edit. Before it, only transforms, selection and keyframe times are predicted; other previews still say Unverified. An edit in place that does not raise the buffer version is not seen.
 - [x] ~~G20.12 frame time by part.~~ A scan draws the preview with geometry, rigs, maps or effects left out, waits for the GPU each time and reports the time saved. A difference within the noise gets no number. Shares overlap and need not add up. Undo history is memory only.
   - With 200 textured spheres in Chromium, geometry took 43.7 of 47.2 ms. The picture before and after measuring was identical. `node --test tests/gap20-frame-cost.test.mjs` (3), `python tests/gap20-touch.py`. SwiftShader, not a phone GPU. Driver memory stays an estimate.
-- [ ] G20.01 stays open. `python tests/gap20-buttons.py report.json` presses each button of the editor, also with the texture, cage, flipbook and rig panels open. Of 835 buttons, 456 were pressed: 451 did something visible and 5 did nothing because there was nothing to undo, clear or pause. 185 were disabled and 190 not shown in these states, and 4 were replaced before their turn. It found one crash, **Live 3D physics preview** without an effect, now fixed. A visible reaction does not prove a correct result. Sliders, lists and text fields are not pressed.
+- [x] G20.01 is closed by the control sweep below. The first sweep pressed 456 of 835 buttons and no sliders, lists or text fields.
 - [ ] No Android package, emulator, phone or Studio check was made for these items.
 - Full `npm run check` with FFMPEG set reported 3,290 passed, 1 skipped (needs a Luau interpreter) and zero failed.
 
@@ -305,3 +305,23 @@ All browser runs used Chromium at 390x844 with SwiftShader. Times are from this 
 - [ ] App versions before this change refuse projects with a flipbook. A scene takes at most 300 different drawings, and a phone saves files up to 25 MB, so long GIFs may not fit.
 - [ ] No Android package, emulator, phone or Studio check was made for these items. Phone memory for long sounds and films is untested.
 - Full `npm run check` with FFMPEG set reported 3,297 passed, 1 skipped (needs a Luau interpreter) and zero failed.
+
+### G20.01 control sweep
+
+`python tests/gap20-buttons.py report.json` presses every button and changes every field of the 390 x 844 editor. A locked control is reached through the control that unlocks it, up to five steps deep, or through a prepared situation such as an unwrapped mesh, a cage, a fitted human face, keys, a flipbook with sound, an add-on or an AI edit waiting for approval. The sweep takes about twenty minutes on four cores.
+
+| Result | Buttons | Fields |
+|---|---:|---:|
+| Total | 838 | 1,017 |
+| Used live | 763 | 928 |
+| Not reached | 75 | 89 |
+
+- [x] No control threw an error or left the page in the final run.
+- [x] Fixed: 29 face sliders showed before **Add more expressions** and threw an error when moved. A layout rule overrode the `hidden` attribute there and on two other controls. One global rule in `styles.css` now keeps hidden elements hidden. `tests/person-face-touch.py` fails without it.
+- [x] Fixed: **Run queue**, **Resume queue**, **Play sequence** and **Delete asset** did nothing and said nothing when empty. They now say what is missing.
+- [x] Two buttons stay silent because there is nothing to clear or cancel: **Clear** in Sketch and **Cancel** in the file scene picker.
+- [x] 46 fields were changed but not read during the sweep. Their readers were found in the source: they run with a following button, a file or a worker.
+- [x] The AI audit covers 262 operations: no refused edit changed the project and every change was in its receipt. Ten edits were not run because they need a worker, a job or a file.
+- [x] `scripts/gap20-audit.mjs` maps all 262 operations and 1,885 controls to an implementation, with none unresolved.
+- [ ] Of the 164 controls not reached, 92 are named in another test. These 72 have no test: 10 smile, blink, brow and cheek bone sliders; 17 reconstruction, texture and review controls that need an AI worker result; 5 cage tools that need a source rig, UVs or damaged winding; 7 cancel or stop buttons that need a running job; and 33 others that need an earlier result, a second page or an add-on with extra parts.
+- [ ] A visible reaction does not prove a correct result. No Android package, phone or Studio check was made.

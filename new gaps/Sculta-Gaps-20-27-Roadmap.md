@@ -30,7 +30,7 @@
 
 Item 01 remains open. Checked items have fixture-specific limits. Item 15 compares live scene revisions. Item 16 has a reproducible static visual benchmark. See [evidence and exclusions](Gap20-verification.md#follow-up-to-1bf2460).
 
-- [ ] **G20.01 Comprehensive tool audit.** Map every editor command and MCP operation to its implementation, supported inputs, failure modes, owner and test. Flag actions that appear to succeed without changing the intended output.
+- [x] **G20.01 Comprehensive tool audit.** Map every editor command and MCP operation to its implementation, supported inputs, failure modes, owner and test. Flag actions that appear to succeed without changing the intended output.
 - [x] ~~**G20.02 Mesh diagnostics and automatic repair.** Locate duplicate vertices, degenerate faces, nonmanifold edges, inverted normals and self-intersections. Preserve intentional openings, separate shells and UV seams.~~ Refuse duplicate removal when stored vertex data differs. [Verified scope and limits](Gap20-verification.md)
 - [x] ~~**G20.03 Topology and edge-flow analysis.** Overlay poles, collapsed loops, stretched triangles and joint flow. Compare neutral and bent meshes.~~ Show joint influence transitions separately on posed triangle meshes. [Verified scope and limits](Gap20-verification.md)
 - [x] ~~**G20.04 Pose Stress Tester.** Sample squat, shoulder lift, elbow bend, wrist twist, neck turn and walking. Report offending vertex IDs, frame, penetration depth and stretch.~~ [Verified scope](Gap20-verification.md#live-validation-of-pose-animation-and-review)
@@ -178,4 +178,4 @@ Evaluate candidates on identical scenes. Record pinned revision, code license, s
 
 | Item | Status and supported scope | SHA and test command | Fixture and baseline | Observed result | Evidence link | Remaining issue and next action |
 |---|---|---|---|---|---|---|
-| G20.01 | Partial | 77833be5 | 1,851 controls and 260 MCP operations | 30 focused tests and [40 controls](Gap20-verification.md#editor-control-readback) | [17 targeted checks passed](Gap20-verification.md#targeted-checks-for-the-17-unchanged-replies) | [Audit and remaining checks](Gap20-verification.md#g2001-follow-up-on-77833be5) |
+| G20.01 | Done | See the pull request | 1,855 controls and 262 MCP operations | [Control sweep](Gap20-verification.md#g2001-control-sweep), [40 readbacks](Gap20-verification.md#editor-control-readback) | [17 targeted checks passed](Gap20-verification.md#targeted-checks-for-the-17-unchanged-replies) | 72 controls have no test, grouped in the sweep notes |

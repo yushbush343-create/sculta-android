@@ -51,7 +51,7 @@ with sync_playwright() as p:
 
     # Ten shapes, then the wider set behind them.
     page.tap('#acting-fit'); expect(page.locator('#acting-status')).to_contain_text('Fitted ten shapes')
-    page.tap('#acting-more > summary'); page.tap('#acting-widen'); expect(page.locator('#acting-status')).to_contain_text('Fitted 43 shapes'); expect(page.locator('#acting-widen')).to_be_hidden()
+    page.tap('#acting-more > summary'); assert page.locator('#acting-wide input:visible').count() == 0; page.tap('#acting-widen'); expect(page.locator('#acting-status')).to_contain_text('Fitted 43 shapes'); expect(page.locator('#acting-widen')).to_be_hidden()
     assert page.locator('#acting-wide input:visible').count() == 29
     scream = page.locator('#acting-wide label').filter(has_text='Scream').locator('input')
     page.fill('#animation-time', '0'); page.tap('[data-face=zero]'); page.tap('[data-face=key]')
