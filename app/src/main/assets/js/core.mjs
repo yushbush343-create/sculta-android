@@ -44,3 +44,28 @@ export function mimeForFormat(format) {
     default: return 'application/octet-stream';
   }
 }
+
+// The engine's own STL writer keeps only the first object; its OBJ holds them all, in the same millimeters.
+export function sceneBytes(session, format) {
+  if (format !== 'stl') return session.exportSceneBytes(format);
+  const points=[],triangles=[];
+  for (const line of new TextDecoder().decode(session.exportSceneBytes('obj')).split('\n')) {
+    const [kind,...rest]=line.trim().split(/\s+/);
+    if (kind==='v') points.push(rest.map(Number));
+    else if (kind==='f') {
+      const corners=rest.map(item=>points[parseInt(item,10)-1]);
+      if (corners.length!==3 || corners.some(p=>!p||p.length<3||!p.every(Number.isFinite))) throw Error('This scene cannot be written as STL.');
+      triangles.push(corners);
+    }
+  }
+  if (!triangles.length) throw Error('No triangles to export.');
+  const bytes=new Uint8Array(84+triangles.length*50),view=new DataView(bytes.buffer);
+  bytes.set(new TextEncoder().encode('Sculta binary STL, millimeters'));
+  view.setUint32(80,triangles.length,true);
+  triangles.forEach(([a,b,c],i)=>{
+    const u=[0,1,2].map(k=>b[k]-a[k]),v=[0,1,2].map(k=>c[k]-a[k]);
+    const n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],length=Math.hypot(...n)||1;
+    [n.map(x=>x/length),a,b,c].flatMap(p=>p.slice(0,3)).forEach((x,k)=>view.setFloat32(84+i*50+k*4,x,true));
+  });
+  return bytes;
+}

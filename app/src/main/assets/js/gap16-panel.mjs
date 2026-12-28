@@ -444,14 +444,14 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
  const invite=control('textarea',{id:'gap16-sync-invitation',rows:3,maxLength:1000,placeholder:'Local invitation'});invite.setAttribute('aria-label','Local collaboration invitation');invite.style.width='100%';
  const role=control('select',{id:'gap16-sync-role'});role.setAttribute('aria-label','Invitation permission');role.append(new Option('Editor','editor'),new Option('Read only','viewer'));
  const syncStatus=document.createElement('output');syncStatus.id='gap16-sync-status';syncStatus.setAttribute('role','status');syncStatus.textContent='Disconnected';
- let connection=null,hosting=null,syncRoot=null,baseSync=null,permission='viewer',pendingOp=null,lastInvitation=null;
+ let connection=null,hosting=null,syncRoot=null,baseSync=null,permission='viewer',pendingOp=null,sentOps=[],lastInvitation=null;
  const appliedMeshHashes=new Map();
  const presenceStatus=document.createElement('output');presenceStatus.id='gap16-presence-status';presenceStatus.setAttribute('role','status');presenceStatus.textContent='Selection presence off; share manually for 30 seconds.';
  const syncWork=fn=>work(async()=>{try{await fn();}catch(error){syncStatus.textContent=error.message;throw error;}});
  function syncNodes(){validateReady(view());return sceneState(view()).graph.snapshot();}
  function checkSession(){if(!connection||syncRoot!==view()?.modelRoot)throw Error('Open the same project and connect before synchronization.');}
  function disconnect(keepInvitation=false){
-   if(connection&&!hosting){const previous=connection;void previous.setPresence(null).catch(()=>{}).finally(()=>previous.close());}else connection?.close();hosting?.transport.close();connection=null;hosting=null;baseSync=null;syncRoot=null;permission='viewer';pendingOp=null;lastInvitation=null;appliedMeshHashes.clear();
+   if(connection&&!hosting){const previous=connection;void previous.setPresence(null).catch(()=>{}).finally(()=>previous.close());}else connection?.close();hosting?.transport.close();connection=null;hosting=null;baseSync=null;syncRoot=null;permission='viewer';pendingOp=null;sentOps=[];lastInvitation=null;appliedMeshHashes.clear();
    if(!keepInvitation)invite.value='';
    syncStatus.textContent='Disconnected. Current local scene is preserved.';presenceStatus.textContent='Selection presence off; share manually for 30 seconds.';
  }
@@ -461,7 +461,7 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
      if(!globalThis.confirm('Apply '+changes.length+' remote scene metadata edit(s) locally? Undo is available.'))throw Error('Remote changes not applied.');
      if(applyManagedSceneEdit(view(),changes))checkpoint();
    }
-   baseSync=structuredClone(remote);refresh();
+   baseSync=structuredClone(remote);sentOps=[];refresh();
    syncStatus.textContent='Synchronized · revision '+remote.revision;
  }
  syncPanel.append(bar(button('gap16-sync-host','Host local session',()=>syncWork(async()=>{
@@ -503,7 +503,7 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
    if(changes.length>128)throw Error('Push up to 128 changed objects per sync operation.');
    // Retain the same request ID across a transport timeout. Conflicts preserve local scene.
    const fingerprint=JSON.stringify(changes);
-   if(!pendingOp||pendingOp.fingerprint!==fingerprint)pendingOp={fingerprint,operation:{id:crypto.randomUUID(),baseRevision:baseSync.revision,updates:changes}};
+   if(!pendingOp||pendingOp.fingerprint!==fingerprint)pendingOp={fingerprint,operation:{id:crypto.randomUUID(),baseRevision:baseSync.revision,updates:changes,...(sentOps.length?{predecessors:sentOps.slice(-128)}:{})}};
    const sent=pendingOp.operation;
    await connection.apply(sent);
    // Keep the sent changes acknowledged even if a follow-up fetch fails.
@@ -512,7 +512,8 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
    if(syncRoot!==view()?.modelRoot)throw Error('Scene changed during synchronization.');
    const current=syncNodes();
    if(JSON.stringify(current)!==JSON.stringify(local)){
-     baseSync=committed;throw Error('Local scene changed during push. Review and push remaining edits.');
+     // Keep the old base: remote edits not yet shown here must still conflict, not be overwritten.
+     sentOps.push(sent.id);throw Error('Local scene changed during push. Review and push remaining edits.');
    }
    // Apply newly arrived non-overlapping remote fields without discarding local edits.
    applyRemote(committed,local);
@@ -520,7 +521,8 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
    checkSession();
    const local=syncNodes();
    if(diffManagedMetadata(baseSync.nodes,local).length){
-     if(!globalThis.confirm('Unsynchronized local metadata edits exist. Pull host values and discard local metadata changes? Undo is available.'))throw Error('Local edits preserved.');
+     if(!globalThis.confirm('Unsynchronized local metadata edits exist. Pull host values and discard local metadata changes? They are saved as a project version first.'))throw Error('Local edits preserved.');
+     await saveVersion('Local edits before pull');
    }
    const committed=await connection.snapshot();
    if(syncRoot!==view()?.modelRoot)throw Error('Scene changed during synchronization.');
@@ -596,7 +598,7 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
    const invitation=control('textarea',{id:'gap16-dev-invitation',rows:3,maxLength:1000,placeholder:'Project session invitation'});invitation.setAttribute('aria-label','Development project invitation');invitation.style.width='100%';
    const devRole=control('select',{id:'gap16-dev-role'});devRole.append(new Option('Editor','editor'),new Option('Read only','viewer'));devRole.setAttribute('aria-label','Development invitation permission');
    const bundles=control('select',{id:'gap16-dev-versions'});bundles.setAttribute('aria-label','Published project bundles');
-   let devConnection=null,devIdentity=null,devToken=null,devPermission='viewer',devTransfer=null,devPausedUpload=null,devClient=null,devQueueStorePromise=null;
+   let devConnection=null,devIdentity=null,devToken=null,devPermission='viewer',devTransfer=null,devPausedUpload=null,devClient=null,devReview=false,devQueueStorePromise=null;
    const devQueueStore=()=>devQueueStorePromise??=(openOfflineQueueStore().catch(error=>{devQueueStorePromise=null;throw error;}));
    function queueIdentity(){assertDev();return {projectId:devIdentity,sessionId:devConnection.sessionId};}
    async function queueRestore(remote){const stored=await (await devQueueStore()).get(queueIdentity());devClient=stored?new SyncClient(stored.base,stored.queue):new SyncClient(remote);return stored?.queue.length??0;}
@@ -641,11 +643,14 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
        throw Error('Invalid localhost invitation.');
      const candidate=connectDevSync(location.origin,parsed),remote=await candidate.snapshot();
      if(remote.projectId!==parsed.projectId||remote.role!==parsed.role)throw Error('Project invitation identity or permission mismatch.');
-     devConnection=candidate;devIdentity=remote.projectId;devPermission=remote.role;await queueRestore(remote);await listDev();
+     devConnection=candidate;devIdentity=remote.projectId;devPermission=remote.role;const queued=await queueRestore(remote);await listDev();
+     const differs=projectId()===devIdentity?diffManagedMetadata(syncNodes(),remote.nodes).length:0;
+     devReview=!queued&&differs>0;
+     if(devReview)devStatus.textContent+=' '+differs+' object(s) differ from the host. Pull metadata before editing, or queue to replace the host values.';
    })),button('gap16-dev-disconnect','Disconnect',()=>{
      if(running||devTransfer)return notify('Pause or finish the transfer first.',true);
      if(devPausedUpload&&!globalThis.confirm('Disconnect and discard captured upload? The server’s partial upload expires after 30 minutes.'))return;
-     devConnection=null;devIdentity=null;devPermission='viewer';devToken=null;devPausedUpload=null;devClient=null;invitation.value='';bundles.replaceChildren();devStatus.textContent='Disconnected. Local project preserved.';
+     devConnection=null;devIdentity=null;devPermission='viewer';devToken=null;devPausedUpload=null;devClient=null;devReview=false;invitation.value='';bundles.replaceChildren();devStatus.textContent='Disconnected. Local project preserved.';
    })));
    dev.append(bar(button('gap16-dev-upload','Upload / resume project',()=>devWork(async()=>{
      checkDevProject();if(devPermission==='viewer')throw Error('Read-only invitation: cannot upload.');
@@ -686,9 +691,11 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
      const changes=diffManagedMetadata(devClient.localSnapshot.nodes,syncNodes());
      if(!changes.length){devStatus.textContent='No pending local metadata edits.';return;}
      if(changes.length>128)throw Error('Queue up to 128 edited objects at a time.');
+     if(devReview&&!globalThis.confirm('This scene already differed from the host when you connected. Queue values that replace the host on '+changes.length+' object(s)?'))throw Error('Not queued. Pull metadata to take the host values.');
      const previous={base:devClient.exportBase(),queue:devClient.exportQueue()};
      devClient.enqueue(changes);
      try{await persistDevQueue();}catch(error){devClient=new SyncClient(previous.base,previous.queue);throw error;}
+     devReview=false;
      devStatus.textContent=devClient.exportQueue().length+' offline metadata operation(s) saved locally. No data sent yet.';
    })),button('gap16-dev-flush','Send queued metadata',()=>devWork(async()=>{
      checkDevProject();if(devPermission==='viewer')throw Error('Read-only invitation: cannot send edits.');
@@ -706,16 +713,18 @@ export function bindGap16Panel({view,snapshot,restore,projectId=()=>null,notify=
      checkDevProject();
      if(devClient.exportQueue().length)throw Error('Send or discard queued edits before pulling metadata.');
      const local=syncNodes(),remote=await devConnection.snapshot(),changes=diffManagedMetadata(local,remote.nodes);
-     if(!changes.length){devClient.reconcile(remote);devStatus.textContent='Local metadata already synchronized.';return;}
+     if(!changes.length){devClient.reconcile(remote);devReview=false;devStatus.textContent='Local metadata already synchronized.';return;}
      if(!globalThis.confirm('Apply '+changes.length+' remote metadata edits to this local project? Undo is available.'))return;
+     if(devReview||diffManagedMetadata(devClient.localSnapshot.nodes,local).length)await saveVersion('Local edits before pull');
      if(JSON.stringify(syncNodes())!==JSON.stringify(local))throw Error('Local metadata changed while pulling.');
-     applyManagedSceneEdit(view(),changes);checkpoint();devClient.reconcile(remote);refresh();
+     applyManagedSceneEdit(view(),changes);checkpoint();devClient.reconcile(remote);devReview=false;refresh();
      devStatus.textContent='Remote scene metadata pulled; Undo available.';
    })),button('gap16-dev-discard-meta','Discard queued metadata',()=>devWork(async()=>{
      assertDev();if(!globalThis.confirm('Discard unsent metadata queue? Current local scene remains unchanged.'))return;
-     const remote=await devConnection.snapshot();
-     await (await devQueueStore()).remove(queueIdentity());devClient=new SyncClient(remote);
-     devStatus.textContent='Offline metadata queue discarded; local scene kept.';
+     await (await devQueueStore()).remove(queueIdentity());
+     // Keep the last seen base, so host edits not yet pulled still conflict.
+     for(const op of devClient.exportQueue())devClient.discardOperation(op.id);
+     devStatus.textContent='Offline metadata queue discarded; local scene kept. Pull metadata to take the host values.';
    }))));
    panel.append(dev);
  }
