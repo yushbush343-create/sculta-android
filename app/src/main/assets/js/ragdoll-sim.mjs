@@ -147,6 +147,16 @@ function obstaclesFor(view,state) {
   return out;
 }
 
+/** The first `until` seconds of a ready-made clip as keys for every bone. Empty lists when the rig has no such clip. */
+export function clipKeys(view,state,until) {
+  const keys=new Map(state.rig.bones.map(b=>[b.id,[]]));
+  if(view.importedAction&&until>0) for(let i=0,n=Math.ceil(until*RAGDOLL_LIMITS.fps);i<=n;i++) {
+    const time=until*i/n; view.seekAnimation(time);
+    for(const [id,list] of keys) { const o=state.bones.get(id); list.push({time,transform:{position:o.position.toArray(),quaternion:o.quaternion.toArray(),scale:o.scale.toArray()}}); }
+  }
+  return keys;
+}
+
 /** Drops the selected rig from its pose at the current time and adds the fall to its animation as one undo step. */
 export async function dropRagdoll(view,busy,args={}) {
   const seconds=number(args.seconds,.5,RAGDOLL_LIMITS.seconds,'seconds',4),push=number(args.push,0,8,'push',1),direction=number(args.direction,-180,180,'direction',180),limp=number(args.limp,0,1,'limp',.7);
@@ -154,11 +164,7 @@ export async function dropRagdoll(view,busy,args={}) {
   if(!view.riggedMeshes.has(view.selectedObject)) { if(view.riggedMeshes.size>1) throw Error('Select the rigged model first.'); view.selectObject([...view.riggedMeshes.keys()][0]); }
   view.stopAnimation(); const mesh=view.selectedObject,state=view.riggedMeshes.get(mesh),from=args.keep===false?0:view.animationCurrentTime??0;
   // A ready-made clip is not made of keys, so the part before the fall is written down first.
-  const before=new Map(state.rig.bones.map(b=>[b.id,[]]));
-  if(view.importedAction&&from>0) for(let i=0,n=Math.ceil(from*RAGDOLL_LIMITS.fps);i<=n;i++) {
-    const time=from*i/n; view.seekAnimation(time);
-    if(i<n) for(const [id,list] of before) { const o=state.bones.get(id); list.push({time,transform:{position:o.position.toArray(),quaternion:o.quaternion.toArray(),scale:o.scale.toArray()}}); }
-  }
+  const before=clipKeys(view,state,from);
   const place=()=>{ view.modelRoot.updateWorldMatrix(true,true); return new Map(state.rig.bones.map(b=>{ state.bones.get(b.id).matrixWorld.decompose(p,q,s); return [b.id,{position:p.toArray(),quaternion:q.toArray()}]; })); };
   const p=new T.Vector3(),q=new T.Quaternion(),s=new T.Vector3(),ago=1/RAGDOLL_LIMITS.fps; let was=null;
   if(from>=ago) { view.seekAnimation(from-ago); was=place(); view.seekAnimation(from); }
