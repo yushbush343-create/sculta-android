@@ -441,6 +441,9 @@ export class ScultaViewport {
     this.grid.position.y = -0.001;
     this.scene.add(this.grid);
     this.studio=new Studio(this);
+    // Pictures of a kept film that wait for their turn are only tiny, so files keep them. Do not spend a draw on them.
+    const draw=this.studio.render.bind(this.studio);
+    this.studio.render=(...args)=>{ const hidden=(this.unseen??[]).filter(o=>o.visible&&o.scale.x<1e-4); for(const o of hidden) o.visible=false; try { return draw(...args); } finally { for(const o of hidden) o.visible=true; } };
     this.axes = new THREE.AxesHelper(1.25);this.axes.material.transparent=true;this.axes.material.opacity=.4;
     this.scene.add(this.axes);
 
@@ -4740,9 +4743,11 @@ export class ScultaViewport {
         syncOriginalFaceDetails(m,faces.get(m)?.performance);
       }
     });
+    const byId = new Map(); // one walk for all tracks: a kept film has hundreds
+    if (this.animationTracks.size) this.modelRoot?.traverse((o) => { const id = this.animationObjectId(o, false); if (id) byId.set(id, o); });
+    this.unseen = [];
     for (const [id, track] of this.animationTracks) {
-      let object = null;
-      this.modelRoot?.traverse((candidate) => { if (this.animationObjectId(candidate, false) === id) object = candidate; });
+      const object = byId.get(id);
       if (!object) continue;
       // Object edits and project restores replace tracks. Do not retain obsolete snapshots.
       let sample = this.objectSamplers.get(track);
@@ -4755,6 +4760,7 @@ export class ScultaViewport {
       object.position.fromArray(pose.position);
       object.quaternion.fromArray(pose.quaternion);
       object.scale.fromArray(pose.scale);
+      if (track.step && object.scale.x < 1e-4) this.unseen.push(object);
       object.updateMatrixWorld(true);
     }
     for (const [mesh,state] of this.riggedMeshes) {
