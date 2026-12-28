@@ -1,9 +1,23 @@
 package dev.sculta.mobile;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.IOException;
 import java.util.Locale;
 
 final class ImportFilePolicy {
     private ImportFilePolicy() {}
+
+    static byte[] readLimited(InputStream input, int maxBytes, String limitMessage) throws IOException {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        int count;
+        while ((count = input.read(buffer)) != -1) {
+            if (output.size() + count > maxBytes) throw new IOException(limitMessage);
+            output.write(buffer, 0, count);
+        }
+        return output.toByteArray();
+    }
 
     static boolean supports(String name) {
         String lower = name.toLowerCase(Locale.ROOT);

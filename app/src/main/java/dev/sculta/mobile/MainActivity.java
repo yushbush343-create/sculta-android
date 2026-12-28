@@ -75,8 +75,7 @@ public final class MainActivity extends Activity {
     private final AtomicBoolean surfacePending = new AtomicBoolean();
     private WebView webView;
     private ValueCallback<Uri[]> webFileCallback;
-    private byte[] pendingExport;
-    private String pendingExportName;
+    private volatile byte[] pendingExport;
     private LocalMcpServer mcpServer;
     private volatile McpTunnel mcpTunnel;
     private volatile long connectionGeneration;
@@ -663,6 +662,43 @@ public final class MainActivity extends Activity {
             });
         }
 
+        private final ProjectTransfer project = new ProjectTransfer(MAX_EXPORT_BYTES);
+
+        @JavascriptInterface
+        public int startProject(String hash, int length) {
+            return pendingExport == null ? project.begin(hash, length) : -1;
+        }
+
+        @JavascriptInterface
+        public boolean addProject(String hash, int offset, String encoded) {
+            if (encoded == null || encoded.length() > 349528) return false;
+            try {
+                return project.append(hash, offset, Base64.decode(encoded, Base64.NO_WRAP));
+            } catch (IllegalArgumentException invalid) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean finishProject(String hash, String filename, String mimeType) {
+            byte[] bytes = project.finish(hash);
+            return bytes != null && chooseDestination(filename, mimeType, bytes);
+        }
+
+        private synchronized boolean chooseDestination(String filename, String mimeType, byte[] bytes) {
+            if (pendingExport != null) return false;
+            pendingExport = bytes;
+            String pendingExportName = safeName(filename);
+            runOnUiThread(() -> {
+                Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType(mimeType == null || mimeType.isEmpty() ? "application/octet-stream" : mimeType);
+                intent.putExtra(Intent.EXTRA_TITLE, pendingExportName);
+                startActivityForResult(intent, REQUEST_EXPORT);
+            });
+            return true;
+        }
+
         @JavascriptInterface
         public void saveExport(String filename, String mimeType, String base64) {
             try {
@@ -671,15 +707,8 @@ public final class MainActivity extends Activity {
                     notifyPage("onNativeSaveComplete", false, "Export exceeds the 25 MB mobile safety limit.");
                     return;
                 }
-                pendingExport = bytes;
-                pendingExportName = safeName(filename);
-                runOnUiThread(() -> {
-                    Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-                    intent.addCategory(Intent.CATEGORY_OPENABLE);
-                    intent.setType(mimeType == null || mimeType.isEmpty() ? "application/octet-stream" : mimeType);
-                    intent.putExtra(Intent.EXTRA_TITLE, pendingExportName);
-                    startActivityForResult(intent, REQUEST_EXPORT);
-                });
+                if (!chooseDestination(filename, mimeType, bytes))
+                    notifyPage("onNativeSaveComplete", false, "Another save is pending.");
             } catch (IllegalArgumentException exception) {
                 notifyPage("onNativeSaveComplete", false, "Could not decode the export data.");
             }
@@ -709,7 +738,6 @@ public final class MainActivity extends Activity {
         if (resultCode != RESULT_OK || data == null || data.getData() == null) {
             if (requestCode == REQUEST_EXPORT) {
                 pendingExport = null;
-                pendingExportName = null;
                 notifyPage("onNativeSaveComplete", false, "Save cancelled.");
             }
             if (requestCode == REQUEST_PRODUCTION_MEDIA) notifyPage("onNativeProductionMediaError", false, "Media selection cancelled.");
@@ -742,7 +770,7 @@ public final class MainActivity extends Activity {
         else if (requestCode == REQUEST_VOICE || requestCode == REQUEST_AUDIO) new Thread(() -> {
             try (InputStream input = getContentResolver().openInputStream(uri)) {
                 if (input == null) throw new IOException("Could not open audio.");
-                byte[] bytes = readLimited(input, 6 * 1024 * 1024, "Choose a WAV under 6 MiB.");
+                byte[] bytes = ImportFilePolicy.readLimited(input, 6 * 1024 * 1024, "Choose a WAV under 6 MiB.");
                 String encoded = Base64.encodeToString(bytes, Base64.NO_WRAP);
                 String callback = requestCode == REQUEST_AUDIO ? "onNativeEffectsAudio" : "onNativeVoice";
                 String script = "window." + callback + " && window." + callback + "(" + JSONObject.quote(encoded) + ")";
@@ -763,7 +791,6 @@ public final class MainActivity extends Activity {
     private void saveToUri(Uri uri) {
         byte[] bytes = pendingExport;
         pendingExport = null;
-        pendingExportName = null;
         if (bytes == null) {
             notifyPage("onNativeSaveComplete", false, "There is no pending export.");
             return;
@@ -822,7 +849,7 @@ public final class MainActivity extends Activity {
         new Thread(() -> {
         try (InputStream input = getContentResolver().openInputStream(uri)) {
             if (input == null) throw new IOException("The selected image could not be opened.");
-            byte[] bytes = readLimited(input, MAX_TEXTURE_BYTES, "The selected image exceeds the 12 MB texture limit.");
+            byte[] bytes = ImportFilePolicy.readLimited(input, MAX_TEXTURE_BYTES, "The selected image exceeds the 12 MB texture limit.");
             if (reference) {
                 android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
                 bounds.inJustDecodeBounds = true;
@@ -848,18 +875,7 @@ public final class MainActivity extends Activity {
     }
 
     private byte[] readLimited(InputStream input, int maxBytes) throws IOException {
-        return readLimited(input, maxBytes, "The selected file exceeds the 25 MB import limit.");
-    }
-
-    private byte[] readLimited(InputStream input, int maxBytes, String limitMessage) throws IOException {
-        ByteArrayOutputStream output = new ByteArrayOutputStream();
-        byte[] buffer = new byte[8192];
-        int count;
-        while ((count = input.read(buffer)) != -1) {
-            if (output.size() + count > maxBytes) throw new IOException(limitMessage);
-            output.write(buffer, 0, count);
-        }
-        return output.toByteArray();
+        return ImportFilePolicy.readLimited(input, maxBytes, "The selected file exceeds the 25 MB import limit.");
     }
 
     private String queryDisplayName(Uri uri) {

@@ -91,6 +91,43 @@ with sync_playwright() as p:
     }""")
     assert boundary['chunks']==25 and boundary['length']==26214400 and boundary['reused']==0,boundary
     print(boundary)
+    # Simulate an Android bridge that accepts bytes but loses its first reply.
+    page.evaluate("""()=>{
+      let offset=0, parts=[];
+      window.NativeBridge={
+        startProject(id,size){
+          if(!offset)window.transfer={id,size,starts:0};
+          transfer.starts++;
+          return offset;
+        },
+        addProject(id,start,b64){
+          if(id!==transfer.id || start!==offset)return false;
+          const data=atob(b64);
+          parts.push(data);
+          offset+=data.length;
+          if(parts.length===1)throw Error('lost reply');
+          return true;
+        },
+        finishProject(id,name,mime){
+          if(id!==transfer.id || offset!==transfer.size)return false;
+          transfer.name=name;
+          transfer.bytes=Uint8Array.from(parts.join(''),c=>c.charCodeAt(0));
+          return true;
+        }
+      };
+    }""")
+    page.select_option('#export-format','scultaproject')
+    page.locator('#export-button').tap()
+    page.wait_for_function('()=>window.transfer?.bytes')
+    exported=page.evaluate("""async()=>{
+      const {unpackProject}=await import('./js/project-core.mjs');
+      const {mediaHash}=await import('./js/production-media-store.mjs');
+      const {name,size,bytes,id,starts}=transfer;
+      return {name,size,starts,valid:await mediaHash(bytes)===id,project:unpackProject(bytes).project.name};
+    }""")
+    assert exported['starts']==2 and exported['valid'] and exported['name'].endswith('.scultaproject')
+    assert exported['project']==report['project']
+    print(exported)
     assert not errors,errors
     browser.close()
 server.shutdown()

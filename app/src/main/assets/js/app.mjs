@@ -962,7 +962,11 @@ async function exportModel() {
     const baseName = safeFilename(el('project-name').value || 'sculta-project', 'sculta-project');
     const filename = safeFilename(format === 'scultaproject' ? `${baseName}.scultaproject` : format === 'sculta' ? 'sculta-model.sculta' : `sculta-model.${format}`);
     const binaryProject = format === 'scultaproject' && bytes[0] === 83;
-    NativeBridge.saveExport(filename, binaryProject ? 'application/octet-stream' : mimeForFormat(format), bytesToBase64(bytes));
+    const mime = binaryProject ? "application/octet-stream" : mimeForFormat(format);
+    if (format === "scultaproject" && NativeBridge.startProject) {
+      const { sendProject } = await import("./project-transfer.mjs");
+      await sendProject(NativeBridge, filename, mime, bytes);
+    } else NativeBridge.saveExport(filename, mime, bytesToBase64(bytes));
     notify(`Preparing ${format.toUpperCase()} export…`);
   } catch (error) {
     notify(error.message || String(error), true);
