@@ -258,7 +258,7 @@ export function compileNla(THREE,input,clips,label=id=>id){
     for(const {layer,rows} of layers) for(let i=0;i<rows.length;i++){
       const {s,tracks,end}=rows[i];
       // Abutting strips are half open, so an additive layer never applies twice.
-      if(Math.abs(time-end)<1e-7&&rows.some((r,j)=>j>i&&Math.abs(r.s.start-end)<1e-7)) continue;
+      if(Math.abs(time-end)<1e-7&&rows.some((r,j)=>j>i&&Math.abs(r.s.start-end)<1e-7&&sourceAt(doc,r.s,time))) continue;
       const sample=sourceAt(doc,s,time);
       if(!sample) continue;
       const influence=sample.influence*layer.weight;

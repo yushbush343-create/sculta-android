@@ -375,9 +375,10 @@ export function installNla(host){
   // whether or not the panel is open.
   return state=>{
     if(!state||!view()?.modelRoot) return;
-    const v=view(),playing=state.playing&&v.importedClips[v.importedClip]?.name===output();
+    const v=view(),ours=v.importedClips[v.importedClip]?.name===output(),playing=state.playing&&ours;
     if(panel.open&&(root!==v.modelRoot||!playing&&listed!==v.importedClips)) render();
-    if(!playing){lastPlayed=null;return;}
+    // The last tick of a play without looping arrives already stopped, with the time moved on.
+    if(!playing&&!(ours&&lastPlayed!==null&&state.currentTime>lastPlayed)){lastPlayed=null;return;}
     const now=state.currentTime;
     // A looped playback finishes the last lap before starting the next.
     const spans=lastPlayed===null?[[-1,now]]:now<lastPlayed?[[lastPlayed,N.nlaDuration(doc())],[-1,now]]:[[lastPlayed,now]];
@@ -385,6 +386,6 @@ export function installNla(host){
       say('Event: '+e.name+' at '+e.time.toFixed(2)+' s');
       document.dispatchEvent(new CustomEvent('sculta-animation-event',{detail:e}));
     }
-    lastPlayed=now;time=now;
+    lastPlayed=playing?now:null;time=now;
   };
 }
