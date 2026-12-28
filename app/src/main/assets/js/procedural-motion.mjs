@@ -248,6 +248,8 @@ export function proceduralMotion(source,spec={},{height,obstacles=[],movers=[],f
   }
   // Whether a level foot put here would straddle a step or a block's edge.
   const straddles=(leg,at,yaw)=>{let last;for(let i=0;i<=8;i++){const p=leg.sole.heel.clone().lerp(leg.sole.tip,i/8).applyAxisAngle(UP,yaw).add(at),y=land(p.x,p.z);if(i&&Math.abs(y-last)>.05*L) return true;last=y;}return false;};
+  // On treads shorter than the foot, its heel or toes may hang over an edge, but no part may be inside a higher step.
+  const blocked=(leg,at,yaw)=>{const y=land(at.x,at.z);for(let i=0;i<=8;i++){const p=leg.sole.heel.clone().lerp(leg.sole.tip,i/8).applyAxisAngle(UP,yaw).add(at);if(land(p.x,p.z)-y>.05*L) return true;}return false;};
   const centre=legs.reduce((a,l)=>a.add(l.foot),V()).divideScalar(legs.length).setY(0);
   const byZ=[...legs].sort((a,b)=>b.foot.z-a.foot.z),pairs=Math.ceil(legs.length/2),hops=legs.length===1,humanoid=humanLegs(legs);
   byZ.forEach((l,i)=>{
@@ -310,9 +312,9 @@ export function proceduralMotion(source,spec={},{height,obstacles=[],movers=[],f
         // A walking person's foot lands a little short and trails further, where the raised heel reaches.
         if(leg.toe&&pairs===1){const back=-.06*L*clamp(2*b.v/Math.sqrt(G*L))*(1-running);next.at.x+=back*Math.sin(next.yaw);next.at.z+=back*Math.cos(next.yaw);}
         // A foot never lands across an edge: it goes to the nearest place along its heading that holds all of it.
-        if(straddles(leg,next.at,next.yaw)) for(let d=1;d<=24;d++){
-          const way=(d%2?-1:1)*Math.ceil(d/2)*.025*L,at=next.at.clone().add(V(0,0,way).applyAxisAngle(UP,next.yaw));
-          if(!straddles(leg,at,next.yaw)){next.at=at;break;}
+        if(straddles(leg,next.at,next.yaw)) search:for(const bad of [straddles,blocked]) for(let d=0;d<=60;d++){
+          const way=(d%2?-1:1)*Math.ceil(d/2)*.01*L,at=next.at.clone().add(V(0,0,way).applyAxisAngle(UP,next.yaw));
+          if(!bad(leg,at,next.yaw)){next.at=at;break search;}
         }
         next.at.y=land(next.at.x,next.at.z)+leg.foot.y;return next;
       };
@@ -560,10 +562,15 @@ export function proceduralMotion(source,spec={},{height,obstacles=[],movers=[],f
         f.at=f.at.clone().addScaledVector(left,1-u).addScaledVector(next,u);
         if(sprint){const eased=u*.85+w*.15,target=start.at.clone().lerp(end.at,eased);target.y=mix(start.at.y,end.at.y,u)+clearance*Math.sin(Math.PI*w)**2;f.at.lerp(target,sprint);}
         f.level=level(f.at,f.yaw);f.pitch=mix(start.pitch,end.pitch,u);f.toe=mix(0,end.toe??0,u);
-        const turn=rolled(about(UP,f.yaw),f.pitch),{heel,ball,tip}=leg.sole;
+      }
+      for(let k=a+1;k<Math.min(z,N+1);k++){
+        const f=foot[k],turn=rolled(about(UP,f.yaw),f.pitch),{heel,ball,tip}=leg.sole;
         // A last point ahead of the toes, allowed lower by its distance, keeps the shin behind an edge.
-        const need=Math.max(...[heel,heel.clone().lerp(ball,.5),ball,tip,tip.clone().setZ(1.6*tip.z)].map((p,j)=>{const at=p.clone().applyQuaternion(turn).add(f.at);return land(at.x,at.z)-(at.y-f.at.y)-(j===4?.55*tip.z:0);}));
-        y.push(Math.max(0,need-f.at.y));
+        const points=[heel,heel.clone().lerp(ball,.5),ball,tip,tip.clone().setZ(1.6*tip.z)].map(p=>p.clone().applyQuaternion(turn));
+        const lack=at=>Math.max(...points.map((p,j)=>land(at.x+p.x,at.z+p.z)-p.y-at.y-(j===4?.55*tip.z:0)));
+        // Halfway to each neighbour too, or a quick foot cuts the edge between two keys. A planted neighbour cannot rise, so this one rises for both.
+        const half=n=>foot[n]?lack(f.at.clone().lerp(foot[n].at,.5))*(n===a||n===z?2:1):0;
+        y.push(Math.max(0,lack(f.at),half(k-1),half(k+1)));
       }
       // Only what the swing lacks is added, spread over its neighbours so that the foot does not hop at the edge.
       const extra=box([0,...y,0],3);
@@ -580,7 +587,7 @@ export function proceduralMotion(source,spec={},{height,obstacles=[],movers=[],f
     const sprint=humanoid?ease((frames[k].b.v-3.2)/2.5):0;
     return Math.max(0,...legs.map((l,i)=>{const weight=feet[i].down?1:sprint;if(!weight)return 0;const h=rig.world(l.bones[0]).p,f=feet[i].at,d=Math.hypot(h.x-f.x,h.z-f.z),R=mix(.998,.965,sprint)*l.reach;return weight*(d<R?h.y-f.y-Math.sqrt(R*R-d*d):h.y-f.y-.2*l.reach);}));
   });
-  const drop=box(need,1),keys=new Map(rig.order.map(id=>[id,[]]));let short=0;
+  const drop=box(need,spec.terrain||height?5:1),keys=new Map(rig.order.map(id=>[id,[]]));let short=0;
   frames.forEach(({t,b,feet},k)=>{
     pose(k,drop[k]);
     legs.forEach((leg,i)=>{

@@ -76,13 +76,13 @@ Gap 20 owns existing workflow defects. Gaps 21–27 own advanced additions. Each
 - [x] **G20.36 Hair.** Test guide editing, hairline gaps, scalp penetration, collision and motion under head rotation. [Measured scope](Gap20-verification.md#g2034-to-g2038-people)
 - [x] **G20.37 Clothing.** Check layered garments, fast motion, body morph changes and seam integrity. [Measured scope](Gap20-verification.md#g2034-to-g2038-people)
 - [x] **G20.38 Rigging.** Verify bind/rest alignment, inverse binds, IK/FK transitions and corrective order after reopen. [Measured scope](Gap20-verification.md#g2034-to-g2038-people)
-- [ ] **G20.39 Animation.** Check interrupted blends, NLA strips, time curves, events, scrub direction and audio timing.
-- [ ] **G20.40 Lip synchronization.** Separate amplitude guides, imported mouth cues and actual phoneme recognition. Compare closures and vowel timing with labeled speech.
-- [ ] **G20.41 Motion capture.** Test axes, units, missing joints, spikes, gaps, mapping overrides and foot contacts across proportions.
-- [ ] **G20.42 Procedural animation.** Measure stride, balance, foot locking and ground contact on slopes and stairs.
+- [x] **G20.39 Animation.** Check interrupted blends, NLA strips, time curves, events, scrub direction and audio timing. [Measured scope](Gap20-verification.md#g2039-to-g2042-and-g2045-motion-and-physics)
+- [x] **G20.40 Lip synchronization.** Separate amplitude guides, imported mouth cues and actual phoneme recognition. Compare closures and vowel timing with labeled speech. [Measured scope](Gap20-verification.md#g2039-to-g2042-and-g2045-motion-and-physics)
+- [x] **G20.41 Motion capture.** Test axes, units, missing joints, spikes, gaps, mapping overrides and foot contacts across proportions. [Measured scope](Gap20-verification.md#g2039-to-g2042-and-g2045-motion-and-physics)
+- [x] **G20.42 Procedural animation.** Measure stride, balance, foot locking and ground contact on slopes and stairs. [Measured scope](Gap20-verification.md#g2039-to-g2042-and-g2045-motion-and-physics)
 - [ ] **G20.43 Rendering.** Compare lighting, noise, denoising, shadows, skin scattering and transparent materials with matched references.
 - [ ] **G20.44 Geometry nodes.** Verify nested modules, saved inputs, instance realization, simulation state and bake consistency.
-- [ ] **G20.45 Physics.** Check collision accuracy, solver convergence, torn topology, deterministic replay and cache invalidation.
+- [x] **G20.45 Physics.** Check collision accuracy, solver convergence, torn topology, deterministic replay and cache invalidation. [Measured scope](Gap20-verification.md#g2039-to-g2042-and-g2045-motion-and-physics)
 - [ ] **G20.46 Compositing.** Validate depth, alpha edges, color transforms, render passes and tracked masks.
 - [ ] **G20.47 AI generation.** Repeat seeded requests and inspect geometry, texture seams, editability and reproducibility. Record model and dataset permissions.
 - [ ] **G20.48 Import/export.** Exercise supported native and desktop bridge paths. Report conversions and unsupported content before writing a file.
@@ -180,3 +180,4 @@ Evaluate candidates on identical scenes. Record pinned revision, code license, s
 |---|---|---|---|---|---|---|
 | G20.01 | Done | See the pull request | 1,855 controls and 262 MCP operations | [Control sweep](Gap20-verification.md#g2001-control-sweep), [40 readbacks](Gap20-verification.md#editor-control-readback) | [17 targeted checks passed](Gap20-verification.md#targeted-checks-for-the-17-unchanged-replies) | 72 controls have no test, grouped in the sweep notes |
 | G20.34 to 38 | Done | See the pull request | People, muscles, hair, clothing, rigs | [Measured scope](Gap20-verification.md#g2034-to-g2038-people) | `tests/gap20-people.test.mjs` | Jacket sleeves fold roughly with arms straight up; skirts and long jackets stay stiff in a deep squat |
+| G20.39 to 42, 45 | Done | See the pull request | Animation, lip sync, motion capture, walking, physics | [Measured scope](Gap20-verification.md#g2039-to-g2042-and-g2045-motion-and-physics) | `tests/gap20-motion.test.mjs`, `tests/gap6-nla-graph-touch.py` | On steps shorter than the foot, a swinging toe or heel still cuts an edge. No phone or Studio check. |
