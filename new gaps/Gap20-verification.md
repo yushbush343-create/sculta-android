@@ -325,3 +325,15 @@ All browser runs used Chromium at 390x844 with SwiftShader. Times are from this 
 - [x] `scripts/gap20-audit.mjs` maps all 262 operations and 1,885 controls to an implementation, with none unresolved.
 - [ ] Of the 164 controls not reached, 92 are named in another test. These 72 have no test: 10 smile, blink, brow and cheek bone sliders; 17 reconstruction, texture and review controls that need an AI worker result; 5 cage tools that need a source rig, UVs or damaged winding; 7 cancel or stop buttons that need a running job; and 33 others that need an earlier result, a second page or an add-on with extra parts.
 - [ ] A visible reaction does not prove a correct result. No Android package, phone or Studio check was made.
+
+## G20.34 to G20.38 people
+
+Sampled the eight ready-made people and 40 random ones. Regressions are in `tests/gap20-people.test.mjs`.
+
+- [x] **34 Characters.** Reviewed 12 people under one light: whole body and face for all, hands and feet for six, hair from the back and side for four. Fixed: on masculine and neutral figures the front of a skirt hung up to 17 cm lower than the rest. Five hem points hang 23 cm below one small triangle at the crotch and were scaled with it. Points far from their triangle now follow its size less. The worst uneven hem in 40 people is 6 cm.
+- [x] **35 Muscles.** Body volume stays within about 2% in most poses; bending the trunk 40 degrees loses 2.9 to 4.1%. With muscles on, a bent upper arm gains 2.1 to 4.3% girth instead of losing 3.9 to 6.9%. Skin outside the muscle patches does not move. Skin slides at most 14 mm at the elbow, 12 mm at the shoulder and 5 mm at the hip and knee.
+- [x] **36 Hair.** Spring motion under nods, shakes and turns leaves at most 1.2% of hair points over 5 mm under the skin, except a braid or long hair in a hard shake (up to 2.7%). Guide editing keeps roots and lengths (`tests/hair.test.mjs`). No hairline gap was seen in the sheets; this was a visual check, not a measurement.
+- [x] **37 Clothing.** Fixed: sweater, jacket and suit jacket left a small island of skin in the armpit that came through with raised arms. Skin ringed by covered skin is now left out too. All 24 garments are closed, with no seam gap when bent. 81 random people standing show no skin through clothes. At normal walking speed 3 hem points of a skirt enter the legs (9 mm); at double speed 7 do (16 mm).
+- [x] **38 Rigging.** The bind error is zero and rest shift under 0.001 mm for all eight people, before and after reopening. Inverse binds, corrective bones and corrected poses are the same after reopening. Switching between IK and FK without partial influence is covered by `tests/ik.test.mjs`.
+- [ ] With arms straight up, the back of a jacket sleeve folds into rough splinters. In a deep squat, skirts and long jackets do not drape over the thighs. Torn clothes keep the skin behind them, so it can come through at a bent knee.
+- [ ] A switch at partial IK influence was not measured. Clothes were not tried with running motion, because the app has no run preset. No phone or Studio check was made.

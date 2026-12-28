@@ -71,11 +71,11 @@ Gap 20 owns existing workflow defects. Gaps 21–27 own advanced additions. Each
 
 - [ ] **G20.32 Sculpting.** Exercise dense strokes, adaptive topology, masks and multiresolution. Compare UVs, color, face sets and history after a topology change.
 - [ ] **G20.33 Retopology.** Check silhouette, landmarks, joint loops and deformation after transfer.
-- [ ] **G20.34 Character generation.** Review multiple identities, varied builds, hands, feet and facial close-ups under matched lighting.
-- [ ] **G20.35 Muscles.** Measure volume loss, attachment drift and skin sliding in representative poses.
-- [ ] **G20.36 Hair.** Test guide editing, hairline gaps, scalp penetration, collision and motion under head rotation.
-- [ ] **G20.37 Clothing.** Check layered garments, fast motion, body morph changes and seam integrity.
-- [ ] **G20.38 Rigging.** Verify bind/rest alignment, inverse binds, IK/FK transitions and corrective order after reopen.
+- [x] **G20.34 Character generation.** Review multiple identities, varied builds, hands, feet and facial close-ups under matched lighting. [Measured scope](Gap20-verification.md#g2034-to-g2038-people)
+- [x] **G20.35 Muscles.** Measure volume loss, attachment drift and skin sliding in representative poses. [Measured scope](Gap20-verification.md#g2034-to-g2038-people)
+- [x] **G20.36 Hair.** Test guide editing, hairline gaps, scalp penetration, collision and motion under head rotation. [Measured scope](Gap20-verification.md#g2034-to-g2038-people)
+- [x] **G20.37 Clothing.** Check layered garments, fast motion, body morph changes and seam integrity. [Measured scope](Gap20-verification.md#g2034-to-g2038-people)
+- [x] **G20.38 Rigging.** Verify bind/rest alignment, inverse binds, IK/FK transitions and corrective order after reopen. [Measured scope](Gap20-verification.md#g2034-to-g2038-people)
 - [ ] **G20.39 Animation.** Check interrupted blends, NLA strips, time curves, events, scrub direction and audio timing.
 - [ ] **G20.40 Lip synchronization.** Separate amplitude guides, imported mouth cues and actual phoneme recognition. Compare closures and vowel timing with labeled speech.
 - [ ] **G20.41 Motion capture.** Test axes, units, missing joints, spikes, gaps, mapping overrides and foot contacts across proportions.
@@ -179,3 +179,4 @@ Evaluate candidates on identical scenes. Record pinned revision, code license, s
 | Item | Status and supported scope | SHA and test command | Fixture and baseline | Observed result | Evidence link | Remaining issue and next action |
 |---|---|---|---|---|---|---|
 | G20.01 | Done | See the pull request | 1,855 controls and 262 MCP operations | [Control sweep](Gap20-verification.md#g2001-control-sweep), [40 readbacks](Gap20-verification.md#editor-control-readback) | [17 targeted checks passed](Gap20-verification.md#targeted-checks-for-the-17-unchanged-replies) | 72 controls have no test, grouped in the sweep notes |
+| G20.34 to 38 | Done | See the pull request | People, muscles, hair, clothing, rigs | [Measured scope](Gap20-verification.md#g2034-to-g2038-people) | `tests/gap20-people.test.mjs` | Jacket sleeves fold roughly with arms straight up; skirts and long jackets stay stiff in a deep squat |
