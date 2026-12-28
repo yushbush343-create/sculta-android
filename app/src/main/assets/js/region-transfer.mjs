@@ -147,7 +147,7 @@ export function transferSkinWeights(source,target,maxDistance,{normals}={}){
   if(!(positions instanceof Float32Array)||!count||!Number.isInteger(count)||count>90000||
      !(indices instanceof Uint32Array)||indices.length<3||indices.length%3||indices.length>90000||
      !indices.every(i=>i<count)||!positions.every(Number.isFinite)||
-     !(target instanceof Float32Array)||!target.length||target.length%3||target.length>12000||
+     !(target instanceof Float32Array)||!target.length||target.length%3||target.length>30000||
      !target.every(Number.isFinite)||!Number.isFinite(maxDistance)||maxDistance<=0)
     throw Error('Invalid or oversized skin projection mesh.');
   if(normals!==undefined&&(!(normals instanceof Float32Array)||normals.length!==target.length||!normals.every(Number.isFinite)))

@@ -1,0 +1,67 @@
+"""G20.33: retopologize Sculta's own body with joint loops and give the copy its rig. Run with Playwright and Chromium."""
+from pathlib import Path
+import base64, functools, http.server, json, os, shutil, sys, threading
+from playwright.sync_api import expect, sync_playwright
+assets = Path(__file__).resolve().parents[1] / 'app/src/main/assets'
+handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(assets))
+http.server.SimpleHTTPRequestHandler.log_message = lambda *a: None
+s = http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler)
+threading.Thread(target=s.serve_forever, daemon=True).start()
+with sync_playwright() as p:
+    b = p.chromium.launch(executable_path=os.environ.get('CHROMIUM_EXECUTABLE_PATH') or shutil.which('chromium'), args=['--enable-unsafe-swiftshader', '--use-angle=swiftshader'])
+    page = b.new_page(has_touch=True, viewport={'width': 390, 'height': 844})
+    page.set_default_timeout(12000)
+    errors = []
+    page.on('pageerror', lambda e: (print('ERROR', e), errors.append(str(e))))
+    page.goto(f'http://127.0.0.1:{s.server_port}/index.html?workspace=all')
+    page.wait_for_selector('.scene-item')
+    page.wait_for_selector('#run-button:enabled')
+    page.evaluate("window.NativeBridge={saveExport:(n,m,b)=>window.bytes=b}")
+    page.select_option('#workspace', 'animate')
+    page.tap('#base-studio summary')
+    page.once('dialog', lambda d: d.accept())
+    page.tap('#base-create')
+    page.wait_for_selector('#base-preview', state='hidden')
+    scene = page.locator('.scene-item')
+    print('scene', scene.all_inner_texts())
+    scene.last.tap()
+    page.select_option('#rig-kind', 'human')
+    page.tap('#rig-auto')
+    expect(page.locator('#toast')).to_contain_text('Bound')
+    print(page.inner_text('#toast'))
+    page.select_option('#workspace', 'sculpt')
+    expect(page.locator('#cage-rest-copy')).to_be_enabled()
+    page.tap('#cage-rest-copy')
+    expect(scene.filter(has_text='rest-copy')).to_have_count(1)
+    scene.filter(has_text='rest-copy').tap()
+    page.tap('#cage-toggle')
+    page.locator('#cage-panel details summary').filter(has_text='Guided quads').tap()
+    loops = page.locator('#cage-joint-loops')
+    expect(loops).to_be_visible()
+    expect(loops).to_be_checked()
+    box = page.locator('#cage-joint-loops-row').bounding_box()
+    assert box['x'] >= 0 and box['x'] + box['width'] <= 390, box
+    page.tap('[data-cage=pair]')
+    expect(page.locator('#toast')).to_contain_text('Closed loops added around')
+    print(page.inner_text('#toast'))
+    page.locator('[data-cage=apply]').tap()
+    print(page.inner_text('#cage-report'))
+    if len(sys.argv) > 1:
+        page.locator('#viewport-canvas').evaluate("c=>c.scrollIntoView({block:'center',behavior:'instant'})")
+        page.wait_for_timeout(600)
+        page.locator('#viewport-canvas').screenshot(path=sys.argv[1])
+    page.locator('[data-cage=insert-rig]').tap()
+    rigged = scene.filter(has_text='QuadCage-rig')
+    expect(rigged).to_have_count(1, timeout=60000)
+    page.select_option('#export-format', 'glb')
+    page.tap('#export-button')
+    page.wait_for_function('()=>!!window.bytes')
+    blob = base64.b64decode(page.evaluate('window.bytes'))
+    doc = json.loads(blob[20:20 + int.from_bytes(blob[12:16], 'little')])
+    node = next(n for n in doc['nodes'] if n.get('name') == 'QuadCage-rig' and 'mesh' in n)
+    joints = len(doc['skins'][node['skin']]['joints'])
+    print('exported joints', joints)
+    assert joints == 18 and 'WEIGHTS_0' in doc['meshes'][node['mesh']]['primitives'][0]['attributes']
+    assert not errors, errors
+    print('PASS joint loops on the body, copied rig, exported GLB')
+    b.close()
