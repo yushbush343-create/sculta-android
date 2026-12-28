@@ -60,8 +60,8 @@ Items 01 and 12–14 remain open. Checked items have fixture-specific limits. It
 - [ ] **G20.25 Rigged motion.** Replace rejection with an explicit bone or controller workflow. Preserve the bind pose and avoid double root motion.
 - [ ] **G20.26 Ragdoll scale.** Stress beyond 40 limbs using adaptive solving and explicit joint budgets. Check limits, contacts and pose continuity.
 - [ ] **G20.27 Ragdoll duration.** Record past ten seconds, including animation-to-physics transitions and restart recovery.
-- [ ] **G20.28 Procedural node capacity.** Benchmark graphs above 256 nodes. Re-evaluate only invalidated dependencies.
-- [ ] **G20.29 Graph connectivity.** Test beyond 1,024 links. Reject cycles, excessive fan-out and invalid sockets without losing the graph.
+- [x] ~~**G20.28 Procedural node capacity.** Benchmark graphs above 256 nodes. Re-evaluate only invalidated dependencies.~~ [Verified scope](Gap20-verification.md#large-geometry-graphs)
+- [x] ~~**G20.29 Graph connectivity.** Test beyond 1,024 links. Reject cycles, excessive fan-out and invalid sockets without losing the graph.~~ [Verified scope](Gap20-verification.md#large-geometry-graphs)
 - [ ] **G20.30 Terrain resolution.** Move beyond the documented 257×257 grid with tiled refinement. Check borders, erosion continuity and camera movement.
 - [ ] **G20.31 Project size.** Measure current limits by import, save and export path. Add chunked storage with hashes, resumable transfers and storage-full rollback.
 

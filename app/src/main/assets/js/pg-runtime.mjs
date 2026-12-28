@@ -1,6 +1,7 @@
 // Procedural geometry graph runtime. JSON is untrusted; only registered node
 // functions execute. Geometry payloads are independent of Three.js and UI state.
-export const GRAPH_LIMITS=Object.freeze({nodes:256,edges:1024,text:1<<20,depth:32,subgraphs:32,moduleDepth:8,expandedNodes:1024,cacheEntries:128,cacheBytes:32<<20,maxBytes:64<<20,maxVertices:500000,maxTriangles:1000000,maxParts:4096});
+// cacheEntries must cover a full graph: evicting an early node forces every node after it to run again.
+export const GRAPH_LIMITS=Object.freeze({nodes:1024,edges:4096,fanOut:1024,text:1<<20,depth:32,subgraphs:32,moduleDepth:8,expandedNodes:2048,cacheEntries:1024,cacheBytes:32<<20,maxBytes:64<<20,maxVertices:500000,maxTriangles:1000000,maxParts:4096});
 const budgetKeys=['maxBytes','maxVertices','maxTriangles','maxParts'];
 const profiles={
  draft:{maxBytes:12<<20,maxVertices:75000,maxTriangles:50000,maxParts:512},
@@ -164,12 +165,13 @@ function graphInfo(graph,registry,{allowIncomplete=false,internal=false}={}){
    const ports=byId.get(e[0]).def[output?'outputs':'inputs'];if(!own(ports,e[1]))fail('Unknown socket '+e[1]+'.',e[0]);
    return portType(ports[e[1]]);
  };
- const edges=[];
+ const edges=[],fan=new Map();
  for(const edge of graph.edges){
    if(!plain(edge))fail('Malformed link.');
    const a=endpoint(edge.from,true),b=endpoint(edge.to,false),[src,out]=edge.from,[dst,into]=edge.to;
    if(!compatible(a,b))fail('Socket type mismatch: '+a+' cannot feed '+b+'.',dst,'type-mismatch');
    if(incoming.get(dst).has(into))fail('Input already connected: '+into+'.',dst,'multiple-links');
+   fan.set(src,(fan.get(src)??0)+1);if(fan.get(src)>GRAPH_LIMITS.fanOut)fail('A node feeds at most '+GRAPH_LIMITS.fanOut+' inputs.',src,'fan-out');
    edges.push({from:[src,out],to:[dst,into]});incoming.get(dst).set(into,[src,out]);deps.get(dst).add(src);users.get(src).add(dst);
  }
  if(graph.output==null){if(!allowIncomplete)fail('Graph requires an output.');}else endpoint(graph.output,true);

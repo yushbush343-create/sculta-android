@@ -245,3 +245,21 @@ node --test tests/gap20*.test.mjs
 - `python tests/gap20-operations.py /tmp/g20-operations.json` recorded 53 changed, 75 refused, 18 successful replies without a generic fingerprint change and 10 unrun edits. No refusal changed the measured project state. `python tests/gap20-outcomes.py /tmp/g20-operations.json /tmp/g20-outcomes.json` passed all 18 targeted checks including in-place repair and a clean repeat. These fixtures do not cover all valid inputs.
 - `npm run check` with Xvfb on PATH and LUAU and FFMPEG configured passed 3,274/3,274 with zero skipped in 553.19 s. `gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease` passed 25 JVM tests with Gradle 8.9 and SDK 35. Both packages passed zipalign and launcher checks. All 820 asset files matched byte for byte. Debug v2 signature verified. Release unsigned. Debug SHA-256 `22423e681eb5a67402bb8320b2601dc7d50d6c626fc1588dacc15a0eb8f3a62b`.
 - Blender 4.3.2 independently checked all six exports from `python tests/gap20-touch.py /tmp/finalquality` using `blender -b --factory-startup --python-exit-code 1 -P tests/gap20-blender.py -- /tmp/finalquality`. GLB and FBX both preserved the 672-triangle baseline and 674-triangle layered fixture, with selected normalized offset changing from -0.04 to +0.001. No emulator, physical Android or Studio run.
+
+### Large geometry graphs
+
+- [x] ~~G20.28 node capacity.~~ At 666da8ed a graph could hold 256 nodes but the result cache held 128. From 129 nodes the first results were evicted and every edit ran the whole graph again. The cache now covers a full graph and the cap is 1,024 nodes, or 2,048 after expanding modules. The 32 MiB cache byte budget is unchanged.
+- [x] ~~G20.29 connectivity.~~ The cap is 4,096 links, with at most 1,024 leaving one node. Cycles, excess fan-out, unknown sockets, wrong types and a node past the cap are refused. The graph and its history stay as they were.
+
+| Chain of box and transforms, Node 22 | Nodes re-run after editing the last node, before | After |
+|---|---|---|
+| 128 nodes | 1 | 1 |
+| 129 nodes | 129 | 1 |
+| 256 nodes | 256 | 1 |
+| 1,024 nodes | refused | 1 (7 ms, against 179 ms for a first run) |
+
+`node --test tests/gap20-graph.test.mjs` compares the cached result with a fresh run and reopens a 1,024-node project. `PLAYWRIGHT=<module path> node tests/gap20-graph-browser.mjs` drives the editor and its worker at 390×844 in Chromium. The first preview took 1.4 s and a repeat 0.12 s with all 1,024 results reused.
+
+- [ ] When a High or Final run produces more than 32 MiB of node results, early results are still evicted and later edits run again. Balanced previews stay within that budget.
+- [ ] Phone timing and memory with a full graph are untested. App versions before this change refuse projects with more than 256 nodes or 1,024 links.
+- Full `npm run check` reported 3,278 passed, 2 skipped and zero failed. No Android package was built for this change.
