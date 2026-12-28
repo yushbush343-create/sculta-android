@@ -128,6 +128,62 @@ with sync_playwright() as p:
     assert exported['starts']==2 and exported['valid'] and exported['name'].endswith('.scultaproject')
     assert exported['project']==report['project']
     print(exported)
+    restored=page.evaluate("""async()=>{
+      const {bytes,id,size,name}=transfer;
+      const field=document.querySelector('#project-name');
+      field.value='Keep this scene';
+      const released=[];
+      let calls=0;
+      NativeBridge.readProjectChunk=(token,offset)=>{
+        if(++calls===2)throw Error('simulated lost reply');
+        return btoa(String.fromCharCode(...bytes.subarray(offset,offset+262144)));
+      };
+      NativeBridge.releaseProject=token=>released.push(token);
+      const open=(token,hash)=>window.onNativeImport(name,'application/octet-stream',{token,length:size,hash});
+      await open('bad','0'.repeat(64));
+      const afterBad=field.value;
+      await open('retry',id);
+      const afterRetry=field.value;
+      field.value='Legacy';
+      await window.onNativeImport(name,'application/octet-stream',btoa(String.fromCharCode(...bytes)));
+      return {afterBad,afterRetry,legacy:field.value,calls,released};
+    }""")
+    print(restored)
+    assert restored==dict(afterBad='Keep this scene',afterRetry=report['project'],legacy=report['project'],
+                          calls=3,released=['bad','retry'])
+    quota_page=browser.new_page()
+    origin=page.evaluate('location.origin')
+    cdp=quota_page.context.new_cdp_session(quota_page)
+    cdp.send('Storage.overrideQuotaForOrigin',{'origin':origin,'quotaSize':1048576})
+    quota_page.goto(origin+'/js/core.mjs')
+    try:
+        quota=quota_page.evaluate("""async(original)=>{
+          const {chunkStore,saveChunks,readChunks}=await import('/js/quality-chunks.mjs');
+          const {unpackProject}=await import('/js/project-core.mjs');
+          const db=await new Promise((resolve,reject)=>{
+            const req=indexedDB.open('sculta-quality',1);
+            req.onupgradeneeded=()=>req.result.createObjectStore('revisions');
+            req.onsuccess=()=>resolve(req.result);
+            req.onerror=()=>reject(req.error);
+          });
+          try{
+            const store=chunkStore(db,'Untitled Project');
+            await saveChunks(store,Uint8Array.from(original),unpackProject);
+            const old=await readChunks(store,unpackProject);
+            const before=JSON.stringify(await store.get('head'));
+            const candidate=new Uint8Array(4*1024*1024);
+            for(let i=0;i<candidate.length;i+=65536)
+              crypto.getRandomValues(candidate.subarray(i,i+65536));
+            let failure;
+            try{await saveChunks(store,candidate)}catch(e){failure=e.name}
+            const recovered=await readChunks(store,unpackProject);
+            return {failure,intact:before===JSON.stringify(await store.get('head')) && old.length===recovered.length && old.every((v,i)=>v===recovered[i])};
+          }finally{db.close()}
+        }""",page.evaluate("Array.from(transfer.bytes)"))
+        print(quota)
+        assert quota==dict(failure='QuotaExceededError',intact=True)
+    finally:
+        cdp.send('Storage.overrideQuotaForOrigin',{'origin':origin})
     assert not errors,errors
     browser.close()
 server.shutdown()

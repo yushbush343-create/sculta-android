@@ -59,4 +59,21 @@ public class ProjectTransferTest {
             assertEquals("limit", expected.getMessage());
         }
     }
+
+    @Test public void importChunksAreBoundToOneSelection() throws Exception {
+        ProjectImport source = new ProjectImport();
+        byte[] data = new byte[262145];
+        data[262144] = 7;
+        String first = source.stage(data);
+        assertEquals(262144, source.read(first, 0).length);
+        assertArrayEquals(new byte[]{7}, source.read(first, 262144));
+        assertNull(source.read(first, -1));
+        assertNull(source.read(first, data.length));
+        String next = source.stage(data);
+        source.release(first);
+        assertNull(source.read(first, 0));
+        assertEquals(262144, source.read(next, 0).length);
+        source.release(next);
+        assertNull(source.read(next, 0));
+    }
 }

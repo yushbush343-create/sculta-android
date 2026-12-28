@@ -36,11 +36,15 @@ final class ProjectTransfer {
         data = null;
         id = null;
         offset = 0;
+        return hash.equals(digest(result)) ? result : null;
+    }
+
+    static String digest(byte[] result) {
         try {
             StringBuilder actual = new StringBuilder();
             for (byte b : MessageDigest.getInstance("SHA-256").digest(result))
                 actual.append(String.format("%02x", b & 255));
-            return hash.equals(actual.toString()) ? result : null;
+            return actual.toString();
         } catch (NoSuchAlgorithmException impossible) {
             throw new AssertionError(impossible);
         }

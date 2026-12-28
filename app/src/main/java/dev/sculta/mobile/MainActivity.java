@@ -411,7 +411,20 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private final ProjectImport incomingProject = new ProjectImport();
+
     private final class AndroidBridge {
+        @JavascriptInterface
+        public String readProjectChunk(String token, int offset) {
+            byte[] chunk = incomingProject.read(token, offset);
+            return chunk == null ? null : Base64.encodeToString(chunk, Base64.NO_WRAP);
+        }
+
+        @JavascriptInterface
+        public void releaseProject(String token) {
+            incomingProject.release(token);
+        }
+
         @JavascriptInterface
         public boolean aiConfigure(String value) {
             if(aiClosed)return false;
@@ -833,9 +846,18 @@ public final class MainActivity extends Activity {
                 if (input == null) throw new IOException("The selected file could not be opened.");
                 byte[] bytes = readLimited(input, external ? MAX_IMPORT_BYTES : ImportFilePolicy.byteLimit(name, MAX_IMPORT_BYTES));
                 String mime = external ? null : getContentResolver().getType(uri);
+                String lower = name.toLowerCase(java.util.Locale.ROOT);
+                String payload;
+                if (lower.endsWith(".scultaproject") || lower.endsWith(".scultabundle")) {
+                    payload = new JSONObject().put("length", bytes.length)
+                            .put("hash", ProjectTransfer.digest(bytes))
+                            .put("token", incomingProject.stage(bytes)).toString();
+                } else {
+                    payload = JSONObject.quote(Base64.encodeToString(bytes, Base64.NO_WRAP));
+                }
                 String args = JSONObject.quote(name) + "," +
                         (external ? "" : JSONObject.quote(mime == null ? "application/octet-stream" : mime) + ",") +
-                        JSONObject.quote(Base64.encodeToString(bytes, Base64.NO_WRAP));
+                        payload;
                 return "window." + callback + " && window." + callback + "(" + args + ");";
             }
         }, script -> {

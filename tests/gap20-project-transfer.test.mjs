@@ -42,3 +42,23 @@ test('persistent interruption never opens the file picker',async()=>{
   },'b.scultaproject','application/octet-stream',Uint8Array.of(1)),/interrupted/);
   assert.equal(attempts,2);
 });
+
+test('project import retries only the interrupted offset and rejects corruption',async()=>{
+  const {receiveProject}=await import('../app/src/main/assets/js/project-transfer.mjs');
+  const data=Buffer.alloc(524295,21);
+  const hash=(await import('node:crypto')).createHash('sha256').update(data).digest('hex');
+  const ticket={token:'abc',hash,length:data.length};
+  const calls=[];
+  const bridge={readProjectChunk(token,start){
+    assert.equal(token,'abc');
+    calls.push(start);
+    if(calls.length===2)throw Error('lost reply');
+    return data.subarray(start,start+262144).toString('base64');
+  }};
+  assert.deepEqual(await receiveProject(bridge,ticket),new Uint8Array(data));
+  assert.deepEqual(calls,[0,262144,262144,524288]);
+  data[0]++;
+  await assert.rejects(receiveProject(bridge,ticket),/verification/);
+  await assert.rejects(receiveProject(bridge,{...ticket,length:26214401}),/Invalid/);
+  await assert.rejects(receiveProject({readProjectChunk:()=>''},ticket),/interrupted/);
+});
