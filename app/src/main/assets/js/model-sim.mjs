@@ -10,9 +10,10 @@ import { createTear, TEAR_FABRICS } from './tear-sim.mjs';
 import { bindTearTouch } from './tear-touch.mjs';
 import { restPose, skinToBody, wearer } from './skin-follow.mjs';
 import { showKeys } from './flipbook-core.mjs';
+import { createTake, openTakeStore, readTake } from './sim-take.mjs';
 
 export const SIM_KINDS = Object.freeze(['soft', 'cloth', 'liquid', 'tear']);
-/** The last seconds of every simulation are remembered, so they can become an animation. */
+/** The last seconds stay in memory and become the animation unless another part of the take is chosen. sim-take.mjs keeps the last minute on disk. */
 export const FILM = Object.freeze({ seconds: 8, fps: 12, triangles: 300000 });
 export const TEAR_TOOLS = Object.freeze(['pull', 'cut', 'hole']);
 export const LIQUIDS = Object.freeze({
@@ -35,7 +36,7 @@ function tidySpace(bounds, floor) {
   const size = bounds.getSize(new THREE.Vector3()), reach = Math.max(size.x, size.y, size.z), c = bounds.getCenter(new THREE.Vector3());
   if (!(reach > 1e-6)) throw Error('The model has no size.');
   const base = [c.x, floor, c.z];
-  return { reach, into: (from) => Float32Array.from(from, (x, i) => (x - base[i % 3]) / reach), out: (from, to = new Float32Array(from.length)) => { for (let i = 0; i < from.length; i++) to[i] = from[i] * reach + base[i % 3]; return to; } };
+  return { reach, base, into: (from) => Float32Array.from(from, (x, i) => (x - base[i % 3]) / reach), out: (from, to = new Float32Array(from.length)) => { for (let i = 0; i < from.length; i++) to[i] = from[i] * reach + base[i % 3]; return to; } };
 }
 
 function softSim(model, args) {
@@ -143,13 +144,19 @@ function tearSim(model, args) {
 }
 const MAKE = { soft: softSim, cloth: clothSim, liquid: liquidSim, tear: tearSim };
 
-export function createModelSim(getViewport) {
-  let run = null, tool = 'pull';
+/** Plays back a saved take: it has frames but no solver. */
+const replay = (frame) => ({ step: () => { throw Error('A recovered take cannot run on. Keep it, or put it back and start again.'); }, surfaces: () => frame.surfaces, info: () => ({ recovered: true }) });
+const samePoints = (a, b) => a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) < 1e-4);
+
+export function createModelSim(getViewport, { openStore = openTakeStore } = {}) {
+  let run = null, tool = 'pull', store = null, look = 0;
+  const disk = () => (store ??= openStore().then((s) => (diskStore = s)).catch((error) => { store = null; throw error; }));
+  let diskStore = null; // start() is not async, so the store is opened ahead of time
   const check = () => {
     if (!run) throw Error('No simulation is running.');
     if (getViewport()?.modelRoot !== run.root) { stop(); throw Error('The scene changed, so the simulation ended.'); }
   };
-  function halt() { if (run?.frame) cancelAnimationFrame(run.frame); if (run) { run.frame = 0; run.playing = false; } }
+  function halt() { if (run?.frame) cancelAnimationFrame(run.frame); if (run) { run.frame = 0; run.playing = false; run.take?.flush(); } }
   function stop() {
     if (!run) return;
     halt();
@@ -163,7 +170,9 @@ export function createModelSim(getViewport) {
     viewport.requestRender?.();
   }
   function show() {
-    const { viewport, space, shown } = run, surfaces = run.sim.surfaces();
+    const { viewport, space, shown } = run, surfaces = run.seen?.surfaces ?? run.sim.surfaces(), jumped = run.jumped;
+    run.jumped = false;
+    for (const [i, { mesh }] of shown) mesh.visible = i < surfaces.length;
     surfaces.forEach((s, i) => {
       let entry = shown.get(i);
       if (!entry) {
@@ -180,7 +189,7 @@ export function createModelSim(getViewport) {
         shown.set(i, entry = { mesh, own: !s.part });
       }
       const g = entry.mesh.geometry, at = g.getAttribute('position');
-      if (at?.array.length === s.positions.length && !s.normals) { space.out(s.positions, at.array); at.needsUpdate = true; if (s.revision !== entry.revision) g.setIndex(new THREE.BufferAttribute(s.indices, 1)); }
+      if (at?.array.length === s.positions.length && !s.normals) { space.out(s.positions, at.array); at.needsUpdate = true; if (s.indices && (jumped || s.revision !== entry.revision)) g.setIndex(new THREE.BufferAttribute(s.indices.slice(), 1)); }
       else {
         g.dispose(); // liquid changes its triangle count every frame
         g.setAttribute('position', new THREE.BufferAttribute(space.out(s.positions), 3));
@@ -193,24 +202,28 @@ export function createModelSim(getViewport) {
     viewport.requestRender?.();
   }
   const worldBounds = () => { const f = run.sim.final()[0].positions; if (!f.length) return null; const b = new THREE.Box3().setFromArray(run.space.out(f)); return { min: b.min.toArray(), max: b.max.toArray() }; };
-  const status = () => ({ kind: run.kind, seconds: Math.round(run.time * 100) / 100, playing: run.playing, ...run.sim.info(), ...(run.sim.fabric && { bounds: worldBounds() }) });
+  const status = () => ({ kind: run.kind, seconds: Math.round(run.time * 100) / 100, playing: run.playing, ...run.sim.info(), ...(run.sim.fabric && { bounds: worldBounds() }), take: takeInfo() });
+  const takeInfo = () => { const from = run.recovered?.chunks[0].from ?? run.take?.from ?? run.film[0]?.time ?? 0, to = run.film.at(-1)?.time ?? 0; return { from, to, ...(run.seen && { at: run.seen.time }), onDisk: Boolean(run.recovered || run.take && !run.take.error), ...(run.take?.error && { note: run.take.error }) }; };
   const film = () => {
     const last = run.film.at(-1);
     if (last && run.time - last.time < 1 / FILM.fps - 1e-6) return;
-    run.film.push({ time: run.time, surfaces: (run.sim.final?.() ?? run.sim.surfaces()).map((s) => ({ ...s, positions: s.positions.slice() })) });
+    const shot = { time: run.time, surfaces: (run.sim.final?.() ?? run.sim.surfaces()).map((s) => ({ ...s, positions: s.positions.slice() })) };
+    run.film.push(shot);
+    run.take?.push(run.kind === 'soft' ? { time: shot.time, surfaces: shot.surfaces.map((s) => ({ part: run.parts.findIndex((p) => p.mesh === s.part.mesh), positions: s.positions })) } : shot);
     if (run.film.length > FILM.seconds * FILM.fps) run.film.shift();
   };
-  const advance = () => { run.sim.step(); run.time += DT; film(); };
+  const live = () => { look++; if (run.seen && !run.recovered) { run.seen = null; run.jumped = true; } };
+  const advance = () => { live(); run.sim.step(); run.time += DT; film(); };
   /** Each remembered moment becomes a part that shows for its own time, the same way the flipbook plays. */
-  function keepFilm() {
+  function keepFilm(film = run.film) {
     const { viewport, space, kind, parts } = run, root = viewport.modelRoot;
     if (viewport.riggedMeshes?.size) throw Error('This model moves with its own bones. Use Keep, so the fabric follows it.');
     if (kind === 'soft' && changed()) throw Error('The model changed during the simulation. Put it back and start again.');
     if (kind === 'soft' && parts.some(({ mesh }) => viewport.animationTracks?.has(viewport.animationObjectId(mesh)) || mesh.children.some((c) => c.isMesh && !c.userData.componentOverlay))) throw Error('A part that moves or holds other parts cannot be animated this way. Use Keep.');
-    let shots = run.film.filter((f) => f.surfaces.length);
+    let shots = film.filter((f) => f.surfaces.length);
     if (shots.length < 2) throw Error('Let it run for a moment first.');
     const size = (f) => f.surfaces.reduce((s, x) => s + (x.part ?? x).indices.length / 3, 0), total = shots.reduce((s, f) => s + size(f), 0), skip = Math.ceil(total / FILM.triangles);
-    if (skip > 4) throw Error('This is too detailed to animate. Reduce the model, or stop sooner.');
+    if (skip > 4) throw Error('This is too detailed to animate. Reduce the model, or keep a shorter part.');
     const end = shots.at(-1).time + 1 / FILM.fps, start = shots[0].time;
     shots = shots.filter((_, i) => i % skip === 0);
     root.updateWorldMatrix(true, false);
@@ -231,10 +244,23 @@ export function createModelSim(getViewport) {
       mesh.geometry.translate(-c.x, -c.y, -c.z); mesh.position.copy(c); mesh.scale.setScalar(from ? 1e-5 : 1);
       tracks.push({ objectId: viewport.animationObjectId(mesh, true), keyframes: showKeys([[from, to]], seconds, 1, position), step: true });
     }
-    stop();
+    discard();
     viewport.stopAnimation(); viewport.swapMeshes(removed, made.map((m) => m.mesh), tracks); viewport.seekAnimation(0);
     return { kept: true, animated: true, undoSteps: 1, frames: shots.length, seconds: Math.round(seconds * 100) / 100 };
   }
+  /** Frames of the take between two times: from disk, then the newest ones that are still only in memory. */
+  async function frames(from, to) {
+    const mine = run, tail = run.film[0]?.time ?? 0, inside = (f) => f.time >= from - 1e-6 && f.time <= to + 1e-6;
+    let triangles = 0;
+    const load = from < tail - 1e-6 && (run.take || run.recovered);
+    const old = !load ? [] : await (run.take ? run.take.read(from - 1e-6, Math.min(to, tail) + 1e-6, count) : readTake(await disk(), run.recovered, from - 1e-6, to + 1e-6, count));
+    function count(f) { for (const s of f.surfaces) triangles += (typeof s.part === 'number' ? mine.model[s.part] : s).indices.length / 3; if (triangles > 5 * FILM.triangles) throw Error('This is too detailed to animate. Reduce the model, or keep a shorter part.'); }
+    if (run !== mine) throw Error('The simulation ended.');
+    const last = old.at(-1)?.time ?? -1;
+    return [...old.map((f) => ({ time: f.time, surfaces: f.surfaces.map((s) => (typeof s.part === 'number' ? { ...s, part: mine.model[s.part] } : s)) })), ...run.film.filter((f) => inside(f) && f.time > last + 1e-6)];
+  }
+  /** Ends the run and its copy on disk. Only stop() leaves the copy, so a take can be recovered after an error or a closed app. */
+  function discard() { const { take, recovered } = run; stop(); if (take) take.remove(); else if (recovered) disk().then((s) => s.clear()).catch(() => {}); }
   const changed = () => run.parts.some(({ mesh, at, version, matrix }) => mesh.geometry.getAttribute('position') !== at || at.version !== version || !mesh.matrixWorld.equals(matrix));
   const api = {
     get active() { return Boolean(run); },
@@ -249,9 +275,11 @@ export function createModelSim(getViewport) {
         const model = readModel(viewport, { posed: kind !== 'soft' }), space = tidySpace(model.bounds, model.bounds.min.y);
         if (kind === 'soft') for (const p of model.parts) if (viewport.modifierStacks?.get(p.mesh.uuid)?.length) throw Error('Apply or remove the modifiers first.');
         for (const p of model.parts) p.positions = space.into(p.positions);
-        run = { unpose, kind, viewport, root: viewport.modelRoot, space, sim: MAKE[kind](model, args), time: 0, film: [], playing: false, frame: 0, shown: new Map(), hidden: [], parts: model.parts.map(({ mesh }) => ({ mesh, at: mesh.geometry.getAttribute('position'), version: mesh.geometry.getAttribute('position').version, matrix: mesh.matrixWorld.clone() })) };
+        run = { unpose, kind, viewport, root: viewport.modelRoot, space, sim: MAKE[kind](model, args), time: 0, film: [], model: model.parts, take: null, seen: null, playing: false, frame: 0, shown: new Map(), hidden: [], parts: model.parts.map(({ mesh }) => ({ mesh, at: mesh.geometry.getAttribute('position'), version: mesh.geometry.getAttribute('position').version, matrix: mesh.matrixWorld.clone() })) };
       } catch (error) { unpose?.(); throw error; }
       viewport.modelSim = api;
+      // A rigged model cannot keep a take, so there is nothing to save for it.
+      if (diskStore && !viewport.riggedMeshes?.size) run.take = createTake(diskStore, { version: 1, kind, reach: run.space.reach, base: run.space.base, parts: run.model.map((p) => p.positions) });
       film();
       show();
       const { sim, space } = run;
@@ -269,6 +297,7 @@ export function createModelSim(getViewport) {
     },
     play(onError = () => {}) {
       check();
+      if (run.recovered) throw Error('A recovered take cannot run on. Drag Take to look through it.');
       if (run.playing) return status();
       run.playing = true;
       const mine = run;
@@ -286,7 +315,7 @@ export function createModelSim(getViewport) {
       check(); halt();
       const { sim: { fabric }, space } = run, vector = (v, name) => { if (!Array.isArray(v) || v.length !== 3 || !v.every(Number.isFinite)) throw new TypeError(`${name} must be three numbers.`); return v; };
       if (!fabric) throw Error('Start the tear simulation first.');
-      pick(how, TEAR_TOOLS, 'tool');
+      pick(how, TEAR_TOOLS, 'tool'); live();
       const found = fabric.nearest([...space.into(vector(at, 'at'))]);
       if (!found) throw Error('No fabric is left.');
       const from = found.point, by = move === undefined ? null : vector(move, 'move').map((x) => x / space.reach), size = number(radius, 0.005, 0.3, 'radius', { pull: 0.03, cut: 0.012, hole: 0.06 }[how]);
@@ -303,12 +332,44 @@ export function createModelSim(getViewport) {
     },
     pause() { check(); halt(); return status(); },
     stop,
-    /** keep: soft bends the real parts, cloth and liquid become new parts that follow a rigged body. animate keeps the last seconds as an animation. Returns how many undo steps that made. */
-    end(keep, { animate = false } = {}) {
+    /** Show an earlier moment of the take. Running on goes back to the newest one. */
+    async scrub(time) {
       check(); halt();
-      if (!keep) { stop(); return { kept: false, undoSteps: 0 }; }
+      const { from, to } = takeInfo(), at = number(time, from, to, 'time', to), mine = run, token = ++look;
+      const near = (await frames(at - 0.5 / FILM.fps - DT, at + 0.5 / FILM.fps + DT)).sort((a, b) => Math.abs(a.time - at) - Math.abs(b.time - at))[0];
+      if (run !== mine) throw Error('The simulation ended.');
+      if (token === look && near) { run.seen = near; run.jumped = true; show(); }
+      return status();
+    },
+    /** Bring back the take of a simulation that was cut off, on the same model it was made with. */
+    async recover() {
+      if (run) throw Error('Finish the running simulation first.');
+      const saved = await disk().then((s) => s.read()), viewport = getViewport();
+      if (!saved || saved.version !== 1 || !SIM_KINDS.includes(saved.kind)) throw Error('There is no take to recover.');
+      const model = readModel(viewport), space = tidySpace(model.bounds, model.bounds.min.y);
+      for (const p of model.parts) p.positions = space.into(p.positions);
+      if (Math.abs(space.reach - saved.reach) > 1e-4 * saved.reach || !space.base.every((x, i) => Math.abs(x - saved.base[i]) < 1e-3 * saved.reach) || saved.parts.length !== model.parts.length || !saved.parts.every((p, i) => samePoints(p, model.parts[i].positions))) throw Error('This take was made with another model. Open that project first.');
+      const last = saved.chunks.at(-1), end = (await readTake(await disk(), saved, last.to, last.to))[0];
+      if (run) throw Error('Finish the running simulation first.');
+      const bind = (f) => ({ time: f.time, surfaces: f.surfaces.map((s) => (typeof s.part === 'number' ? { ...s, part: model.parts[s.part] } : s)) }), frame = bind(end);
+      run = { recovered: saved, kind: saved.kind, viewport, root: viewport.modelRoot, space, sim: replay(frame), time: end.time, film: [frame], model: model.parts, take: null, seen: null, playing: false, frame: 0, shown: new Map(), hidden: [], parts: model.parts.map(({ mesh }) => ({ mesh, at: mesh.geometry.getAttribute('position'), version: mesh.geometry.getAttribute('position').version, matrix: mesh.matrixWorld.clone() })) };
+      viewport.modelSim = api;
+      show();
+      if (saved.kind === 'soft') for (const { part } of frame.surfaces) { run.hidden.push([part.mesh, part.mesh.layers.mask]); part.mesh.layers.mask = 0; }
+      return status();
+    },
+    /** keep makes the moment on screen real: soft bends the real parts, cloth and liquid become new parts that follow a rigged body. animate keeps the last seconds, or the take between from and to, as an animation; reading older frames makes that a promise. Returns how many undo steps that made. */
+    end(keep, { animate = false, from, to } = {}) {
+      check(); halt();
+      if (!keep) { discard(); return { kept: false, undoSteps: 0 }; }
+      if (animate && (from !== undefined || to !== undefined || run.recovered)) {
+        // A start that has since dropped off the take means its oldest moment.
+        const take = takeInfo(), inTake = (t) => Math.min(take.to, Math.max(take.from, t)), a = inTake(number(from, 0, 1e6, 'from', take.from)), b = inTake(number(to, 0, 1e6, 'to', take.to));
+        if (!(b > a)) throw Error('The end must be after the start.');
+        return frames(a, b).then((list) => { check(); return keepFilm(list); });
+      }
       if (animate) return keepFilm();
-      const { viewport, space, sim, kind } = run, surfaces = sim.final?.() ?? sim.surfaces(), inverse = new THREE.Matrix4(), v = new THREE.Vector3();
+      const { viewport, space, sim, kind } = run, surfaces = run.seen?.surfaces ?? sim.final?.() ?? sim.surfaces(), inverse = new THREE.Matrix4(), v = new THREE.Vector3();
       let follows = false;
       if (!surfaces[0]?.indices?.length && !surfaces[0]?.part) throw Error('There is nothing to keep yet.');
       if (kind === 'soft' && changed()) throw Error('The model changed during the simulation. Put it back and start again.');
@@ -334,10 +395,11 @@ export function createModelSim(getViewport) {
         placeInRoot(viewport.modelRoot, mesh, c);
         viewport.insertLibraryMesh(mesh);
       });
-      stop();
+      discard();
       return { kept: true, undoSteps: surfaces.length, ...(follows && { follows }) };
     }
   };
+  disk().catch(() => {}); // without storage the last seconds in memory still work
   return api;
 }
 

@@ -5,7 +5,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 SCENES = ['rigged', 'plain', 'effect', 'rig', 'script']  # an operation passes when it works in the scene it is meant for
-RANK = ['changed', 'REFUSED BUT CHANGED', 'OK WITHOUT CHANGE', 'refused', 'not run']
+RANK = ['changed', 'CHANGED WITHOUT A RECEIPT', 'REFUSED BUT CHANGED', 'OK WITHOUT CHANGE', 'refused', 'not run']
 kind = lambda r: r.get('outcome', 'not run').split(':')[0]
 if len(sys.argv) < 3:
     with tempfile.TemporaryDirectory() as tmp:
@@ -16,7 +16,8 @@ if len(sys.argv) < 3:
     for n, row in parts['script'].items():
         best = min(SCENES, key=lambda s: RANK.index(kind(parts[s][n])))
         rows[n] = {**row, **parts[best][n], 'scene': best}
-        if any(kind(parts[s][n]) == 'REFUSED BUT CHANGED' for s in SCENES): rows[n]['outcome'] = 'REFUSED BUT CHANGED'
+        for fault in ('REFUSED BUT CHANGED', 'CHANGED WITHOUT A RECEIPT'):
+            if any(kind(parts[s][n]) == fault for s in SCENES): rows[n]['outcome'] = fault
     tally = {}
     for x in rows.values():
         if x['edits']: tally[kind(x)] = tally.get(kind(x), 0) + 1
@@ -25,6 +26,7 @@ if len(sys.argv) < 3:
     for n, x in rows.items():
         if x['edits'] and kind(x) != 'changed': print(' ', n, '|', x.get('outcome'), '|', x.get('reply', '')[:90])
     assert not tally.get('REFUSED BUT CHANGED'), 'a refused operation changed the project'
+    assert not tally.get('CHANGED WITHOUT A RECEIPT'), 'an edit was not reported in its receipt'
     raise SystemExit
 SCENE = sys.argv[2]
 assets = Path(__file__).resolve().parents[1] / 'app/src/main/assets'
@@ -141,6 +143,10 @@ with sync_playwright() as p:
             if now != was: rows[n]['outcome'] = 'REFUSED BUT CHANGED: ' + note[:140]
         elif now != was: rows[n]['outcome'] = 'changed'
         else: rows[n].update(outcome='OK WITHOUT CHANGE', reply=json.dumps(result)[:200])
+        if reply['ok'] and isinstance(result, dict) and 'sceneChanges' in result:
+            d = result['sceneChanges']; told = bool(any(d['counts'].values()) or d['projectData'] or d['affectedFrames'] != 'None')
+            rows[n]['receipt'] = told
+            if rows[n]['outcome'] == 'changed' and not told: rows[n]['outcome'] = 'CHANGED WITHOUT A RECEIPT'
         if now != was:
             back = raw('rollback')
             if not back['ok']: page.reload(); raise SystemExit(('rollback failed', n, back))

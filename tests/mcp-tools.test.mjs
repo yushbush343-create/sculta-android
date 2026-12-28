@@ -47,8 +47,8 @@ test('publishes the supported Sculta MCP tool catalogue', () => {
     ...AI_TOOL_NAMES
   ]);
   assert.equal(GAP5_MCP_TOOL_NAMES.length, 37);
-  assert.equal(GAP7_MCP_TOOL_NAMES.length, 31);
-  assert.equal(SCULTA_TOOLS.length, 146+AI_TOOL_NAMES.length);
+  assert.equal(GAP7_MCP_TOOL_NAMES.length, 33);
+  assert.equal(SCULTA_TOOLS.length, 148+AI_TOOL_NAMES.length);
   assert.equal(new Set(names).size, names.length);
   assert.ok(SCULTA_TOOLS.every((tool) => tool.inputSchema.type === 'object'));
 });

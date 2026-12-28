@@ -28,7 +28,7 @@
 
 ### 01–16 | Diagnostic systems
 
-Items 01 and 12–14 remain open. Checked items have fixture-specific limits. Item 15 compares live scene revisions. Item 16 has a reproducible static visual benchmark. See [evidence and exclusions](Gap20-verification.md#follow-up-to-1bf2460).
+Item 01 remains open. Checked items have fixture-specific limits. Item 15 compares live scene revisions. Item 16 has a reproducible static visual benchmark. See [evidence and exclusions](Gap20-verification.md#follow-up-to-1bf2460).
 
 - [ ] **G20.01 Comprehensive tool audit.** Map every editor command and MCP operation to its implementation, supported inputs, failure modes, owner and test. Flag actions that appear to succeed without changing the intended output.
 - [x] ~~**G20.02 Mesh diagnostics and automatic repair.** Locate duplicate vertices, degenerate faces, nonmanifold edges, inverted normals and self-intersections. Preserve intentional openings, separate shells and UV seams.~~ Refuse duplicate removal when stored vertex data differs. [Verified scope and limits](Gap20-verification.md)
@@ -41,15 +41,15 @@ Items 01 and 12–14 remain open. Checked items have fixture-specific limits. It
 - [x] ~~**G20.09 Physics stability diagnostics.** Catch exploding constraints, tunneling, invalid numbers and runaway cache growth. Restore the last valid state.~~ [Verified scope](Gap20-verification.md#rigid-world-rollback)
 - [x] ~~**G20.10 Export Fidelity Inspector.** Compare GLB and FBX reimports against source transforms, joints, morphs, UVs, maps and sampled motion. Label each field preserved, baked, omitted or unverified.~~ [Verified scope](Gap20-verification.md#delivery-checks)
 - [x] ~~**G20.11 Roblox compatibility validator.** Apply category-specific limits, check attachments, scale, root weights, naming and cages. Link failures to affected objects.~~ [Verified scope](Gap20-verification.md#delivery-checks)
-- [ ] **G20.12 Scene Performance Analyzer.** Attribute frame time and resident bytes to geometry, maps, effects, rigs and history. Separate measured costs from estimates.
-- [ ] **G20.13 Project Dependency Manager, integrity and recovery.** Collect textures, audio, caches and linked assets into a portable package. Reopen on a clean offline installation. Detect corrupt chunks, missing dependencies, stale links and failed migrations. Recover a prior intact revision after an interrupted write.
-- [ ] **G20.14 AI Change Preview.** Show changed objects, fields, geometry, costs and affected frames. Reject stale previews and prove denied edits have no side effects.
+- [x] ~~**G20.12 Scene Performance Analyzer.** Attribute frame time and resident bytes to geometry, maps, effects, rigs and history. Separate measured costs from estimates.~~ [Verified scope](Gap20-verification.md#items-01-12-13-14-and-17)
+- [x] ~~**G20.13 Project Dependency Manager, integrity and recovery.** Collect textures, audio, caches and linked assets into a portable package. Reopen on a clean offline installation. Detect corrupt chunks, missing dependencies, stale links and failed migrations. Recover a prior intact revision after an interrupted write.~~ [Verified scope](Gap20-verification.md#items-01-12-13-14-and-17)
+- [x] ~~**G20.14 AI Change Preview.** Show changed objects, fields, geometry, costs and affected frames. Reject stale previews and prove denied edits have no side effects.~~ [Verified scope](Gap20-verification.md#items-01-12-13-14-and-17)
 - [x] ~~**G20.15 Unified quality dashboard.** Combine diagnostics with automatic 3D model quality scoring and built-in asset version comparison. Show raw measurements, confidence and untested categories. Never hide a blocking failure behind an average.~~
 - [x] ~~**G20.16 Automated regression and visual benchmarks.** Pin fixture hashes, lighting, camera, output settings and software versions. Compare before/after stills and normal-speed and slow-motion playback.~~ [Fixture and results](Gap20-verification.md#reproduction)
 
 ### 17–31 | Expand existing limits safely
 
-- [ ] **G20.17 Simulation recording duration.** Replace the model recorder’s eight-second window with disk-backed chunks. Scrub and recover a 60-second take.
+- [x] ~~**G20.17 Simulation recording duration.** Replace the model recorder’s eight-second window with disk-backed chunks. Scrub and recover a 60-second take.~~ [Verified scope](Gap20-verification.md#items-01-12-13-14-and-17)
 - [ ] **G20.18 Capture rate.** Evaluate 24, 30 and 60 fps output against 12 fps. Separate simulation steps, preview rate and recorded rate. Check timestamps and drift.
 - [ ] **G20.19 Simulation geometry.** Profile below and above 300,000 triangles. Use proxies, local updates and measured allocation budgets. Compare final shape error.
 - [ ] **G20.20 Flipbook duration.** Test 3,000 or more frames against the 300-frame baseline using reusable drawings and lazy loading. Measure seek latency.

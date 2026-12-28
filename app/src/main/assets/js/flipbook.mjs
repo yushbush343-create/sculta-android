@@ -8,6 +8,8 @@ import {FLIP_LIMITS,LAYERS,MUSIC,packMusic,PAGES,between,camera,drawingMesh,eras
 
 let book=newFlipbook(),undo=[],redo=[],changed=()=>{},mcp=null;
 export const flipbookData=()=>isEmpty(book)?undefined:book;
+/** The open book, also while it is still empty and so not saved. */
+export const flipbookState=()=>book;
 export function loadFlipbook(input) { book=input?normalizeFlipbook(input):newFlipbook(); undo=[]; redo=[]; changed(true); }
 /** sculta_flipbook_get, _edit, _render and _to_scene. */
 export const runFlipbookTool=(name,args)=>{ if(!mcp) throw Error('The flipbook is not ready.'); return mcp(name,args); };

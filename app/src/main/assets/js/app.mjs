@@ -32,7 +32,7 @@ import {bindLibrary} from './library.mjs';
 import {bindStarterModels} from './starter-models.mjs';
 import {bindMakeTools} from './make-tools.mjs';
 import {bindQuickMotion} from './quick-motion.mjs';
-import {bindFlipbook,flipbookData,loadFlipbook} from './flipbook.mjs';
+import {bindFlipbook,flipbookData,flipbookState,loadFlipbook} from './flipbook.mjs';
 import {bindLandscape} from './landscape.mjs';
 import {bindEffects,loadEffects,effectsFor} from './effects.mjs';
 import { bindCustomRigPreview, refreshCustomRigPreview } from './custom-rig-preview.mjs';
@@ -1150,6 +1150,8 @@ const dispatchMcp=bindMcpEditor({
     selected:viewport?.selectedObject?.uuid??null,time:viewport?.animationCurrentTime??0}),
   snapshot:async()=>{const script=editor.value;return {script,data:await projectFile(true)};},
   proceduralGraph:()=>pgEditor?.getGraph()??pgDraft,
+  parts:()=>({script:editor.value,proceduralGraph:pgDraft,production:productionHost?.getProject(),physicsScene:gap7Physics?.host?.hasModel?null:gap7Physics?.host?.getScene?.(),
+    ...(viewport?.modelRoot?{effects:effectsFor(viewport.modelRoot),vfx:vfxAsset(),flipbook:flipbookState(),render:viewport.studio.options,graphDraft:viewport.graphDraft,procedural:viewport.procedural,cinematic:viewport.cinematic,animationLayers:viewport.nlaDraft}:{})}),
   restore:async({script,data})=>{
     const {project,bytes}=unpackProject(data);
     mcpCalls++;
@@ -1249,15 +1251,16 @@ window.onNativeImport = async (name, mime, encoded) => {
     }
     if (ext === 'scultaproject') {
       // Inspect only the prefix so ordinary projects keep their single decode path.
-      if (atob(encoded.slice(0, 8)).startsWith('SCPM1')) {
+      if (atob(encoded.slice(0, 8)).startsWith('SCPM')) {
         const { readPortable } = await import('./quality-portable.mjs');
-        const {project,bytes,media} = await readPortable(base64ToBytes(encoded));
+        const {project,bytes,media,bundle} = await readPortable(base64ToBytes(encoded));
         if (!confirmReplace('Open '+safeName+'?')) return;
         if (media.length) {
           const {openProductionMediaStore} = await import('./production-media-store.mjs');
           const store = await openProductionMediaStore();
           try { await store.importVerified(media); } finally { store.close(); }
         }
+        if (bundle) { await gap16Panel.restoreBundle(bundle); return; }
         await openProject(project, bytes);
         return;
       }
@@ -2562,7 +2565,7 @@ window.__gap14=bindAiPanel({view:()=>viewport,notify,checkpoint:()=>scheduleChec
     const url=URL.createObjectURL(new Blob([bytes],{type:mime}));
     const link=document.createElement('a');link.href=url;link.download=safeFilename(name);link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }});
-mountQuality({host:window.__gap14,savePortable:(name,data)=>saveProduction(name,'application/octet-stream',data),write:format=>mcpContext.export(format),restore:async data=>{const {project,bytes}=unpackProject(data);await openProject(project,bytes);},busy:()=>appBusy,changed:()=>{currentRevision++;scheduleCheckpoint();updateHistoryButtons();}});
+mountQuality({host:window.__gap14,links:()=>gap16Panel,savePortable:(name,data)=>saveProduction(name,'application/octet-stream',data),write:format=>mcpContext.export(format),restore:async data=>{const {project,bytes}=unpackProject(data);await openProject(project,bytes);},busy:()=>appBusy,changed:()=>{currentRevision++;scheduleCheckpoint();updateHistoryButtons();}});
 const saveExport=(name,type,text)=>{
   const bytes=typeof text==='string'?new TextEncoder().encode(text):text;
   if(globalThis.NativeBridge?.saveExport) NativeBridge.saveExport(name,type,bytesToBase64(bytes));

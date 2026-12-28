@@ -1,10 +1,14 @@
 import { FILE_LIMIT, unpackProject } from './project-core.mjs';
 import { mediaHash, sniffMedia } from './production-media-store.mjs';
+import { createProjectBundle, readProjectBundle } from './gap16-storage.mjs';
 
-// SCPM v1, SHA-256 of payload, then length-prefixed project and ordered unique media.
-const magic = 'SCPM1';
-const header = magic.length + 64;
-export const isPortable = data => new TextDecoder().decode(data.subarray(0, magic.length)) === magic;
+// SHA-256 of payload, then length-prefixed project and ordered unique media.
+// SCPM2 holds a project bundle in place of the project, for mesh resources and linked projects. SCPM1 stays the
+// format when there are none, so versions that only know it can still open the file.
+const plain = 'SCPM1', bundled = 'SCPM2';
+const header = plain.length + 64;
+const magicOf = data => new TextDecoder().decode(data.subarray(0, plain.length));
+export const isPortable = data => [plain, bundled].includes(magicOf(data));
 function sources(project) {
   const rows = new Map();
   for (const a of project.production?.sequence?.assets || []) {
@@ -13,10 +17,20 @@ function sources(project) {
   }
   return rows;
 }
-export async function packPortable(raw, store) {
-  const { project } = unpackProject(raw);
-  const parts = [raw];
-  let total = header + 4 + raw.length;
+/** Sequence media the project needs, with the same status words as the panel's dependencies(). */
+export async function mediaDependencies(raw, store) {
+  const rows = [];
+  for (const [hash, name] of sources(unpackProject(raw).project)) {
+    const row = await store.get(hash);
+    rows.push({ name, kind: 'sequence media', status: !row ? 'missing' : await mediaHash(new Uint8Array(row.bytes)) === hash ? 'available' : 'mismatch' });
+  }
+  return rows;
+}
+export async function packPortable(raw, store, { assets = [], pins = [] } = {}) {
+  const { project } = unpackProject(raw), linked = assets.length || pins.length;
+  const first = linked ? await createProjectBundle(raw, { assets, pins, limitBytes: FILE_LIMIT }) : raw;
+  const parts = [first];
+  let total = header + 4 + first.length;
   for (const [hash, name] of sources(project)) {
     const row = await store.get(hash);
     if (!row) throw Error('Missing media. Relink ' + name);
@@ -35,13 +49,13 @@ export async function packPortable(raw, store) {
     out.set(part, offset + 4);
     offset += part.length + 4;
   }
-  out.set(new TextEncoder().encode(magic + await mediaHash(out.subarray(header))));
+  out.set(new TextEncoder().encode((linked ? bundled : plain) + await mediaHash(out.subarray(header))));
   return out;
 }
 export async function readPortable(data) {
   const fail = () => { throw Error('Corrupt portable project'); };
   if (data.length > FILE_LIMIT || data.length < header + 4 || !isPortable(data)) fail();
-  if (await mediaHash(data.subarray(header)) !== new TextDecoder().decode(data.subarray(magic.length,header))) fail();
+  if (await mediaHash(data.subarray(header)) !== new TextDecoder().decode(data.subarray(plain.length,header))) fail();
   const view = new DataView(data.buffer,data.byteOffset,data.byteLength);
   let offset = header;
   function take() {
@@ -52,12 +66,13 @@ export async function readPortable(data) {
     offset += size;
     return data.subarray(offset - size, offset);
   }
-  const result = unpackProject(take()), media = [];
+  const first = take(), bundle = magicOf(data) === bundled ? await readProjectBundle(first, { limitBytes: FILE_LIMIT }) : null;
+  const result = unpackProject(bundle?.projectBytes ?? first), media = [];
   for (const hash of sources(result.project).keys()) {
     const bytes = take();
     if (await mediaHash(bytes) !== hash) fail();
     media.push({hash, bytes, mime:sniffMedia(bytes).mime});
   }
   if (offset !== data.length) fail();
-  return {...result, media};
+  return {...result, media, bundle};
 }

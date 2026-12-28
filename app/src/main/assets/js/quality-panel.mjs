@@ -173,7 +173,7 @@ const compact = (r) =>
       Array.isArray(x) && x.length > 12 ? { count: x.length, examples: x.slice(0, 12) } : x,
     ]),
   );
-export function mountQuality({ host, write, savePortable, restore, busy, changed }) {
+export function mountQuality({ host, links = () => null, write, savePortable, restore, busy, changed }) {
   const panel = document.createElement('details');
   panel.id = 'quality';
   panel.innerHTML = `<summary>Quality dashboard</summary>
@@ -200,7 +200,8 @@ export function mountQuality({ host, write, savePortable, restore, busy, changed
  <details><summary>Delivery and recovery</summary>
  <button id="q-glb">Compare GLB</button><button id="q-fbx">Compare FBX</button>
  <button id="q-portable">Export project with media</button>
- <p>Includes the scene and sequence media with proxies, up to 25 MiB. External simulation caches and library links stay separate. Open in a version supporting portable projects.</p>
+ <button id="q-depends">Check linked files</button>
+ <p>Export project with media holds the scene, sequence media with proxies, imported mesh resources and linked projects, up to 25 MiB. Opened simulation caches and the origin of library copies stay separate. Files with mesh resources or linked projects need this version or later.</p>
  <button id="q-save">Save checkpoint</button><button id="q-restore">Recover checkpoint</button></details>
  <div id="q-images"></div><div id="q-actions" hidden><button id="q-apply">Apply preview</button><button id="q-cancel">Cancel</button></div>
  <details><summary>UV and texture diagnostics</summary>
@@ -253,13 +254,22 @@ export function mountQuality({ host, write, savePortable, restore, busy, changed
       return 'Checkpoint restored';
     }
     if (!root) throw Error('Build a scene first');
+    if (id === 'depends') {
+      const { mediaDependencies } = await import('./quality-portable.mjs');
+      const { openProductionMediaStore } = await import('./production-media-store.mjs');
+      const raw = await write('scultaproject'), store = await openProductionMediaStore();
+      let files;
+      try { files = [...await mediaDependencies(raw, store), ...(await links()?.dependencies(raw) ?? [])]; } finally { store.close(); }
+      const faults = files.filter((f) => f.status !== 'available');
+      return { status: faults.length ? 'BLOCKED: reimport or relink the faulty files' : 'All linked files are on this device', files };
+    }
     if (id === 'portable') {
       const { packPortable } = await import('./quality-portable.mjs');
       const { openProductionMediaStore } = await import('./production-media-store.mjs');
       const raw = await write('scultaproject');
       const store = await openProductionMediaStore();
       try {
-        const data = await packPortable(raw, store);
+        const data = await packPortable(raw, store, await links()?.collect(raw));
         if (root !== host.view()?.modelRoot || busy()) throw Error('Scene changed');
         await savePortable(key + '-portable.scultaproject', data);
         return { bytes: data.length, projectBytes: raw.length, status: 'Save requested' };
@@ -504,6 +514,8 @@ export function mountQuality({ host, write, savePortable, restore, busy, changed
       if (v.qualityFrameProbe === probe) delete v.qualityFrameProbe;
     }
     if (root !== host.view()?.modelRoot) throw Error('Scene changed during sampling');
+    const { frameCost } = await import('./frame-cost.mjs');
+    const cost = await frameCost(v, { still: () => root === host.view()?.modelRoot && !busy() });
     const delta =
       baseline && Object.fromEntries(Object.entries(totals).map(([k, n]) => [k, n - baseline.totals[k]]));
     const changes = baseline && assetChanges(baseline.assets, assets);
@@ -515,6 +527,7 @@ export function mountQuality({ host, write, savePortable, restore, busy, changed
       ...result,
       scoreMeaning: 'Percent of tested categories without warnings. Blockers suppress score.',
       scanMs,
+      frameCost: cost,
       resident,
       submittedFrames: v.frameDiagnostics?.report() ?? null,
       drawCalls: v.renderer?.info?.render?.calls ?? null,

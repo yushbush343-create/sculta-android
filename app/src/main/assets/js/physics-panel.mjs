@@ -460,7 +460,8 @@ const modelTool = (run) => (ctx, args = {}) => {
 
 const simTool = (run) => (ctx, args = {}) => {
   if (typeof ctx?.startSim !== 'function') return failResult([makePhysicsIssue('PHYS_NO_MODEL', 'error', 'The live editor is needed for this.')]);
-  try { return okResult(run(ctx.sim, args, ctx)); } catch (error) { return failResult([makePhysicsIssue('PHYS_MODEL_INVALID', 'error', error.message)]); }
+  const refuse = (error) => failResult([makePhysicsIssue('PHYS_MODEL_INVALID', 'error', error.message)]);
+  try { const result = run(ctx.sim, args, ctx); return result?.then ? result.then(okResult, refuse) : okResult(result); } catch (error) { return refuse(error); }
 };
 
 export const PHYSICS_MCP_TOOLS = Object.freeze([
@@ -483,10 +484,22 @@ export const PHYSICS_MCP_TOOLS = Object.freeze([
     handler: simTool((sim, args) => sim.rip(args))
   },
   {
+    name: 'sculta_phys_sim_scrub',
+    description: "Show an earlier moment of the running or recovered simulation take. time is in seconds; status.take gives the range from and to. sculta_phys_sim_step goes on from the newest moment.",
+    inputSchema: {"type": "object", "properties": {"time": {"type": "number", "minimum": 0}}, "required": ["time"]},
+    handler: simTool((sim, args) => sim.scrub(args.time))
+  },
+  {
+    name: 'sculta_phys_sim_recover',
+    description: "Bring back the take of a simulation that was cut off, for example when the app closed. Needs the same model. Then use sculta_phys_sim_scrub to look and sculta_phys_sim_end to keep or drop it.",
+    inputSchema: {"type": "object", "properties": {}},
+    handler: simTool((sim, args, ctx) => { ctx.pause(); return sim.recover(); })
+  },
+  {
     name: 'sculta_phys_sim_end',
-    description: "Finish the preview. keep true makes the result real as undoable edits (bent model, new cloth, fabric or liquid part); On a rigged model, kept cloth and tight fabric follow its bones. animate true with keep turns the last 8 seconds into an animation instead of one still shape; not for rigged models. keep false throws it away.",
-    inputSchema: {"type": "object", "properties": {"keep": {"type": "boolean"}, "animate": {"type": "boolean"}}, "required": ["keep"]},
-    handler: simTool((sim, args) => sim.end(args.keep === true, { animate: args.animate === true }))
+    description: "Finish the preview. keep true makes the shown moment real as undoable edits (bent model, new cloth, fabric or liquid part); On a rigged model, kept cloth and tight fabric follow its bones. animate true with keep turns the last 8 seconds into an animation instead of one still shape, or the part of the take between from and to in seconds (up to the last 60 seconds); not for rigged models. keep false throws it away.",
+    inputSchema: {"type": "object", "properties": {"keep": {"type": "boolean"}, "animate": {"type": "boolean"}, "from": {"type": "number", "minimum": 0}, "to": {"type": "number", "minimum": 0}}, "required": ["keep"]},
+    handler: simTool((sim, args) => sim.end(args.keep === true, { animate: args.animate === true, from: args.from, to: args.to }))
   },
   {
     name: 'sculta_phys_break_model',
@@ -1657,11 +1670,22 @@ export function registerPhysicsPanel(host) {
     finger.addEventListener('change', () => { host.sim.tool = finger.value; });
     const only = () => { for (const [group, list] of [['tear', [ripped, color, finger]], ['soft', [softness]], ['cloth', [fabric, size, wind]], ['liquid', [liquid, amount]]]) for (const c of list) c.parentElement.style.display = kind.value.startsWith(group) ? 'grid' : 'none'; };
     kind.addEventListener('change', only); only();
+    let part = {};
+    const take = slider('sim-take', 'Take: drag to look back, up to 60 seconds', 0, 60, 0, 'any');
+    const range = () => { if (!host.sim.active) return null; const t = host.sim.pause().take; take.min = String(t.from); take.max = String(t.to); return t; };
+    for (const type of ['pointerdown', 'focus']) take.addEventListener(type, range); // the range grows while it runs
+    take.addEventListener('input', () => { if (range()) host.sim.scrub(Number(take.value)).then(({ take: t }) => setStatus(`${(t.at ?? t.to).toFixed(1)} s, take runs from ${t.from.toFixed(1)} to ${t.to.toFixed(1)} s.${t.note ? ` Only the last seconds are kept: ${t.note}` : ''}`), (error) => setStatus(error.message)); });
+    const mark = (end, text) => () => { const t = range(); if (!t) throw Error('Start a simulation first.'); part[end] = t.at ?? t.to; setStatus(`The animation ${text} at ${part[end].toFixed(1)} s.`); };
+    row([
+      ['sim-from-btn', 'Start here', mark('from', 'starts')],
+      ['sim-to-btn', 'End here', mark('to', 'ends')],
+      ['sim-recover-btn', 'Recover take', async () => { host.pause(); running = false; part = {}; await host.sim.recover(); const t = range(); take.value = String(t.to); setStatus(`The take is back, ${(t.to - t.from).toFixed(1)} seconds. Drag Take to look, then Keep or Put back.`); }]
+    ]);
     row([
       ['sim-btn', 'Start', () => {
         const [name, selected] = kind.value.split('-');
         const args = { soft: { softness: Number(softness.value), what: selected ?? 'whole' }, cloth: { fabric: fabric.value, size: Number(size.value), wind: Number(wind.value) }, liquid: { liquid: liquid.value, amount: amount.value, aim: selected ?? 'middle' }, tear: { fabric: ripped.value, ...(color.value && { color: color.value }), shape: selected === 'curtain' ? 'curtain' : 'wrap', what: selected === 'selected' ? 'selected' : 'whole' } }[name];
-        host.startSim(name, args);
+        host.startSim(name, args); part = {};
         running = false;
         host.sim.play((error) => setStatus(error.message));
         host.sim.tool = finger.value;
@@ -1673,7 +1697,7 @@ export function registerPhysicsPanel(host) {
       }],
       ['sim-back-btn', 'Put back', () => { host.sim.end(false); setStatus('The model is as it was.'); }],
       ['sim-keep-btn', 'Keep', () => { const r = host.sim.end(true); setStatus(kept(r.undoSteps) + (r.follows ? ' It follows the character.' : '')); }],
-      ['sim-film-btn', 'Keep as animation', () => { const r = host.sim.end(true, { animate: true }); setStatus(`${r.seconds} seconds are now an animation. Press Play above. ${kept(1)}`); }]
+      ['sim-film-btn', 'Keep as animation', async () => { const r = await host.sim.end(true, { animate: true, ...part }); part = {}; setStatus(`${r.seconds} seconds are now an animation. Press Play above. ${kept(1)}`); }]
     ]);
     return box;
   }
