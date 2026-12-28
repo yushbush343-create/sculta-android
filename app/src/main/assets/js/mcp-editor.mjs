@@ -1,3 +1,4 @@
+import {sceneState} from './scene-changes.mjs';
 import {PG_MCP_TOOL_NAMES,runPgMcpTool} from './pg-mcp.mjs';
 import {plan} from './landscape-core.mjs';
 import {createAccess,changePreview} from './mcp-access.mjs';
@@ -88,11 +89,12 @@ async function material(v,action,args,granted){
   return owner.materialCommand(action,args,granted);
 }
 
-export function bindMcpEditor({view,context,prepareSurface,snapshot,restore,refresh,busy,project,proceduralGraph}){
+export function bindMcpEditor({view,context,prepareSurface,snapshot,restore,refresh,busy,project,proceduralGraph,parts=()=>({})}){
   const modal=el('review'),mode=el('access'),undo=el('rollback');
   let deny;
   const access=createAccess({
     mode:()=>mode.value,
+    state:()=>sceneState(view(),parts()),
     preview:(name,args)=>changePreview(view()?.selectedObject,name,args),
     target:()=>{
       const v=view(),m=v?.selectedObject;

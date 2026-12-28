@@ -1,4 +1,5 @@
 import {SCULTA_TOOLS} from './mcp-tools.mjs';
+import {sceneChanges,sceneToken} from './scene-changes.mjs';
 
 // Tools that leave the saved project as it was, so Rollback must keep the backup of the last real edit.
 const NO_EDIT=new Set(['sculta_select','sculta_export','sculta_ai_component_select','sculta_ai_animation_seek','sculta_phys_play',
@@ -19,7 +20,7 @@ function validate(tool,args){
       (typeof value==='string'&&(value.length<spec.minLength||value.length>(spec.maxLength??128)||
         (spec.pattern&&!new RegExp(spec.pattern).test(value))))) throw Error('Invalid argument '+key);
   }
-  if(Object.keys(args).filter(k=>k!=='previewOnly').length<minProperties) throw Error('Missing edit parameters.');
+  if(Object.keys(args).filter(k=>k!=='previewOnly'&&k!=='sceneToken').length<minProperties) throw Error('Missing edit parameters.');
   if(args.operation==='scale'&&[args.x,args.y,args.z].some(x=>x<=0)) throw Error('Use positive scale factors.');
 }
 
@@ -37,7 +38,7 @@ export function createAccess(api){
     busy=true;
     let edited=false;
     try{
-      const {previewOnly,...args}=input;
+      const {previewOnly,sceneToken:expected,...args}=input;
       if(tool.annotations.readOnlyHint){
         const start=generation;
         const check=()=>{
@@ -53,14 +54,16 @@ export function createAccess(api){
         if(!Array.isArray(steps)||!steps.length||steps.length>12) throw Error('Use 1–12 transforms.');
         for(const step of steps){
           validate(SCULTA_TOOLS.find(t=>t.name==='sculta_transform'),step);
-          if(Object.hasOwn(step,'previewOnly')) throw Error('Preview the entire sequence.');
+          if(Object.hasOwn(step,'previewOnly')||Object.hasOwn(step,'sceneToken')) throw Error('Preview the entire sequence.');
         }
         args.steps=steps;
       }
       const target=api.target(),epoch=generation;
       const summary={name,description:tool.description,target,args};
       if(api.preview) summary.impact=api.preview(name,args);
-      const reviewed=JSON.stringify(summary.impact);
+      const reviewed=JSON.stringify(summary.impact),before=api.state?.(),token=before&&sceneToken(before);
+      if(token) summary.sceneToken=token;
+      if(expected!==undefined&&expected!==token) throw Error('The project changed since this preview. Preview again.');
       if(previewOnly) return {...summary,previewOnly:true};
       if(!canEdit(local)) throw Error('MCP is read-only. Enable review or always allow on the phone.');
       const rollback=name==='sculta_rollback';
@@ -71,7 +74,7 @@ export function createAccess(api){
       }
       function verify(){
         granted();
-        if(target!==api.target() || (api.preview && reviewed!==JSON.stringify(api.preview(name,args))))
+        if(target!==api.target() || (api.preview && reviewed!==JSON.stringify(api.preview(name,args))) || (token && token!==sceneToken(api.state())))
           throw Error('Access or selection changed. Request cancelled.');
       }
       verify();
@@ -81,7 +84,7 @@ export function createAccess(api){
         backup=null;
         return {restored:true};
       }
-      const keep=NO_EDIT.has(name),before=keep?null:await api.snapshot();
+      const keep=NO_EDIT.has(name),saved=keep?null:await api.snapshot();
       verify();
       let result;
       if(steps){
@@ -94,12 +97,12 @@ export function createAccess(api){
           }
           result={applied:steps.length};
         }catch(error){
-          if(applied) await api.restore(before);
+          if(applied) await api.restore(saved);
           throw error;
         }
       }else result=await api.run(name,args,granted);
-      if(!keep) backup=before;
-      return result;
+      if(!keep) backup=saved;
+      return before&&result&&typeof result==='object'&&!Array.isArray(result)?{...result,sceneChanges:sceneChanges(before,api.state())}:result;
     }finally{
       busy=false;
       api.changed(available(),edited);

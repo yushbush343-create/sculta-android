@@ -220,6 +220,7 @@ for(const entry of SCULTA_TOOLS){
   entry.annotations={readOnlyHint,destructiveHint:!readOnlyHint};
   if(!readOnlyHint){
     entry.inputSchema.properties.previewOnly={type:'boolean',description:'Return an edit summary without changing the scene.'};
+    entry.inputSchema.properties.sceneToken={type:'string',minLength:16,maxLength:16,description:'sceneToken from a preview. The edit is refused if the project changed since.'};
     entry.description+=' Requires review on the phone.';
   }
 }

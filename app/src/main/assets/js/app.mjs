@@ -32,7 +32,7 @@ import {bindLibrary} from './library.mjs';
 import {bindStarterModels} from './starter-models.mjs';
 import {bindMakeTools} from './make-tools.mjs';
 import {bindQuickMotion} from './quick-motion.mjs';
-import {bindFlipbook,flipbookData,loadFlipbook} from './flipbook.mjs';
+import {bindFlipbook,flipbookData,flipbookState,loadFlipbook} from './flipbook.mjs';
 import {bindLandscape} from './landscape.mjs';
 import {bindEffects,loadEffects,effectsFor} from './effects.mjs';
 import { bindCustomRigPreview, refreshCustomRigPreview } from './custom-rig-preview.mjs';
@@ -1150,6 +1150,8 @@ const dispatchMcp=bindMcpEditor({
     selected:viewport?.selectedObject?.uuid??null,time:viewport?.animationCurrentTime??0}),
   snapshot:async()=>{const script=editor.value;return {script,data:await projectFile(true)};},
   proceduralGraph:()=>pgEditor?.getGraph()??pgDraft,
+  parts:()=>({script:editor.value,proceduralGraph:pgDraft,production:productionHost?.getProject(),physicsScene:gap7Physics?.host?.hasModel?null:gap7Physics?.host?.getScene?.(),
+    ...(viewport?.modelRoot?{effects:effectsFor(viewport.modelRoot),vfx:vfxAsset(),flipbook:flipbookState(),render:viewport.studio.options,graphDraft:viewport.graphDraft,procedural:viewport.procedural,cinematic:viewport.cinematic,animationLayers:viewport.nlaDraft}:{})}),
   restore:async({script,data})=>{
     const {project,bytes}=unpackProject(data);
     mcpCalls++;
