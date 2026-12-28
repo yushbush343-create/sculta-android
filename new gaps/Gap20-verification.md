@@ -268,7 +268,7 @@ node --test tests/gap20*.test.mjs
 
 - [x] ~~G20.17 simulation takes.~~ The last 60 seconds go to IndexedDB in two-second chunks, up to 256 MiB. The oldest chunk goes first. Drag **Take** to look back, set **Start here** and **End here**, then keep that part as an animation. **Recover take** brings back a simulation that was cut off, on the same model only. MCP: `sculta_phys_sim_scrub`, `sculta_phys_sim_recover`, and `from` and `to` on `sculta_phys_sim_end`. If storage fails, the last eight seconds in memory still work and the status says why.
   - `node --test tests/gap20-take.test.mjs` (5) covers the minute, cutting, recovery, full storage, a missing chunk and the byte cap. `python tests/gap20-take-touch.py` records 65 s of cloth in Chromium at 390×844, looks back in 0.14 s, closes the page during a liquid run and recovers it.
-  - A closed app loses up to the last two seconds. Rigged models have no take. The 300,000-triangle animation limit is unchanged, so long takes of detailed meshes play at a lower rate or must be cut shorter. The rate is still 12 fps (G20.18).
+  - A closed app loses up to the last two seconds. Rigged models have no take. The 300,000-triangle animation limit is unchanged, so long takes of detailed meshes play at a lower rate or must be cut shorter. The limit and the rate have changed since, see [items 18 to 27](#items-18-to-27). At this point the rate was still 12 fps (G20.18).
 - [x] ~~G20.13 linked files.~~ **Export project with media** now also carries imported mesh resources and linked projects. **Check linked files** lists each as available, missing or changed. A project with a missing file is not exported. Files with mesh resources or linked projects use a new header (`SCPM2`) that older versions refuse. Others keep `SCPM1`.
   - `node --test tests/gap20-portable.test.mjs` and `python tests/gap20-portable.py`: a script that imports `cube.obj` was exported, opened on empty storage and built again. A deleted resource blocked the export and was named.
   - Opened `.scultacache` files, simulation takes and the origin of library copies are not project data and stay out. The 25 MiB limit applies to the whole file.
@@ -280,3 +280,28 @@ node --test tests/gap20*.test.mjs
 - [ ] G20.01 stays open. `python tests/gap20-buttons.py report.json` presses each button of the editor, also with the texture, cage, flipbook and rig panels open. Of 835 buttons, 456 were pressed: 451 did something visible and 5 did nothing because there was nothing to undo, clear or pause. 185 were disabled and 190 not shown in these states, and 4 were replaced before their turn. It found one crash, **Live 3D physics preview** without an effect, now fixed. A visible reaction does not prove a correct result. Sliders, lists and text fields are not pressed.
 - [ ] No Android package, emulator, phone or Studio check was made for these items.
 - Full `npm run check` with FFMPEG set reported 3,290 passed, 1 skipped (needs a Luau interpreter) and zero failed.
+
+### Items 18 to 27
+
+All browser runs used Chromium at 390x844 with SwiftShader. Times are from this container, not a phone.
+
+- [x] ~~G20.18 capture rate.~~ **Recorded pictures a second** offers 12, 24, 30 and 60. The solver step does not depend on it, and the preview follows the clock with at most two steps per picture.
+  - `node --test tests/model-sim.test.mjs`: at each rate a 2 s fall has every picture within 1/60 s of its time, ends exactly at 2 s, and ends in the same shape. `python tests/gap20-film-touch.py` kept 241 pictures at 60 fps. A slow renderer previews in slow motion, never too fast.
+- [x] ~~G20.19 simulation geometry.~~ The film limit is now bytes (16 MiB of new data, 64 MiB in memory), not 300,000 triangles. Pictures share their index and UV data. Simulation accepts 800,000 source triangles, before 200,000.
+  - A 312,480-triangle sphere falls like its 3,968-triangle copy: the corners of the bounds differ by less than 0.04 on a radius of 1. Start took 1.2 s, one shown picture 80 ms; at 638,400 triangles 2.5 s and 195 ms.
+  - A 60 fps film of 494,000 triangles draws 2,722 at a time, because waiting pictures are skipped. The project scene was 6.6 MB, and reopening gave the right picture at three times.
+- [x] ~~G20.20 flipbook duration.~~ Up to 6,000 frames. A stroke that many frames share is stored once. Only frames near the visible part of the strip have a button. A **Frame** slider jumps anywhere, and Play starts at the current frame.
+  - 3,600 frames of 24 drawings pack to under 200 KB, against more than 5 MB unpacked. `python tests/gap20-flipbook-touch.py`: median seek 9 ms with 3,600 frames and 10 ms with 300.
+- [x] ~~G20.21 flipbook layers.~~ Up to 12 named layers that can be moved, hidden and removed. Files with back, middle and front open with the same drawing order and the same depth in the scene. Pixel checks cover which layer hides which.
+- [x] ~~G20.22 flipbook audio tracks.~~ Up to 12 sounds marked dialogue, effects or ambience, each with start, trim, level and mute. The waveform sits under the frame ticks and can be dragged. Frame sounds have their own level.
+- [x] ~~G20.23 flipbook audio duration.~~ Up to 10 minutes per sound and 15 minutes together. The project keeps the picked file as it was. Playback and export use one stereo 48 kHz mixer that works in blocks.
+  - After a seek to 79 s, the beep at 80 s was scheduled at 80.00002 s and pictures stayed within half a frame. In a 120 s video read by FFmpeg, all six beeps were at the time of their picture, and a 12 kHz tone survived.
+  - Sounds share 9 MB of the 25 MiB project. A larger file is kept in mono at the best rate that fits, and the app says so. The mix is made in blocks, but each file is decoded whole: about 115 MB for 10 stereo minutes, twice that while reading.
+- [x] ~~G20.24 Quick Motion library.~~ The six loops are unchanged. Nod, wobble, orbit and heartbeat are new, with 10 presets, a live preview, and presets of your own.
+- [x] ~~G20.25 single-bone motion.~~ A motion can move one bone of a rig. Moving the whole part is refused while the character already has such a track.
+- [x] ~~G20.26 ragdoll limbs.~~ Up to 96 limbs, before 40. Short bones join into one limb, so none disappear without a word. The solver takes smaller steps when joints drift more than 0.03 in solver units.
+- [x] ~~G20.27 ragdoll duration.~~ Falls last up to 60 s and take over the speed of a running animation. Falls, breaks and kept simulations now save themselves, so a restart brings them back. Before, a restart could lose them.
+  - `node --test tests/ragdoll-sim.test.mjs tests/fifteen-tools.test.mjs`, `python tests/ragdoll-touch.py`, `python tests/fifteen-tools-touch.py`.
+- [ ] App versions before this change refuse projects with a flipbook. A scene takes at most 300 different drawings, and a phone saves files up to 25 MB, so long GIFs may not fit.
+- [ ] No Android package, emulator, phone or Studio check was made for these items. Phone memory for long sounds and films is untested.
+- Full `npm run check` with FFMPEG set reported 3,297 passed, 1 skipped (needs a Luau interpreter) and zero failed.

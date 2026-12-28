@@ -56,8 +56,8 @@ const PANEL=`
 <canvas id="flip-wave" height="72" role="img" aria-label="Sound under the frames. Drag to move the sound."></canvas>
 <button data-do="here">Start at this frame</button>
 <label>Starts at second<input id="flip-start" type="number" min="0" step="0.01"></label>
-<label>Cut the beginning, seconds<input id="flip-from" type="number" min="0" step="0.01"></label>
-<label>Stop at its second<input id="flip-to" type="number" min="0" step="0.01"></label>
+<label>Begin at second of the file<input id="flip-from" type="number" min="0" step="0.01"></label>
+<label>End at second of the file<input id="flip-to" type="number" min="0" step="0.01"></label>
 <label>Level<input id="flip-gain" type="range" min="0" max="200" value="100"></label>
 <label><input id="flip-mute" type="checkbox"> Mute this sound</label>
 <button data-do="quiet">Remove this sound</button>
