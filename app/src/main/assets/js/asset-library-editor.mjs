@@ -90,7 +90,7 @@ export function mountAssetLibrary(root,options){
  const collection=h('input',{type:'text',placeholder:'Collection','aria-label':'Collection filter'});
  const tag=h('input',{type:'text',placeholder:'Tag','aria-label':'Tag filter'});
  const favorite=h('input',{type:'checkbox','aria-label':'Favorites only'});
- const grid=h('div',{className:'al-grid','aria-label':'Asset results'});
+ const grid=h('div',{className:'al-grid',role:'group','aria-label':'Asset results'});
  const count=h('output',{'aria-label':'Asset page'});
  const prev=btn('Previous',()=>{offset=Math.max(0,offset-PAGE);refresh();});
  const next=btn('Next',()=>{offset+=PAGE;refresh();});

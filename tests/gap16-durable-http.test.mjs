@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {mkdtemp,rm,stat,appendFile,readFile} from 'node:fs/promises';
+import {cp,mkdtemp,rm,stat,appendFile,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';import {join} from 'node:path';
 import {createDevSyncHost} from '../scripts/gap16-dev-sync-host.mjs';
 import {connectDevSync} from '../app/src/main/assets/js/gap16-http-sync.mjs';
@@ -67,4 +67,22 @@ test('acknowledged authority state survives actual SIGKILL and revoked capabilit
   assert.equal((await connectDevSync(host.url,session).snapshot()).nodes[0].name,'After');
   await assert.rejects(connectDevSync(host.url,{sessionId:session.sessionId,token:viewer}).snapshot(),/permission/i);
  }finally{if(child){child.kill('SIGKILL');}await host?.close();await rm(dir,{recursive:true,force:true});}
+});
+test('a copied data folder restores on another host: later edits are absent, revoked access stays revoked',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'sculta-sync-')),backup=dir+'-backup';let host;
+ try{
+  host=await createDevSyncHost({dataDirectory:dir,port:0});
+  const session=await connectDevSync(host.url).host(host.adminToken,'p',[{id:'a',name:'A'}]),owner=connectDevSync(host.url,session);
+  const editor=await owner.grant('editor','editor'),guest=await owner.grant('guest','viewer');await owner.revoke(guest);
+  await owner.apply({id:'kept',baseRevision:0,updates:[{id:'a',changes:{name:'Backed up'}}]});
+  await host.close();host=null;await cp(dir,backup,{recursive:true});
+  host=await createDevSyncHost({dataDirectory:dir,port:0});
+  await connectDevSync(host.url,session).apply({id:'late',baseRevision:1,updates:[{id:'a',changes:{name:'After backup'}}]});
+  await host.close();host=await createDevSyncHost({dataDirectory:backup,port:0});
+  const as=token=>connectDevSync(host.url,{sessionId:session.sessionId,token}),restored=await as(editor).snapshot();
+  assert.equal(restored.nodes[0].name,'Backed up');assert.equal(restored.revision,1);
+  await assert.rejects(as(guest).snapshot());
+  // A client that saw the lost edit is ahead of the restored host.
+  await assert.rejects(as(editor).apply({id:'ahead',baseRevision:2,updates:[{id:'a',changes:{name:'Ahead'}}]}));
+ }finally{await host?.close();await rm(dir,{recursive:true,force:true});await rm(backup,{recursive:true,force:true});}
 });

@@ -69,3 +69,16 @@ test('radial diffusion disk profile integrates to one and has expected mean radi
  for(let i=0;i<20000;i++){const d=radius*40*(i+.5)/20000;integral+=diffusionProfile(d,radius)*2*Math.PI*d*radius*40/20000;const x=sampleSSSDisk([0,0,1],radius,r);near(x.offset[2],0);mean+=x.distance/20000;}
  near(integral,1,1e-5);near(mean,2.5*radius,.025);
 });
+test('G20.59 a matte surface keeps its light at low view angles and never makes extra',()=>{
+ let s=9;const rng=()=>(s=(s*16807)%2147483647)/2147483647;
+ // Light returned under an even white sky, at roughness and view cosine. Blender Cycles gives .53 to .55 for the low views of roughness .7.
+ const kept=(albedo,roughness,co)=>{const wo=[Math.sqrt(1-co*co),0,co];let sum=0;for(let i=0;i<20000;i++)sum+=sampleBSDF({baseColor:[albedo,albedo,albedo],roughness},[0,0,1],wo,rng)?.weight[0]??0;return sum/20000;};
+ for(const co of [.15,.3,.6,1]){const v=kept(.5,.7,co);assert.ok(v>.49&&v<.6,`${co}: ${v}`);}
+ for(const roughness of [.05,.3,.7,1])for(const co of [.1,.3,.7,1]){const v=kept(1,roughness,co);assert.ok(v>.9&&v<1.02,`${roughness} ${co}: ${v}`);}
+});
+test('G20.59 the back of an opaque sheet looks like its front, not like the inside of glass',()=>{
+ const leaf={baseColor:[.2,.5,.1],roughness:.86},view=[.9,0,Math.sqrt(1-.81)],light=[-.5,.2,Math.sqrt(1-.29)];
+ assert.deepEqual(evalBSDF(leaf,N,view,light,{frontFace:false}),evalBSDF(leaf,N,view,light,{frontFace:true}));
+ const glass={...leaf,transmission:1};
+ assert.notDeepEqual(evalBSDF(glass,N,view,light,{frontFace:false}),evalBSDF(glass,N,view,light,{frontFace:true}));
+});

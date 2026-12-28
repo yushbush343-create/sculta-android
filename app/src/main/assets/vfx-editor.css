@@ -11,7 +11,7 @@
 .vfxe .vfxe-wide { width:100%; margin-top:6px; overflow-wrap:anywhere; }
 .vfxe-top { position:sticky; top:0; z-index:3; background:var(--panel); padding:6px 0; display:grid; gap:6px; }
 .vfxe-tabs { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
-.vfxe-starters { display:grid; grid-template-columns:repeat(auto-fill,minmax(96px,1fr)); gap:6px; }
+.vfxe-starters { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,max(96px,8em)),1fr)); gap:6px; }
 .vfxe-quick { display:grid; grid-template-columns:84px 1fr 52px; align-items:center; gap:8px; min-height:48px; }
 .vfxe-quick input { min-height:44px; min-width:0; }
 .vfxe-quick output { text-align:right; font-variant-numeric:tabular-nums; }

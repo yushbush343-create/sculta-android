@@ -16,7 +16,7 @@ export function mountMediaSequence(parent,options={}){
  const wrap=(label,control)=>h('label',{},h('span',{text:label}),control);
  const canvas=h('canvas',{width:320,height:180,'aria-label':'Sequence preview'});canvas.style.maxWidth='100%';
  const wave=h('canvas',{width:320,height:70,'aria-label':'Audio waveform'});wave.hidden=true;let waveCache=null;
- const scrub=h('input',{type:'range',min:0,max:1,step:1,value:0,'aria-label':'Timeline playhead'}),time=h('span',{text:'0.00 s'}),lanes=h('div',{class:'media-lanes','aria-label':'Sequence tracks'}),inspector=h('section',{'aria-label':'Clip inspector'}),assets=h('div',{'aria-label':'Imported media'});
+ const scrub=h('input',{type:'range',min:0,max:1,step:1,value:0,'aria-label':'Timeline playhead'}),time=h('span',{text:'0.00 s'}),lanes=h('div',{class:'media-lanes',role:'group','aria-label':'Sequence tracks'}),inspector=h('section',{'aria-label':'Clip inspector'}),assets=h('div',{role:'group','aria-label':'Imported media'});
  const file=h('input',{type:'file',accept:'video/*,audio/*,image/*',hidden:true}),relinkFile=h('input',{type:'file',accept:'video/*,audio/*,image/*',hidden:true});
  let relinkTarget;
  function updateId(){return 'media-'+(globalThis.crypto?.randomUUID?.()??String(Date.now())+'-'+Math.random().toString(36).slice(2)).replace(/[^a-zA-Z0-9_-]/g,'');}

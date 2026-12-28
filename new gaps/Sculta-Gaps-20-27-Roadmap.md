@@ -91,16 +91,16 @@ Gap 20 owns existing workflow defects. Gaps 21–27 own advanced additions. Each
 ### 50–60 | Independent verification and release
 
 - [ ] **G20.50 Physical performance.** On the Tecno Spark 10 Pro, record 20-minute sessions with frame-time percentiles, peak memory, battery, thermal behavior and interruptions. Physical testing remains deferred until authorized.
-- [ ] **G20.51 Input.** Verify pressure, hover, cancellation, palm rejection and mouse controls on compatible hardware. Include finger-only alternatives.
-- [ ] **G20.52 Accessibility.** Test TalkBack, focus order, scaled text, contrast and alternatives to drag-only gestures.
+- [ ] **G20.51 Input.** [Partial evidence] Verify pressure, hover, cancellation, palm rejection and mouse controls on compatible hardware. Include finger-only alternatives.
+- [ ] **G20.52 Accessibility.** [Partial evidence] Test TalkBack, focus order, scaled text, contrast and alternatives to drag-only gestures.
 - [ ] **G20.53 Studio.** Import actual rigid props, animated rigs, layered wearables and facial assets. Record Studio warnings, playback and screenshots.
 - [ ] **G20.54 Learned 3D.** Reproduce two runs with a pinned model, seed and prompt. Inspect resulting topology and local editing.
 - [ ] **G20.55 Learned texture.** Verify model terms and generated output rights. Apply results to a seam-heavy UV fixture and inspect each map.
-- [ ] **G20.56 Worker deployment.** Verify non-root isolation, denied access, quotas, cancellation and cleanup on an authorized deployment.
-- [ ] **G20.57 Cloud synchronization.** Test production authentication, permissions, revision conflicts, backup restoration and offline recovery.
+- [ ] **G20.56 Worker deployment.** [Partial evidence] Verify non-root isolation, denied access, quotas, cancellation and cleanup on an authorized deployment.
+- [ ] **G20.57 Cloud synchronization.** [Partial evidence] Test production authentication, permissions, revision conflicts, backup restoration and offline recovery.
 - [ ] **G20.58 Video encoding.** Verify physical Android AVC/AAC encoding, long HD disk streaming, sync and interrupted export recovery.
-- [ ] **G20.59 Independent visual review.** Compare matched Blender and specialist-tool references. Publish failures, measurements and unresolved cases alongside successful examples.
-- [ ] **G20.60 Release gate.** Run all applicable suites and editor workflows. Build debug and release. Check signing status, alignment, launcher, packaged assets, SHA-256 and upgrade compatibility. Keep blocked gates visible.
+- [ ] **G20.59 Independent visual review.** [Partial evidence] Compare matched Blender and specialist-tool references. Publish failures, measurements and unresolved cases alongside successful examples.
+- [ ] **G20.60 Release gate.** [Partial evidence] Run all applicable suites and editor workflows. Build debug and release. Check signing status, alignment, launcher, packaged assets, SHA-256 and upgrade compatibility. Keep blocked gates visible.
 
 ## Gaps 21–27 | Specialized delivery plans
 

@@ -2,12 +2,12 @@
 blender -b -t 2 -P tests/gap9-blender-reference.py -- packet.json output.exr width height spp
 """
 import bpy, json, sys, math
-from mathutils import Vector
+from mathutils import Matrix,Vector
 args=sys.argv[sys.argv.index('--')+1:]
 packet_path,out,width,height,samples=args
 p=json.load(open(packet_path))
 bpy.ops.object.select_all(action='SELECT');bpy.ops.object.delete(use_global=False)
-scene=bpy.context.scene;scene.render.engine='CYCLES';scene.cycles.device='CPU';scene.cycles.samples=int(samples);scene.cycles.use_denoising=False;scene.cycles.max_bounces=6;scene.render.resolution_x=int(width);scene.render.resolution_y=int(height);scene.render.resolution_percentage=100
+scene=bpy.context.scene;scene.render.engine='CYCLES';scene.cycles.device='CPU';scene.cycles.samples=int(samples);scene.cycles.use_denoising=False;scene.cycles.max_bounces=scene.cycles.diffuse_bounces=scene.cycles.glossy_bounces=scene.cycles.transmission_bounces=scene.cycles.volume_bounces=6;scene.cycles.sample_clamp_indirect=0;scene.cycles.blur_glossy=0;scene.render.resolution_x=int(width);scene.render.resolution_y=int(height);scene.render.resolution_percentage=100
 scene.world.use_nodes=True;scene.world.node_tree.nodes['Background'].inputs[0].default_value=(*p['environment'],1)
 scene.world.node_tree.nodes['Background'].inputs[1].default_value=1
 materials=[]
@@ -43,8 +43,27 @@ for oid,tris in groups.items():
     for i,poly in enumerate(mesh.polygons):poly.material_index=tris[i]['material'];poly.use_smooth=len(loop_normals)==3*len(tris)
     if len(loop_normals)==3*len(tris):mesh.normals_split_custom_set(loop_normals)
     obj=bpy.data.objects.new(f'Object {oid}',mesh);scene.collection.objects.link(obj)
-c=p['camera'];data=bpy.data.cameras.new('Matching camera');cam=bpy.data.objects.new('Matching camera',data);scene.collection.objects.link(cam);cam.location=c['position'];cam.rotation_euler=Vector(c['forward']).to_track_quat('-Z','Y').to_euler();scene.camera=cam;data.sensor_fit='VERTICAL';data.angle_y=math.radians(c['fov'])
+c=p['camera'];data=bpy.data.cameras.new('Matching camera');cam=bpy.data.objects.new('Matching camera',data);scene.collection.objects.link(cam);scene.camera=cam
+# Sculta is Y-up: use the packet's own up vector. A track quaternion assumes Z-up and rolls the camera by 180 degrees.
+forward=Vector(c['forward']).normalized();right=forward.cross(Vector(c['up'])).normalized();up=right.cross(forward)
+cam.matrix_world=Matrix.Translation(c['position'])@Matrix((right,up,-forward)).transposed().to_4x4()
+data.sensor_fit='VERTICAL';data.angle_y=math.radians(c['fov'])
+if c.get('apertureRadius',0)>0:
+    data.dof.use_dof=True;data.dof.focus_distance=c['focusDistance'];data.dof.aperture_fstop=data.lens/1000/(2*c['apertureRadius']);data.dof.aperture_blades=c.get('apertureBlades',0)
+for l in p.get('lights',[]):
+    if l['type']!='directional':raise SystemExit('No matching Blender light for '+l['type'])
+    strength=max(l['color']);sun=bpy.data.lights.new('Sun','SUN');sun.energy=strength;sun.color=[v/strength for v in l['color']];sun.angle=0
+    lamp=bpy.data.objects.new('Sun',sun);lamp.rotation_euler=Vector(l['direction']).to_track_quat('Z','Y').to_euler();scene.collection.objects.link(lamp)
+if p.get('volume'):
+    v=p['volume'];lo,hi=v['min'],v['max'];fog=bpy.data.materials.new('Fog');fog.use_nodes=True;tree=fog.node_tree;tree.nodes.clear()
+    add=tree.nodes.new('ShaderNodeAddShader')
+    for i,kind in enumerate(('ShaderNodeVolumeScatter','ShaderNodeVolumeAbsorption')):
+        n=tree.nodes.new(kind);n.inputs['Density'].default_value=v['extinction'];n.inputs['Color'].default_value=(*v['albedo'],1);tree.links.new(n.outputs[0],add.inputs[i])
+        if i==0:n.inputs['Anisotropy'].default_value=v['g']
+    tree.links.new(add.outputs[0],tree.nodes.new('ShaderNodeOutputMaterial').inputs['Volume'])
+    corners=[[(lo,hi)[i>>a&1][a] for a in range(3)] for i in range(8)]
+    mesh=bpy.data.meshes.new('Fog');mesh.from_pydata(corners,[],[(0,2,3,1),(4,5,7,6),(0,1,5,4),(2,6,7,3),(0,4,6,2),(1,3,7,5)]);mesh.materials.append(fog);scene.collection.objects.link(bpy.data.objects.new('Fog',mesh))
 scene.render.image_settings.file_format='OPEN_EXR';scene.render.image_settings.color_depth='32';scene.render.filepath=out;scene.view_settings.view_transform='Standard';bpy.ops.render.render(write_still=True)
-# Blender EXR load for this Cycles fixture yields top-down rows (verified against the asymmetric wall/lamp scene).
+# Blender image rows run bottom-up; Sculta's run top-down.
 import struct
-im=bpy.data.images.load(out);w,h=im.size;pixels=list(im.pixels);open(out+'.rgba32f','wb').write(struct.pack('<'+'f'*len(pixels),*pixels))
+im=bpy.data.images.load(out);w,h=im.size;pixels=list(im.pixels);pixels=[v for y in reversed(range(h)) for v in pixels[y*w*4:(y+1)*w*4]];open(out+'.rgba32f','wb').write(struct.pack('<'+'f'*len(pixels),*pixels))
