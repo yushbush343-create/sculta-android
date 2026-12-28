@@ -1445,14 +1445,14 @@ const server=http.createServer((req,res)=>{
   await page.tap('#undo-button');assert.deepEqual(await mesh(),before);
   await page.tap('#redo-button');assert.deepEqual(await mesh(),refined);
   await page.evaluate(()=>{window.NativeBridge={saveExport:(name,mime,bytes)=>window.snapshot=bytes};});
-  await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+  await page.evaluate(()=>{document.querySelector('#export-format').value='scultaproject';document.querySelector('#export-button').click();});
   for(let i=0;i<50&&!await page.evaluate(()=>!!window.snapshot);i++)await page.waitForTimeout(100);
   assert.equal(await page.evaluate(()=>!!window.snapshot),true);
   await page.evaluate(()=>onNativeImport('adaptive.scultaproject','',snapshot));
   assert.deepEqual(await mesh(),refined);
   if(textured){
    await page.evaluate(()=>{window.snapshot=null;});
-   await page.selectOption('#export-format','glb');await page.tap('#export-button');
+   await page.evaluate(v=>{document.querySelector('#export-format').value=v;},'glb');await page.evaluate(()=>document.querySelector('#export-button').click());
    for(let i=0;i<50&&!await page.evaluate(()=>!!window.snapshot);i++)await page.waitForTimeout(100);
    const file=Buffer.from(await page.evaluate(()=>window.snapshot),'base64');
    const json=JSON.parse(file.toString('utf8',20,20+file.readUInt32LE(12)));
@@ -1764,7 +1764,7 @@ const server=http.createServer((req,res)=>{
    const restored=await mesh();assert.deepEqual(restored.p,painted.p);assert.deepEqual(restored.uv,painted.uv);
    await page.tap('#redo-button');assert.deepEqual(await mesh(),refined);
    await page.evaluate(()=>{window.snapshot=null;});
-   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   await page.evaluate(()=>{document.querySelector('#export-format').value='scultaproject';document.querySelector('#export-button').click();});
    await page.waitForFunction(()=>Boolean(window.snapshot));
    await page.evaluate(()=>onNativeImport('interleaved-refined.scultaproject','',snapshot));
    assert.deepEqual(await mesh(),refined);
@@ -1903,7 +1903,7 @@ const server=http.createServer((req,res)=>{
    await dab();assert.deepEqual(await mesh(),sculpted);
    await page.locator('#toast').filter({hasText:/layer is locked/i}).waitFor();
    await page.evaluate(()=>{window.snapshot=null;});
-   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   await page.evaluate(()=>{document.querySelector('#export-format').value='scultaproject';document.querySelector('#export-button').click();});
    for(let i=0;i<100&&!await page.evaluate(()=>Boolean(window.snapshot));i++)await page.waitForTimeout(50);
    assert.ok(await page.evaluate(()=>window.snapshot));
    await page.evaluate(()=>onNativeImport('locked-layer.scultaproject','',snapshot));
@@ -1929,7 +1929,7 @@ const server=http.createServer((req,res)=>{
    await page.tap('#undo-button');assert.deepEqual(await mesh(),blended);
    await page.tap('#redo-button');assert.deepEqual(await mesh(),base);
    await page.evaluate(()=>{window.snapshot=null;});
-   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   await page.evaluate(()=>{document.querySelector('#export-format').value='scultaproject';document.querySelector('#export-button').click();});
    await page.waitForFunction(()=>Boolean(window.snapshot));
    await page.evaluate(()=>onNativeImport('muted-layer.scultaproject','',snapshot));
    assert.deepEqual(await mesh(),base);
@@ -1976,7 +1976,7 @@ const server=http.createServer((req,res)=>{
    assert.ok(hidden.p.every((v,i)=>v===(selected.has(Math.floor(i/3))?flat.p[i]:shaped.p[i])));
    await page.tap('#undo-button');assert.deepEqual(await mesh(),split);
    await page.evaluate(()=>{window.snapshot=null;});
-   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   await page.evaluate(()=>{document.querySelector('#export-format').value='scultaproject';document.querySelector('#export-button').click();});
    await page.waitForFunction(()=>Boolean(window.snapshot));
    await page.evaluate(()=>onNativeImport('mask-layer-split.scultaproject','',snapshot));
    assert.deepEqual(await mesh(),split);
@@ -2028,7 +2028,7 @@ const server=http.createServer((req,res)=>{
    await page.tap('#undo-button');assert.deepEqual(await mesh(),original);assert.deepEqual(await readLayers(),before);
    await page.tap('#redo-button');assert.deepEqual(await mesh(),after);assert.deepEqual(await readLayers(),updated);
    await page.evaluate(()=>{window.snapshot=null;});
-   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   await page.evaluate(()=>{document.querySelector('#export-format').value='scultaproject';document.querySelector('#export-button').click();});
    for(let i=0;i<160&&!await page.evaluate(()=>Boolean(window.snapshot));i++)await page.waitForTimeout(50);
    assert.ok(await page.evaluate(()=>Boolean(window.snapshot)),await page.locator('#toast').textContent());
    await page.evaluate(()=>onNativeImport('adaptive-layers.scultaproject','',snapshot));
@@ -2129,7 +2129,7 @@ const server=http.createServer((req,res)=>{
    if(grouped)assert.deepEqual(await materials(),beforeMats);
    await page.tap('#redo-button');assert.deepEqual(await mesh(),result);assert.deepEqual(await sets(),output);
    await page.evaluate(()=>{window.snapshot=null;});
-   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   await page.evaluate(()=>{document.querySelector('#export-format').value='scultaproject';document.querySelector('#export-button').click();});
    for(let i=0;i<160&&!await page.evaluate(()=>Boolean(window.snapshot));i++)await page.waitForTimeout(50);
    assert.ok(await page.evaluate(()=>Boolean(window.snapshot)),await page.locator('#toast').textContent());
    await page.evaluate(()=>onNativeImport('adaptive-face-sets.scultaproject','',snapshot));
@@ -2189,7 +2189,7 @@ const server=http.createServer((req,res)=>{
     assert.ok(Math.abs((both.p[here]-original.p[here])-(original.p[mate]-flat.p[mate])*(c===0?-1:1))<3e-6);
    }
    await page.evaluate(()=>{window.snapshot=null;});
-   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   await page.evaluate(()=>{document.querySelector('#export-format').value='scultaproject';document.querySelector('#export-button').click();});
    await page.waitForFunction(()=>Boolean(window.snapshot));
    await page.evaluate(()=>onNativeImport('mirrored-sculpt-layer.scultaproject','',snapshot));
    assert.deepEqual(await mesh(),both);
@@ -2236,7 +2236,7 @@ const server=http.createServer((req,res)=>{
     await page.tap('#undo-button');assert.deepEqual(await mesh(),original);
     await page.tap('#redo-button');assert.deepEqual(await mesh(),refined);
     await page.evaluate(()=>{window.snapshot=null;});
-    await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+    await page.evaluate(()=>{document.querySelector('#export-format').value='scultaproject';document.querySelector('#export-button').click();});
     await page.waitForFunction(()=>!!window.snapshot);
     await page.evaluate(()=>onNativeImport('subdivided.scultaproject','',snapshot));
     await page.locator('.scene-item').filter({hasText:'Adaptive'}).first().tap();
@@ -2374,7 +2374,7 @@ const server=http.createServer((req,res)=>{
      await page.tap('#redo-button');assert.deepEqual(await mesh(),edited);
      assert.equal(await page.evaluate(()=>layerMetadataNormals),normalCount+3);
      await page.evaluate(()=>{window.snapshot=null;});
-     await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+     await page.evaluate(()=>{document.querySelector('#export-format').value='scultaproject';document.querySelector('#export-button').click();});
      await page.waitForFunction(()=>Boolean(window.snapshot));
      await page.evaluate(()=>onNativeImport('dense-opacity.scultaproject','',snapshot));
      assert.deepEqual(await mesh(),edited);
@@ -2431,7 +2431,7 @@ const server=http.createServer((req,res)=>{
       return true;
      }),true,'The brush index should remain warm and exact after opacity undo and redo.');
      await page.evaluate(()=>{window.snapshot=null;});
-     await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+     await page.evaluate(()=>{document.querySelector('#export-format').value='scultaproject';document.querySelector('#export-button').click();});
      await page.waitForFunction(()=>Boolean(window.snapshot));
      await page.evaluate(()=>onNativeImport('localized-opacity.scultaproject','',snapshot));
      assert.deepEqual(await mesh(),edited);
@@ -2471,7 +2471,7 @@ const server=http.createServer((req,res)=>{
     await page.fill('#layer-name','Layer 7');await page.tap('#layer-rename');
    }
    await page.evaluate(()=>{window.snapshot=null;});
-   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   await page.evaluate(()=>{document.querySelector('#export-format').value='scultaproject';document.querySelector('#export-button').click();});
    for(let i=0;i<120&&!await page.evaluate(()=>Boolean(window.snapshot));i++)await page.waitForTimeout(50);
    assert.ok(await page.evaluate(()=>Boolean(window.snapshot)),await page.locator('#toast').textContent());
    await page.evaluate(()=>onNativeImport('eight-authored-layers.scultaproject','',snapshot));
@@ -2552,7 +2552,7 @@ const server=http.createServer((req,res)=>{
     await page.tap('#undo-button');assert.deepEqual(await names(),['Layer 1','Layer 1 copy']);
     await page.tap('#redo-button');assert.deepEqual(await names(),['Layer 1 copy','Layer 1']);
     await page.evaluate(()=>{window.snapshot=null;});
-    await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+    await page.evaluate(()=>{document.querySelector('#export-format').value='scultaproject';document.querySelector('#export-button').click();});
     await waitLayerSnapshot();
     await page.evaluate(()=>onNativeImport('ordered-sculpt-layers.scultaproject','',snapshot));
     assert.deepEqual(await names(),['Layer 1 copy','Layer 1']);
@@ -2573,7 +2573,7 @@ const server=http.createServer((req,res)=>{
    assert.equal(await page.locator('#layer-index option').count(),2);
    await page.tap('#redo-button');assert.deepEqual(await mesh(),merged);
    await page.evaluate(()=>{window.snapshot=null;});
-   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   await page.evaluate(()=>{document.querySelector('#export-format').value='scultaproject';document.querySelector('#export-button').click();});
    await waitLayerSnapshot();
    await page.evaluate(()=>onNativeImport('merged-layer.scultaproject','',snapshot));
    assert.deepEqual(await mesh(),merged);
@@ -2638,7 +2638,7 @@ const server=http.createServer((req,res)=>{
     await page.tap('#undo-button');assert.deepEqual(await readCopies(),original);
     await page.tap('#redo-button');assert.deepEqual(await readCopies(),copy);
     await page.evaluate(()=>{window.snapshot=null;});
-    await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+    await page.evaluate(()=>{document.querySelector('#export-format').value='scultaproject';document.querySelector('#export-button').click();});
     await waitLayerSnapshot();
     await page.evaluate(()=>onNativeImport('static-sculpt-copy.scultaproject','',snapshot));
     assert.deepEqual(await readCopies(),copy);
@@ -2670,7 +2670,7 @@ const server=http.createServer((req,res)=>{
     await page.tap('#undo-button');assert.deepEqual(await mesh(),edited);
     await page.tap('#redo-button');assert.deepEqual(await mesh(),faded);
     await page.evaluate(()=>{window.snapshot=null;});
-    await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+    await page.evaluate(()=>{document.querySelector('#export-format').value='scultaproject';document.querySelector('#export-button').click();});
     await page.waitForFunction(()=>Boolean(window.snapshot));
     await page.evaluate(()=>onNativeImport('multires-opacity.scultaproject','',snapshot));
     assert.deepEqual(await mesh(),faded);
@@ -2686,7 +2686,7 @@ const server=http.createServer((req,res)=>{
    await page.tap('#redo-button');assert.deepEqual(await mesh(),edited);
    await page.selectOption('#level-select','0');assert.deepEqual(await mesh(),coarse);
    await page.evaluate(()=>{window.snapshot=null;});
-   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   await page.evaluate(()=>{document.querySelector('#export-format').value='scultaproject';document.querySelector('#export-button').click();});
    await page.waitForFunction(()=>Boolean(window.snapshot));
    const project=JSON.parse(Buffer.from(await page.evaluate(()=>snapshot),'base64').toString());
    const packed=Buffer.from(project.sceneSnapshot.data,'base64');
@@ -2748,7 +2748,7 @@ const server=http.createServer((req,res)=>{
    assert.deepEqual(await readLayer(),originalLayer);
    await page.tap('#redo-button');assert.deepEqual(await mesh(),changedCoarse);
    await page.evaluate(()=>{window.snapshot=null;});
-   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   await page.evaluate(()=>{document.querySelector('#export-format').value='scultaproject';document.querySelector('#export-button').click();});
    for(let i=0;i<120&&!await page.evaluate(()=>Boolean(window.snapshot));i++)await page.waitForTimeout(50);
    assert.ok(await page.evaluate(()=>Boolean(window.snapshot)));
    await page.evaluate(()=>onNativeImport('Coarse-Rebased.scultaproject','',snapshot));
@@ -2782,7 +2782,7 @@ const server=http.createServer((req,res)=>{
    await page.tap('#undo-button');assert.deepEqual(await mesh(),low);
    await page.tap('#redo-button');assert.deepEqual(await mesh(),painted);
    await page.evaluate(()=>{window.snapshot=null;});
-   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   await page.evaluate(()=>{document.querySelector('#export-format').value='scultaproject';document.querySelector('#export-button').click();});
    await page.waitForFunction(()=>Boolean(window.snapshot));
    await page.evaluate(()=>onNativeImport('Coarse-Mask.scultaproject','',snapshot));
    assert.deepEqual(await mesh(),painted);
@@ -2844,7 +2844,7 @@ const server=http.createServer((req,res)=>{
    });
    const isolated=await stored();assert.equal(isolated.only,true);assert.deepEqual(isolated.hidden,[2]);
    await page.evaluate(()=>{window.snapshot=null;});
-   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   await page.evaluate(()=>{document.querySelector('#export-format').value='scultaproject';document.querySelector('#export-button').click();});
    for(let i=0;i<120&&!await page.evaluate(()=>Boolean(window.snapshot));i++)await page.waitForTimeout(50);
    assert.ok(await page.evaluate(()=>Boolean(window.snapshot)));
    await page.evaluate(()=>onNativeImport('face-set-visibility-history.scultaproject','',snapshot));
@@ -2885,7 +2885,7 @@ const server=http.createServer((req,res)=>{
    await page.selectOption('#level-select','1');assert.deepEqual(await mesh(),high);
    await page.tap('#redo-button');assert.deepEqual(await mesh(),moved);assert.deepEqual(await region(),lowSet);
    await page.evaluate(()=>{window.snapshot=null;});
-   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   await page.evaluate(()=>{document.querySelector('#export-format').value='scultaproject';document.querySelector('#export-button').click();});
    await page.waitForFunction(()=>Boolean(window.snapshot));
    await page.evaluate(()=>onNativeImport('Coarse-FaceSet.scultaproject','',snapshot));
    assert.deepEqual(await mesh(),moved);assert.deepEqual(await region(),lowSet);
@@ -2908,7 +2908,7 @@ const server=http.createServer((req,res)=>{
    await page.selectOption('#level-method','linear');
    await page.tap('#redo-button');assert.deepEqual(await mesh(),rounded);
    await page.evaluate(()=>{window.snapshot=null;});
-   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   await page.evaluate(()=>{document.querySelector('#export-format').value='scultaproject';document.querySelector('#export-button').click();});
    for(let i=0;i<100&&!await page.evaluate(()=>Boolean(window.snapshot));i++)await page.waitForTimeout(50);
    assert.ok(await page.evaluate(()=>window.snapshot));
    await page.evaluate(()=>onNativeImport('smooth-level.scultaproject','',snapshot));
@@ -2936,13 +2936,13 @@ const server=http.createServer((req,res)=>{
    await page.tap('#undo-button');assert.deepEqual(await mesh(),subdivided);
    await page.tap('#redo-button');assert.deepEqual(await mesh(),fine);
    await page.evaluate(()=>{window.snapshot=null;});
-   await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+   await page.evaluate(()=>{document.querySelector('#export-format').value='scultaproject';document.querySelector('#export-button').click();});
    for(let i=0;i<100&&!await page.evaluate(()=>Boolean(window.snapshot));i++)await page.waitForTimeout(50);
    assert.ok(await page.evaluate(()=>window.snapshot));
    await page.evaluate(()=>onNativeImport('dual-uv-level.scultaproject','',snapshot));
    assert.deepEqual(await mesh(),fine);
    await page.evaluate(()=>{window.snapshot=null;});
-   await page.selectOption('#export-format','glb');await page.tap('#export-button');
+   await page.evaluate(v=>{document.querySelector('#export-format').value=v;},'glb');await page.evaluate(()=>document.querySelector('#export-button').click());
    for(let i=0;i<100&&!await page.evaluate(()=>Boolean(window.snapshot));i++)await page.waitForTimeout(50);
    const glb=Buffer.from(await page.evaluate(()=>window.snapshot),'base64');
    const json=JSON.parse(glb.toString('utf8',20,20+glb.readUInt32LE(12))),p=json.meshes[0].primitives[0];
@@ -2960,7 +2960,7 @@ const server=http.createServer((req,res)=>{
     const before=await mesh();
     assert.deepEqual(before.mask,[]);
     await page.evaluate(()=>{window.snapshot=null;});
-    await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+    await page.evaluate(()=>{document.querySelector('#export-format').value='scultaproject';document.querySelector('#export-button').click();});
     for(let i=0;i<160&&!await page.evaluate(()=>Boolean(window.snapshot));i++)await page.waitForTimeout(50);
     assert.ok(await page.evaluate(()=>Boolean(window.snapshot)),await page.locator('#toast').textContent());
     await page.evaluate(()=>onNativeImport('independent-level-masks.scultaproject','',snapshot));
@@ -2990,7 +2990,7 @@ const server=http.createServer((req,res)=>{
    });
    const waitSave=async(format)=>{
     await page.evaluate(()=>{window.snapshot=null;});
-    await page.selectOption('#export-format',format);await page.tap('#export-button');
+    await page.evaluate(v=>{document.querySelector('#export-format').value=v;},format);await page.evaluate(()=>document.querySelector('#export-button').click());
     for(let i=0;i<160&&!await page.evaluate(()=>Boolean(window.snapshot));i++)await page.waitForTimeout(50);
     assert.ok(await page.evaluate(()=>Boolean(window.snapshot)),await page.locator('#toast').textContent());
    };
@@ -3368,7 +3368,7 @@ const server=http.createServer((req,res)=>{
    const start=await read(),report=page.locator('#cage-report');
    if(process.env.SCULTA_CAGE_DENSE_SURFACE_PROJECT){
     await page.evaluate(()=>{window.snapshot=null;});
-    await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+    await page.evaluate(()=>{document.querySelector('#export-format').value='scultaproject';document.querySelector('#export-button').click();});
     for(let i=0;i<160&&!await page.evaluate(()=>Boolean(window.snapshot));i++)await page.waitForTimeout(50);
     assert.ok(await page.evaluate(()=>Boolean(window.snapshot)),await page.locator('#toast').textContent());
     fs.writeFileSync(process.env.SCULTA_CAGE_DENSE_SURFACE_PROJECT,Buffer.from(await page.evaluate(()=>snapshot),'base64'));
@@ -3522,7 +3522,7 @@ const server=http.createServer((req,res)=>{
     await page.tap('#custom-brush-project-use');
     await page.locator('#custom-brush-project-status').filter({hasText:'Fine grooves'}).waitFor();
     await page.evaluate(()=>{window.snapshot=null;});
-    await page.selectOption('#export-format','scultaproject');await page.tap('#export-button');
+    await page.evaluate(()=>{document.querySelector('#export-format').value='scultaproject';document.querySelector('#export-button').click();});
     for(let i=0;i<100&&!await page.evaluate(()=>Boolean(window.snapshot));i++)await page.waitForTimeout(50);
     assert.ok(await page.evaluate(()=>window.snapshot));
     await page.tap('#custom-brush-project-remove');
@@ -3635,7 +3635,7 @@ const server=http.createServer((req,res)=>{
    await page.tap('#redo-button');assert.deepEqual(await mesh(),drawn);
    if(process.env.SCULTA_CURVED_BRUSH_EXPORT){
     await page.evaluate(()=>{window.snapshot=null;});
-    await page.selectOption('#export-format','glb');await page.tap('#export-button');
+    await page.evaluate(v=>{document.querySelector('#export-format').value=v;},'glb');await page.evaluate(()=>document.querySelector('#export-button').click());
     await page.waitForFunction(()=>typeof window.snapshot==='string'&&window.snapshot.length>0);
     fs.writeFileSync(process.env.SCULTA_CURVED_BRUSH_EXPORT,Buffer.from(await page.evaluate(()=>snapshot),'base64'));
    }

@@ -63,3 +63,19 @@ Before this change Android only held the current prefix in RAM and opened the se
 ### G20.31 — checkpoints saved before chunks (found in review by Claude)
 
 After the first chunked save, a checkpoint from an older app version was never read again, even when the chunked one was damaged, and it was never deleted. Recovery now falls back to it, and the save that completes two chunked revisions removes it in the same transaction. Covered in `tests/gap20-30-31.test.mjs` and `tests/gap20-30-31-browser.py`.
+
+## G20.32 and G20.33 — sculpting and retopology (continued by Claude)
+
+### G20.32 Sculpting
+
+- 220 dense adaptive dabs on a 40 by 40 grid made 1,669 topology edits. UV sets 0 and 1 and the color stayed within 1e-7 of their place on the surface, both face sets kept their area, all 492 masked points stayed, and there were no non-manifold edges or flipped UV triangles.
+- 149 recorded topology edits undone and redone in full gave byte-identical buffers at every step. `tests/gap20-32-33.test.mjs` keeps a shorter version.
+- `sculpt-adaptive-touch.cjs` (plain, RGBA, UV0 and UV1), `sculpt-adaptive-mirror-touch.cjs` and `sculpt-layers-touch.py` pass in Chromium. The two adaptive scripts stopped at the export list, which had moved to the Project page; only the scripts changed.
+- Multiresolution was checked by its existing suites, not by a new measurement.
+
+### G20.33 Retopology (still open)
+
+- Fixed: voxel quads advertise sources up to 10,000 triangles, but in the shapes tried a 9,600 triangle source was refused at every density with "Sparse triangle visit budget exceeded" while a 3,120 triangle one worked. The visit budget is now 2,000,000. Outline match, front and side: sphere 99.3% and 99.3%, torus 98.3% and 95.5% on Auto. A cage takes 0.2 to 1.1 s here.
+- A 24-cell cage of a dense limb with **Fit to surface**, with transferred weights, keeps 97.3% of the source volume bent by 110 degrees and stays within 0.6% of the limb width.
+- Open: Sculta's own body (9,928 triangles) is still refused by voxel quads, because fingers are thinner than the grid. **Pair existing triangles** accepts it and keeps all 4,966 points, but gives 4,004 quads among 5,924 faces, and no closed edge loop was found around the left knee, elbow, shoulder or hip.
+- Not checked: Android, a phone, or imported characters.

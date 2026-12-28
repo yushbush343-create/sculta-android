@@ -69,7 +69,7 @@ Item 01 remains open. Checked items have fixture-specific limits. Item 15 compar
 
 Gap 20 owns existing workflow defects. Gaps 21–27 own advanced additions. Each item needs an audit result, a verified repair or evidence that the current implementation already passes, and explicit remaining limitations.
 
-- [ ] **G20.32 Sculpting.** Exercise dense strokes, adaptive topology, masks and multiresolution. Compare UVs, color, face sets and history after a topology change.
+- [x] ~~**G20.32 Sculpting.** Exercise dense strokes, adaptive topology, masks and multiresolution. Compare UVs, color, face sets and history after a topology change.~~ [Evidence](Gap20-verification-codex.md)
 - [ ] **G20.33 Retopology.** Check silhouette, landmarks, joint loops and deformation after transfer.
 - [ ] **G20.34 Character generation.** Review multiple identities, varied builds, hands, feet and facial close-ups under matched lighting.
 - [ ] **G20.35 Muscles.** Measure volume loss, attachment drift and skin sliding in representative poses.

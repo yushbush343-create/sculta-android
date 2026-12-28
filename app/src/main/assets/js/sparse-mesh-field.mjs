@@ -3,7 +3,7 @@ import {SparseSculptVolume,SparseCapacityError} from './sparse-sculpt-volume.mjs
 import {signSparseBlock,createScanlineSigner} from './sparse-sign-core.mjs';
 export {signSparseBlock} from './sparse-sign-core.mjs';
 
-const MAX_VISITS=500000,MAX_WINDING=2000000;
+const MAX_VISITS=2000000,MAX_WINDING=2000000;
 const minus=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
