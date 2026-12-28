@@ -1,4 +1,5 @@
 // Original integer-tick nondestructive media timeline. Paths/URLs and source bytes belong to host media store.
+import {normalizeMask} from './media-mask.mjs';
 export const TIMEBASE=720000;
 const MAX_TICK=TIMEBASE*86400,MAX_CLIPS=2048,MAX_TRACKS=64;
 const check=(ok,msg)=>{if(!ok)throw Error(msg)};
@@ -24,12 +25,13 @@ export function normalizeSequence(raw){
  if(a.width!==undefined)asset.width=int(a.width,1,16384,'source width');if(a.height!==undefined)asset.height=int(a.height,1,16384,'source height');
  if(a.proxy){check(a.proxy.duration===duration&&a.proxy.originalHash===asset.hash,'Proxy timing or identity mismatch');asset.proxy={hash:hash(a.proxy.hash),originalHash:asset.hash,duration};}
  assets.push(asset);lookup.set(k,asset);}
- const tracks=[],trackIds=new Set(),ids=new Set();let total=0;
+ const tracks=[],trackIds=new Set(),ids=new Set();let total=0,maskKeys=0;
  for(const t of raw.tracks){const k=id(t.id);check(!trackIds.has(k)&&['video','audio'].includes(t.kind)&&Array.isArray(t.clips),'Invalid media track');trackIds.add(k);const clips=[];
  for(const c of t.clips){check(++total<=MAX_CLIPS,'Clip budget exceeded');const ck=id(c.id),asset=lookup.get(c.assetId);check(!ids.has(ck)&&asset&&(t.kind==='audio'?asset.kind==='audio':asset.kind!=='audio'),'Invalid clip asset or duplicate ID');ids.add(ck);
  const start=tick(c.start,'clip start'),duration=int(c.duration,1,MAX_TICK,'clip duration'),sourceIn=tick(c.sourceIn??0,'source in'),rate=rational(c.rate,'rate');number(rate.num/rate.den,.125,8,'playback rate');check(start+duration<=MAX_TICK&&sourceIn+Number((BigInt(duration)*BigInt(rate.num)+BigInt(rate.den-1))/BigInt(rate.den))<=asset.duration,'Clip exceeds source or timeline');
  const tr=c.transition??{kind:'none',duration:0};check(['none','fade','wipe'].includes(tr.kind),'Unknown transition');const transition={kind:tr.kind,duration:int(tr.duration??0,0,duration,'transition duration')};
- clips.push({id:ck,assetId:asset.id,start,duration,sourceIn,rate,reverse:c.reverse===true,opacity:number(c.opacity??1,0,1,'opacity'),gain:number(c.gain??1,0,4,'gain'),pan:number(c.pan??0,-1,1,'pan'),fadeIn:int(c.fadeIn??0,0,duration,'fade in'),fadeOut:int(c.fadeOut??0,0,duration,'fade out'),transform:transform(c.transform),color:color(c.color),fit:(check(['fit','cover'].includes(c.fit??'fit'),'Invalid aspect fit'),c.fit??'fit'),transition,keyframes:keyframes(c.keyframes,duration)});
+ const mask=c.mask&&t.kind==='video'?normalizeMask(c.mask):null;check((maskKeys+=mask?.keys.length??0)<=36000,'Too many mask keys in this sequence');
+ clips.push({id:ck,assetId:asset.id,start,duration,sourceIn,rate,reverse:c.reverse===true,opacity:number(c.opacity??1,0,1,'opacity'),gain:number(c.gain??1,0,4,'gain'),pan:number(c.pan??0,-1,1,'pan'),fadeIn:int(c.fadeIn??0,0,duration,'fade in'),fadeOut:int(c.fadeOut??0,0,duration,'fade out'),transform:transform(c.transform),color:color(c.color),fit:(check(['fit','cover'].includes(c.fit??'fit'),'Invalid aspect fit'),c.fit??'fit'),transition,keyframes:keyframes(c.keyframes,duration),...(mask?{mask}:{})});
  }
  clips.sort((a,b)=>a.start-b.start||a.id.localeCompare(b.id));for(let i=1;i<clips.length;i++)check(clips[i].start>=clips[i-1].start+clips[i-1].duration,'Overlapping clips on one track; use separate video layers');
  tracks.push({id:k,kind:t.kind,name:String(t.name??k).slice(0,120),enabled:t.enabled!==false,mute:t.mute===true,solo:t.solo===true,gain:number(t.gain??1,0,4,'track gain'),pan:number(t.pan??0,-1,1,'track pan'),clips});}

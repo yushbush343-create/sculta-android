@@ -1,11 +1,13 @@
 // Touch-first NLE workspace; no codec or source storage is owned by the panel.
 import {applyMediaMixSettings} from './media-audio.mjs';
-import {TIMEBASE,normalizeSequence,sequenceDuration,editSequence,frameTick,verifyProxy} from './media-sequence.mjs';
+import {clipPlacement} from './media-composite.mjs';
+import {MASK_KEYS,maskAt,mergeMaskKeys,trackMask} from './media-mask.mjs';
+import {TIMEBASE,normalizeSequence,sequenceDuration,sourceTick,editSequence,frameTick,verifyProxy} from './media-sequence.mjs';
 export function mountMediaSequence(parent,options={}){
- const {getSequence,setSequence,importMedia,getFrame,exportMedia,relinkMedia,addRender,audioWaveform,previewAudio,exportAudio,startPlayback,getAudioSettings,setAudioSettings,generateProxy,cancelExport,usage,setQuota,exportAudioStems}=options;
+ const {getSequence,setSequence,importMedia,getFrame,exportMedia,relinkMedia,addRender,audioWaveform,previewAudio,exportAudio,startPlayback,getAudioSettings,setAudioSettings,generateProxy,cancelExport,usage,setQuota,exportAudioStems,sourceFrame}=options;
  const h=(tag,attrs={},...children)=>{const e=document.createElement(tag);for(const [k,v] of Object.entries(attrs)){if(k==='text')e.textContent=v;else if(k==='class')e.className=v;else if(k in e)e[k]=v;else e.setAttribute(k,v)}e.append(...children);return e};
  const btn=(label,fn)=>{const e=h('button',{text:label,type:'button'});e.onclick=fn;return e;};
- let doc=normalizeSequence(getSequence?.()??{version:1,width:1280,height:720,fps:{num:30,den:1},assets:[],tracks:[]}),history=[],future=[],selected=null,playhead=0,zoom=100,disposed=false,busy=false,previewJob,transport=null,raf=0,playPending=false;
+ let doc=normalizeSequence(getSequence?.()??{version:1,width:1280,height:720,fps:{num:30,den:1},assets:[],tracks:[]}),history=[],future=[],selected=null,playhead=0,zoom=100,disposed=false,busy=false,previewJob,tracking=null,drawing=null,transport=null,raf=0,playPending=false;
  const panel=h('section',{class:'media-sequence-workspace','aria-label':'Media sequence editor'}),status=h('p',{role:'status','aria-live':'polite',text:'Import media to begin editing.'});
  const say=(s,error=false)=>{status.textContent=s;status.style.color=error?'#ffb29d':'';};
  const row=(...children)=>h('div',{class:'media-row'},...children);
@@ -19,11 +21,72 @@ export function mountMediaSequence(parent,options={}){
  let relinkTarget;
  function updateId(){return 'media-'+(globalThis.crypto?.randomUUID?.()??String(Date.now())+'-'+Math.random().toString(36).slice(2)).replace(/[^a-zA-Z0-9_-]/g,'');}
  async function run(fn){if(busy||disposed)return;stopPlayback();busy=true;try{await fn();}catch(e){say(e.message,true);}finally{busy=false;}}
- function commit(next,{record=true}={}){stopPlayback();next=normalizeSequence(next);if(record){history.push(doc);if(history.length>40)history.shift();future=[];}doc=next;setSequence?.(structuredClone(doc));render();}
+ function commit(next,{record=true}={}){stopPlayback();stopDrawing();next=normalizeSequence(next);if(record){history.push(doc);if(history.length>40)history.shift();future=[];}doc=next;setSequence?.(structuredClone(doc));render();}
  function mutate(fn){const next=structuredClone(doc);fn(next);commit(next);}
  function active(){if(!selected)return null;const t=doc.tracks.find(x=>x.id===selected.trackId),c=t?.clips.find(x=>x.id===selected.clipId);return t&&c?{t,c}:null;}
- const setTick=t=>{stopPlayback();playhead=Math.max(0,Math.min(sequenceDuration(doc),Math.round(t)));scrub.value=String(playhead);time.textContent=(playhead/TIMEBASE).toFixed(3)+' s';drawWave();preview();};
- async function preview(){previewJob?.abort();const job=new AbortController();previewJob=job;if(!getFrame)return;try{const frame=await getFrame(doc,Math.max(0,Math.min(playhead,sequenceDuration(doc)-1)),{signal:job.signal,quality:'preview',preferProxy:true});if(!frame||job.signal.aborted||disposed)return;const {width,height,rgba}=frame;canvas.width=width;canvas.height=height;canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba),width,height),0,0);}catch(e){if(!job.signal.aborted)say(e.message,true);}}
+ const setTick=t=>{stopPlayback();playhead=Math.max(0,Math.min(sequenceDuration(doc),Math.round(t)));scrub.value=String(playhead);time.textContent=(playhead/TIMEBASE).toFixed(3)+' s';drawWave();preview();refreshMask();};
+ const refreshMask=()=>{const c=active()?.c;if(c)inspector.querySelector('.media-mask')?.replaceWith(maskPanel(c));};
+ // The mask is hidden while drawing, so everything can be reached.
+ const shown=()=>{if(!drawing)return doc;const d=structuredClone(doc);for(const t of d.tracks)for(const c of t.clips)if(c.id===drawing.id)delete c.mask;return d;};
+ async function preview(){previewJob?.abort();const job=new AbortController();previewJob=job;if(!getFrame)return;try{const frame=await getFrame(shown(),Math.max(0,Math.min(playhead,sequenceDuration(doc)-1)),{signal:job.signal,quality:'preview',preferProxy:true});if(!frame||job.signal.aborted||disposed)return;const {width,height,rgba}=frame;canvas.width=width;canvas.height=height;canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba),width,height),0,0);outline();}catch(e){if(!job.signal.aborted)say(e.message,true);}}
+ // Outline of the selected clip's mask, or of the box being drawn.
+ const maskClip=()=>{const a=active();return a&&a.t.kind==='video'&&playhead>=a.c.start&&playhead<a.c.start+a.c.duration?a.c:null;};
+ const assetOf=c=>doc.assets.find(a=>a.id===c.assetId);
+ function outline(){
+  const c=maskClip(),asset=c&&assetOf(c);if(!c?.mask||drawing||!asset.width||!asset.height)return;
+  const m=maskAt(c.mask,sourceTick(c,playhead)),place=clipPlacement(doc,c,playhead,asset.width,asset.height),ratio=asset.width/asset.height,r=m.rotation*Math.PI/180,ctx=canvas.getContext('2d');
+  const points=c.mask.shape==='box'?[[-1,-1],[1,-1],[1,1],[-1,1]]:Array.from({length:48},(_,i)=>[Math.cos(i*Math.PI/24),Math.sin(i*Math.PI/24)]);
+  ctx.beginPath();for(const [i,j] of points){const x=i*m.w*ratio/2,y=j*m.h/2,[a,b]=place.toFrame(m.x+(Math.cos(r)*x-Math.sin(r)*y)/ratio,m.y+Math.sin(r)*x+Math.cos(r)*y);ctx.lineTo(a*canvas.width,b*canvas.height);}
+  ctx.closePath();ctx.strokeStyle='#ffce82';ctx.lineWidth=Math.max(1,canvas.width/200);ctx.stroke();
+ }
+ const spot=e=>{const r=canvas.getBoundingClientRect();return[(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height];};
+ canvas.onpointerdown=e=>{if(!drawing||!e.isPrimary)return;e.preventDefault();canvas.setPointerCapture(e.pointerId);drawing.from=spot(e);drawing.image=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height);};
+ canvas.onpointermove=e=>{if(!drawing?.from||!e.isPrimary)return;const ctx=canvas.getContext('2d'),[x,y]=drawing.from,[u,v]=spot(e);ctx.putImageData(drawing.image,0,0);ctx.strokeStyle='#ffce82';ctx.lineWidth=Math.max(1,canvas.width/200);ctx.strokeRect(Math.min(x,u)*canvas.width,Math.min(y,v)*canvas.height,Math.abs(u-x)*canvas.width,Math.abs(v-y)*canvas.height);};
+ canvas.onpointercancel=()=>{if(drawing){delete drawing.from;preview();}};
+ canvas.onpointerup=e=>{if(!drawing?.from||!e.isPrimary)return;const from=drawing.from,to=spot(e),clip=drawing.id;delete drawing.from;
+  run(()=>{
+   const c=maskClip();if(c?.id!==clip)throw Error('Move the playhead onto the clip first.');
+   if(Math.abs(to[0]-from[0])*doc.width<8||Math.abs(to[1]-from[1])*doc.height<8){preview();throw Error('Drag a larger box.');}
+   const asset=assetOf(c),place=clipPlacement(doc,c,playhead,asset.width,asset.height),[x,y]=place.toSource((from[0]+to[0])/2,(from[1]+to[1])/2);
+   stopDrawing();setMaskKey(c,{x,y,w:Math.abs(to[0]-from[0])*doc.width/doc.height/place.scale*asset.height/asset.width,h:Math.abs(to[1]-from[1])/place.scale,rotation:place.rotation});
+  });};
+ function stopDrawing(){drawing=null;canvas.style.touchAction='';}
+ const editClip=(id,fn)=>mutate(d=>{const c=d.tracks.flatMap(t=>t.clips).find(c=>c.id===id);if(!c)throw Error('Clip missing');fn(c);});
+ function setMaskKey(c,key){editClip(c.id,p=>{p.mask=mergeMaskKeys(p.mask??{shape:'ellipse',feather:.01},[{...key,tick:sourceTick(c,playhead)}]);});say('Mask set at the playhead. Track it forward or backward to follow the picture.');}
+ async function track(c,direction){
+  if(maskClip()?.id!==c.id)throw Error('Move the playhead onto the clip first.');
+  const end=c.start+c.duration,frame=playhead*doc.fps.num/doc.fps.den/TIMEBASE,ticks=[sourceTick(c,playhead)];
+  for(let i=direction>0?Math.floor(frame):Math.ceil(frame);i>=0&&ticks.length<=MASK_KEYS;i+=direction){
+   const at=frameTick(i,doc.fps);if(at<c.start||at>=end)break;
+   const source=sourceTick(c,at);if((at-playhead)*direction>0&&source!==ticks.at(-1))ticks.push(source);
+  }
+  if(ticks.length<2)throw Error('No frames left in that direction.');
+  const low=Math.min(ticks[0],ticks.at(-1)),high=Math.max(ticks[0],ticks.at(-1)),room=MASK_KEYS-c.mask.keys.filter(k=>k.tick<low||k.tick>high).length,cut=ticks.length>room;
+  if(cut)ticks.length=Math.max(1,room);
+  const controller=tracking=new AbortController(),asset=assetOf(c);renderInspector();
+  try{
+   const result=await trackMask({mask:c.mask,ticks,signal:controller.signal,frameAt:t=>sourceFrame(asset,t,{signal:controller.signal}),onProgress:p=>say('Tracking mask '+Math.round(p*100)+'%')});
+   if(disposed)return;
+   if(result.keys.length>1)editClip(c.id,p=>{if(!p.mask)throw Error('The mask was removed while tracking.');p.mask=mergeMaskKeys(p.mask,result.keys);});
+   const last=result.keys.at(-1).tick,seconds=(last/TIMEBASE).toFixed(2)+' s of the source';
+   if(result.lost!==null){
+    // The first frame that could not be followed is where the mask needs redrawing.
+    for(let i=0,at;(at=frameTick(i,doc.fps))<end;i++)if(at>=c.start&&sourceTick(c,at)===result.lost){setTick(at);break;}
+    say('Lost the picture after '+seconds+'. Draw the mask again here, then track on.',true);
+   }else say(controller.signal.aborted?'Tracking stopped at '+seconds+'. The tracked part is kept.':cut?'Tracked up to the limit of '+MASK_KEYS+' mask keys.':'Mask tracked over '+result.keys.length+' frames.');
+  }finally{tracking=null;if(!disposed)renderInspector();}
+ }
+ function maskPanel(c){
+  const m=c.mask&&maskAt(c.mask,sourceTick(c,playhead)),values=m??{x:.5,y:.5,w:.4,h:.4,rotation:0};
+  const shape=select('Mask shape',[['ellipse','Ellipse'],['box','Box']]),feather=field('Mask feather',c.mask?.feather??.01),invert=h('input',{type:'checkbox',checked:c.mask?.invert??false,'aria-label':'Invert mask'});shape.value=c.mask?.shape??'ellipse';
+  const inputs=Object.fromEntries([['x','Mask center X'],['y','Mask center Y'],['w','Mask width'],['h','Mask height'],['rotation','Mask rotation']].map(([k,label])=>[k,field(label,Math.round(values[k]*1000)/1000)]));
+  shape.onchange=()=>run(()=>c.mask&&editClip(c.id,p=>p.mask.shape=shape.value));feather.onchange=()=>run(()=>c.mask&&editClip(c.id,p=>p.mask.feather=feather.valueAsNumber));invert.onchange=()=>run(()=>c.mask&&editClip(c.id,p=>p.mask.invert=invert.checked));
+  const draw=btn(drawing?'Cancel drawing':'Draw mask',()=>{if(tracking)return;if(drawing){stopDrawing();preview();renderInspector();return;}if(maskClip()?.id!==c.id)return say('Move the playhead onto the clip first.',true);stopPlayback();drawing={id:c.id};canvas.style.touchAction='none';preview();renderInspector();canvas.scrollIntoView({block:'nearest'});say('Drag a box over the object in the preview.');});
+  const forward=btn('Track forward',()=>run(()=>track(c,1))),backward=btn('Track backward',()=>run(()=>track(c,-1))),clear=btn('Remove mask',()=>run(()=>editClip(c.id,p=>{delete p.mask;}))),stop=btn('Stop tracking',()=>tracking?.abort());
+  const canTrack=c.mask&&sourceFrame&&assetOf(c).kind==='video';forward.disabled=backward.disabled=!canTrack||!!tracking||!!drawing;clear.disabled=!c.mask||!!tracking;draw.disabled=!!tracking||!assetOf(c).width;
+  return h('details',{class:'media-mask',open:maskOpen||!!drawing||!!tracking,ontoggle:e=>maskOpen=e.target.open},h('summary',{text:c.mask?'Mask · '+c.mask.keys.length+(c.mask.keys.length===1?' key':' keys'):'Mask'}),h('p',{text:'Shows only the part of the clip inside the shape. X, Y, width and height are fractions of the source picture.'}),row(draw,backward,forward,...(tracking?[stop]:[]),clear),row(wrap('Shape',shape),wrap('Feather',feather),wrap('Invert',invert)),row(...Object.entries({x:'X',y:'Y',w:'Width',h:'Height',rotation:'Rotation'}).map(([k,l])=>wrap(l,inputs[k])),btn('Set mask here',()=>run(()=>{if(maskClip()?.id!==c.id)throw Error('Move the playhead onto the clip first.');setMaskKey(c,Object.fromEntries(Object.entries(inputs).map(([k,e])=>[k,e.valueAsNumber])));}))));
+ }
+ let maskOpen=false;
  const playBtn=btn('Play sequence',()=>{if(transport||playPending){stopPlayback();return;}beginPlayback();});
  function stopPlayback(){
    if(raf)cancelAnimationFrame(raf);raf=0;
@@ -99,6 +162,7 @@ export function mountMediaSequence(parent,options={}){
  row(wrap('Speed',speed),wrap('Reverse',rev),wrap('Opacity',opacity),wrap('Gain',gain),wrap('Pan',pan),wrap('Fade in',fadeIn),wrap('Fade out',fadeOut)),row(wrap('Transition',transition),wrap('Duration',transitionDuration),wrap('Aspect',fit)),
  row(wrap('X',x),wrap('Y',y),wrap('Scale',scale),wrap('Rotation',rotation)),row(wrap('Brightness',brightness),wrap('Contrast',contrast),wrap('Saturation',saturation)),
  row(btn('Apply effects',()=>run(()=>mutate(d=>{const p=d.tracks.find(x=>x.id===t.id).clips.find(x=>x.id===c.id);Object.assign(p,props(),{rate:{num:Math.round(speed.valueAsNumber*1000),den:1000},reverse:rev.checked,fit:fit.value,fadeIn:ticks(fadeIn),fadeOut:ticks(fadeOut),transition:{kind:transition.value,duration:ticks(transitionDuration)}});}))),btn('Add key at playhead',()=>run(()=>mutate(d=>{const p=d.tracks.find(x=>x.id===t.id).clips.find(x=>x.id===c.id),at=playhead-p.start;if(at<0||at>p.duration)throw Error('Playhead outside selected clip');const v=props();delete v.pan;p.keyframes=p.keyframes.filter(k=>k.tick!==at).concat({tick:at,...v}).sort((a,b)=>a.tick-b.tick);})))));
+ if(t.kind==='video')inspector.append(maskPanel(c));
  if(audioWaveform&&asset.kind==='audio')inspector.append(btn('Show audio waveform',()=>run(async()=>{const values=await audioWaveform(asset);if(!values?.length)throw Error('No waveform available');wave.hidden=false;waveCache={values:Array.from(values).slice(0,8192),clipId:c.id,sourceDuration:asset.duration};drawWave();})));
  }
  function drawWave(){
@@ -147,5 +211,5 @@ export function mountMediaSequence(parent,options={}){
  const cutOptions=()=>{const start=Math.round(rangeStart.valueAsNumber*TIMEBASE),end=Math.round(rangeEnd.valueAsNumber*TIMEBASE);if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<=start||end>sequenceDuration(doc))throw Error('Invalid audio export range');return{...audioOptions(),startTick:start,endTick:end};}
  const fmt=select('Export format',[['mp4','MP4/H.264'],['webm','WebM']]),quality=field('Video bitrate Mbps',5,.5);const exportBtn=btn('Export video',()=>run(async()=>{exportBtn.disabled=true;try{say('Encoding original media…');await exportMedia(doc,{format:fmt.value,bitrate:Math.round(quality.valueAsNumber*1e6),quality:'final',preferProxy:false,...audioOptions()});say('Video exported.');}finally{exportBtn.disabled=false;}}));
  panel.append(row(btn('Import media',()=>file.click()),...(globalThis.NativeBridge?.chooseProductionMedia&&importMedia?[btn('Import from Android',()=>run(async()=>onAdd(await importMedia())) )]:[]),...(addRender?[btn('Add scene render',()=>run(async()=>{const a=await addRender(doc);if(a?.version===1)commit(a);else onAdd(a);}))]:[]),btn('Add video track',()=>addTrack('video')),btn('Add audio track',()=>addTrack('audio')),undo,redo),file,relinkFile,assets,canvas,row(playBtn,time,scrub,wrap('Snap',snap),wrap('Zoom',zoomRange)),lanes,inspector,audioPanel,wave,storagePanel,row(wrap('Dimensions',dimensions),wrap('Width',widthField),wrap('Height',heightField),wrap('FPS',fpsPick),wrap('FPS numerator',fpsNum),wrap('FPS denominator',fpsDen),applyFormat),row(...(previewAudio?[btn('Preview audio',()=>run(()=>previewAudio(doc,playhead)))]:[]),...(exportAudio?[btn('Export audio WAV',()=>run(()=>exportAudio(doc,audioOptions()))),row(wrap('Cut start',rangeStart),wrap('Cut end',rangeEnd),btn('Export audio cut WAV',()=>run(()=>exportAudio(doc,cutOptions()))))]:[]),...(exportAudioStems?[btn('Export WAV stems',()=>run(()=>exportAudioStems(doc,audioOptions())))]:[]),wrap('Audio rate',sampleRate),wrap('Channels',channels),wrap('Audio kbps',audioBitrate),fmt,wrap('Mbps',quality),...(exportMedia?[exportBtn]:[]),...(cancelExport?[btn('Cancel export',()=>{cancelExport();say('Cancellation requested.');})]:[])),status);parent.append(panel);syncFormat();render();
- return{refresh(){doc=normalizeSequence(getSequence?.()??doc);render();},dispose(){stopPlayback();disposed=true;document.removeEventListener('visibilitychange',visibility);previewJob?.abort();panel.remove();}};
+ return{refresh(){doc=normalizeSequence(getSequence?.()??doc);render();},dispose(){stopPlayback();disposed=true;tracking?.abort();document.removeEventListener('visibilitychange',visibility);previewJob?.abort();panel.remove();}};
 }

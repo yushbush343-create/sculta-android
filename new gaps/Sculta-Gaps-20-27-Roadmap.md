@@ -83,7 +83,7 @@ Gap 20 owns existing workflow defects. Gaps 21–27 own advanced additions. Each
 - [x] ~~**G20.43 Rendering.** Compare lighting, noise, denoising, shadows, skin scattering and transparent materials with matched references.~~ [Evidence](Gap20-verification-codex.md)
 - [x] ~~**G20.44 Geometry nodes.** Verify nested modules, saved inputs, instance realization, simulation state and bake consistency.~~ [Evidence](Gap20-verification-codex.md)
 - [ ] **G20.45 Physics.** Check collision accuracy, solver convergence, torn topology, deterministic replay and cache invalidation.
-- [ ] **G20.46 Compositing.** Validate depth, alpha edges, color transforms, render passes and tracked masks. [Partial evidence](Gap20-verification-codex.md)
+- [x] ~~**G20.46 Compositing.** Validate depth, alpha edges, color transforms, render passes and tracked masks.~~ [Evidence](Gap20-verification-codex.md)
 - [ ] **G20.47 AI generation.** Repeat seeded requests and inspect geometry, texture seams, editability and reproducibility. Record model and dataset permissions.
 - [x] ~~**G20.48 Import/export.** Exercise supported native and desktop bridge paths. Report conversions and unsupported content before writing a file.~~ [Evidence](Gap20-verification-codex.md)
 - [x] ~~**G20.49 Collaboration.** Simulate disconnect, independent edits, same-field conflict and reconnect. Keep both revisions recoverable.~~ [Evidence](Gap20-verification-codex.md)
