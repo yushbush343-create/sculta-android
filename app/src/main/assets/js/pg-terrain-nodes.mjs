@@ -8,7 +8,7 @@ function remainingBudget(budget,ledger){
 }
 function checkRegionBudget(p,budget){
  if(!budget)return;
- const n=(p.chunksX*p.chunkSize+1)*(p.chunksZ*p.chunkSize+1);
+ const n=(p.chunksX*p.refinement*p.chunkSize+1)*(p.chunksZ*p.refinement*p.chunkSize+1);
  if(!Number.isFinite(n))throw Error('Invalid terrain region dimensions');
  // Conservative lower bound on final snapshot arrays, including terrain,
  // slope/mask/ridge, solver state fields and optional climate/drainage.
@@ -19,7 +19,7 @@ function checkRegionBudget(p,budget){
 const meshDefaults={chunkSize:32,water:true,simulationWater:false,singleTile:false,tileX:0,tileZ:0};
 export const terrainNodes={
  terrainRegion:{label:'Shared terrain region',inputs:{},outputs:{heightfield:'heightfield'},
- defaults:{chunksX:2,chunksZ:2,chunkSize:32,spacing:.5,amplitude:5,frequency:.08,ridge:.3,island:0,valley:0,hydraulicSteps:24,thermalSteps:24,drainage:true,climate:true},
+ defaults:{refinement:1,chunksX:2,chunksZ:2,chunkSize:32,spacing:.5,amplitude:5,frequency:.08,ridge:.3,island:0,valley:0,hydraulicSteps:24,thermalSteps:24,drainage:true,climate:true},
  run:({params={},seed,signal,budget,_ledger})=>{
   const p={...terrainNodes.terrainRegion.defaults,...params};checkRegionBudget(p,remainingBudget(budget,_ledger));
   const region=createTerrainRegion({...p,terrain:p,hydraulic:p.hydraulicSteps?{steps:p.hydraulicSteps}:false,thermal:p.thermalSteps?{steps:p.thermalSteps}:false,drainage:p.drainage,climate:p.climate},seed,signal);
