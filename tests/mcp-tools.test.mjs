@@ -33,7 +33,7 @@ test('publishes the supported Sculta MCP tool catalogue', () => {
     'sculta_material_get',
     'sculta_material_set',
     'sculta_material_preset',
-    'sculta_undo', 'sculta_redo', 'sculta_capabilities', 'sculta_scene', 'sculta_select',
+    'sculta_undo', 'sculta_redo', 'sculta_controls', 'sculta_control_use', 'sculta_canvas_view', 'sculta_capabilities', 'sculta_scene', 'sculta_select',
     'sculta_transform', 'sculta_sculpt', 'sculta_paint',
     'sculta_surface_inspect','sculta_surface_preview','sculta_surface_uv','sculta_surface_apply',
     'sculta_surface_layer','sculta_surface_bake','sculta_surface_roblox','sculta_rig', 'sculta_pose',
@@ -48,7 +48,7 @@ test('publishes the supported Sculta MCP tool catalogue', () => {
   ]);
   assert.equal(GAP5_MCP_TOOL_NAMES.length, 37);
   assert.equal(GAP7_MCP_TOOL_NAMES.length, 33);
-  assert.equal(SCULTA_TOOLS.length, 148+AI_TOOL_NAMES.length);
+  assert.equal(SCULTA_TOOLS.length, 151+AI_TOOL_NAMES.length);
   assert.equal(new Set(names).size, names.length);
   assert.ok(SCULTA_TOOLS.every((tool) => tool.inputSchema.type === 'object'));
 });

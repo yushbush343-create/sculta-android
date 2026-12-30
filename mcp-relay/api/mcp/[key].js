@@ -1,6 +1,6 @@
 import {surfaceResult} from '../../lib/surface-result.mjs';
 import { randomUUID } from 'node:crypto';
-import { SCULTA_TOOLS } from '../../lib/tools.mjs';
+import { SCULTA_GUIDE, SCULTA_TOOLS } from '../../lib/tools.mjs';
 import {
   getTunnel, invalidateCachedTunnel, setCorsHeaders,
   enqueueDeviceJob, takeDeviceJobResult, cancelDeviceJob
@@ -62,7 +62,8 @@ async function handlePollingRpc(req, res, rpc, connectCode) {
     return sendJson(res, 200, rpcResult(id, {
       protocolVersion: PROTOCOL_VERSION,
       capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: 'sculta-mcp-relay', version: '0.3.0' }
+      serverInfo: { name: 'sculta-mcp-relay', version: '0.4.0' },
+      instructions: SCULTA_GUIDE
     }));
   }
   if (method === 'notifications/initialized' || method.startsWith('notifications/')) {

@@ -1609,7 +1609,7 @@ export function registerPhysicsPanel(host) {
       },
       buttons(list) {
         const row = doc.createElement('div');
-        Object.assign(row.style, { display: 'grid', gridTemplateColumns: `repeat(${list.length}, minmax(0, 1fr))`, gap: '6px' });
+        Object.assign(row.style, { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 5.5em), 1fr))', gap: '6px' });
         for (const [name, text, run] of list) {
           const b = doc.createElement('button');
           Object.assign(b, { id: `gap7-physics-${name}`, type: 'button', textContent: text });
@@ -1774,7 +1774,7 @@ export function registerPhysicsPanel(host) {
     // Playback & history controls
     const ctrlRow = doc.createElement('div');
     ctrlRow.style.display = 'grid';
-    ctrlRow.style.gridTemplateColumns = 'repeat(4, minmax(0, 1fr))';
+    ctrlRow.style.gridTemplateColumns = 'repeat(auto-fit, minmax(min(100%, 5.5em), 1fr))';
     ctrlRow.style.gap = '6px';
     const buttons = [
       ['gap7-physics-play-btn', 'Play', actions.play],

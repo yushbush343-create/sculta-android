@@ -1,6 +1,6 @@
 import {surfaceResult} from '../lib/surface-result.mjs';
 import { randomUUID } from 'node:crypto';
-import { SCULTA_TOOLS } from '../lib/tools.mjs';
+import { SCULTA_GUIDE, SCULTA_TOOLS } from '../lib/tools.mjs';
 import { validateKey } from '../lib/core.mjs';
 import {
   getMcpSession, getTunnel, saveMcpSession, deleteMcpSession, setCorsHeaders,
@@ -90,7 +90,7 @@ async function handleToolCall(req, res, rpc, sessionId) {
     await saveMcpSession(sessionId, key.key, record.registrationToken);
     return sendJson(res, 200, toolResult(
       rpc.id,
-      'Connected to Sculta Mobile. Sculta tools are now available in this ChatGPT session.',
+      'Connected to Sculta Mobile. Sculta tools are now available in this session.\n\n' + SCULTA_GUIDE,
       { connected: true, online: true, device: 'Sculta Mobile' }
     ));
   }
@@ -232,7 +232,8 @@ export default async function handler(req, res) {
     return sendJson(res, 200, rpcResult(requestId, {
       protocolVersion: PROTOCOL_VERSION,
       capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: 'sculta-mcp-relay', version: '0.2.0' }
+      serverInfo: { name: 'sculta-mcp-relay', version: '0.4.0' },
+      instructions: SCULTA_GUIDE
     }));
   }
 

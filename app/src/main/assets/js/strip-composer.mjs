@@ -137,7 +137,7 @@ export function mountStripComposer(parent,getView,save,THREE,listNative) {
   const initialName='New sequence';
   name.value=initialName;
   const add=node('button','Add strip'),bake=node('button','Create sequence clip'),diagram=node('div');
-  diagram.setAttribute('aria-label','Strip placement');
+  diagram.setAttribute('role','group');diagram.setAttribute('aria-label','Strip placement');
   function label(text,input,target=panel){const l=node('label',text);l.append(input);target.append(l);}
   label('Source',sources);
   panel.append(add,diagram,rows);

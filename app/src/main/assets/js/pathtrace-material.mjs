@@ -33,7 +33,8 @@ export function sampleHG(direction,g,rng){g=clamp(g,-.99,.99);const u=rng();cons
 export function sssDiffuse(color,tint,amount,thickness=1){return color.map((v,i)=>v*clamp(tint[i])*clamp(amount)*Math.exp(-Math.max(0,thickness)*(1-clamp(tint[i]))));}
 function unpack(m,hit){
  const color=(m.baseColor??m.color??[.8,.8,.8]).map(v=>clamp(v)),metal=clamp(m.metalness??0),trans=clamp(m.transmission??0)*(1-metal),diff=(1-metal)*(1-clamp(m.transmission??0));
- const ior=clamp(m.ior??1.5,1.00001,3),etaI=hit?.frontFace===false?ior:1,etaT=hit?.frontFace===false?1:ior;
+ // Only see-through solids have an inside. The back of an opaque sheet, such as a leaf, meets air too.
+ const ior=clamp(m.ior??1.5,1.00001,3),inside=hit?.frontFace===false&&trans>0,etaI=inside?ior:1,etaT=inside?1:ior;
  const rough=clamp(m.roughness??.5),alpha=Math.max(.001,rough*rough),eta=etaT/etaI;
  const sss=sssDiffuse(color,m.subsurfaceColor??[1,.5,.35],m.subsurface??0,m.thickness??1);
  const albedo=color.map((v,i)=>v*(1-clamp(m.subsurface??0))+sss[i]);
@@ -46,21 +47,27 @@ const ggx=(c,a)=>a*a/(PI*(c*c*(a*a-1)+1)**2);
 const smith=(c,a)=>c>EPS?2*c/(c+Math.sqrt(a*a+(1-a*a)*c*c)):0;
 // Share of white light one rough GGX bounce keeps, by view angle and roughness. The rest
 // bounces between microfacets; metals add it back (Turquin 2019) or they render too dark.
-const KEPT=16;let keptTable=null;
-function keptLight(co,rough){
+const KEPT=16;let keptTable=null,grazeTable=null;
+function keptLight(co,rough,table='kept'){
  if(!keptTable){
-  keptTable=new Float32Array(KEPT*KEPT);
+  keptTable=new Float32Array(KEPT*KEPT);grazeTable=new Float32Array(KEPT*KEPT);
   for(let j=0;j<KEPT;j++)for(let i=0;i<KEPT;i++){
-   const a=Math.max(.001,(j/(KEPT-1))**2),c=Math.max(.01,i/(KEPT-1)),s=Math.sqrt(1-c*c);let sum=0;
+   const a=Math.max(.001,(j/(KEPT-1))**2),c=Math.max(.01,i/(KEPT-1)),s=Math.sqrt(1-c*c);let sum=0,graze=0;
    for(let u=0;u<24;u++)for(let v=0;v<24;v++){
     const x=(u+.5)/24,ch=Math.sqrt((1-x)/(1+(a*a-1)*x)),oh=s*Math.sqrt(1-ch*ch)*Math.cos(2*PI*(v+.5)/24)+c*ch,ci=2*oh*ch-c;
-    if(oh>EPS&&ci>EPS)sum+=smith(c,a)*smith(ci,a)*oh/(c*ch);
+    if(oh>EPS&&ci>EPS){const w=smith(c,a)*smith(ci,a)*oh/(c*ch);sum+=w;graze+=w*(1-clamp(oh))**5;}
    }
-   keptTable[j*KEPT+i]=sum/576;
+   keptTable[j*KEPT+i]=sum/576;grazeTable[j*KEPT+i]=graze/576;
   }
  }
- const x=clamp(co)*(KEPT-1),y=rough*(KEPT-1),i=Math.min(KEPT-2,Math.floor(x)),j=Math.min(KEPT-2,Math.floor(y)),fx=x-i,fy=y-j,k=j*KEPT+i;
- return (keptTable[k]*(1-fx)+keptTable[k+1]*fx)*(1-fy)+(keptTable[k+KEPT]*(1-fx)+keptTable[k+KEPT+1]*fx)*fy;
+ const x=clamp(co)*(KEPT-1),y=rough*(KEPT-1),i=Math.min(KEPT-2,Math.floor(x)),j=Math.min(KEPT-2,Math.floor(y)),fx=x-i,fy=y-j,k=j*KEPT+i,t=table==='kept'?keptTable:grazeTable;
+ return (t[k]*(1-fx)+t[k+1]*fx)*(1-fy)+(t[k+KEPT]*(1-fx)+t[k+KEPT+1]*fx)*fy;
+}
+// Light the clear top layer reflects, by view angle. Only the rest reaches the matte color below.
+function coatLight(co,m){
+ if(m.rough<=.002)return fresnelDielectric(co,m.etaI,m.etaT);
+ const f0=((m.etaT-m.etaI)/(m.etaT+m.etaI))**2;
+ return f0*keptLight(co,m.rough)+(1-f0)*keptLight(co,m.rough,'graze');
 }
 const schlick=(f,c)=>f+(1-f)*(1-clamp(c))**5;
 const zero=()=>({f:[0,0,0],pdf:0});
@@ -69,8 +76,8 @@ export function evalBSDF(material,N,wo,wi,hit={}){
  const m=unpack(material,hit),co=dot(N,wo),ci=dot(N,wi),a=Math.abs(ci);if(co<=EPS||a<=EPS)return zero();
  let f=[0,0,0],pdf=0;
  if(ci>0){
-  const F0=fresnelDielectric(co,m.etaI,m.etaT);
-  f=m.albedo.map(v=>m.diff*v*(1-F0)/PI);pdf=m.pd*ci/PI;
+  const under=m.diff?m.diff*(1-coatLight(co,m)):0;
+  f=m.albedo.map(v=>under*v/PI);pdf=m.pd*ci/PI;
   if(m.rough<=.002)return {f,pdf};
   const h=norm(add(wo,wi)),ch=dot(N,h),oh=dot(wo,h);
   if(ch<=EPS||oh<=EPS)return {f,pdf};

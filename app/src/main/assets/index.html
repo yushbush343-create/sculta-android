@@ -40,7 +40,7 @@
             <p>Build a model, then drag to orbit, pinch to zoom, and use two fingers to pan.</p>
           </div>
           <img id="preview-image" alt="Static fallback render of the current 3D model" hidden>
-          <div class="viewport-toolbar" aria-label="Camera views">
+          <div class="viewport-toolbar" role="toolbar" aria-label="Camera views">
             <button type="button" data-view="fit">Fit</button>
             <button type="button" data-view="front">Front</button>
             <button type="button" data-view="right">Right</button>
@@ -137,7 +137,7 @@
           </select>
           <button id="mcp-rollback" class="button button-quiet" disabled>Roll back</button>
         </div>
-        <small id="mcp-access-info" role="status">Read access includes scripts, images and project downloads. Always allow lets the paired AI edit without asking, until you stop the connection or close the app. Rollback undoes only the last AI edit.</small>
+        <small id="mcp-access-info" role="status">Read access includes scripts, images and project downloads. Always allow lets the paired AI edit and press the app's buttons without asking, until you stop the connection or close the app. Rollback undoes only the last AI edit.</small>
         <dialog id="mcp-review" aria-labelledby="mcp-review-title">
           <small>AI EDIT REQUEST · EXPIRES IN 30 SECONDS</small>
           <h3 id="mcp-review-title"></h3>
@@ -169,6 +169,7 @@
         <div id="mcp-detail" class="mcp-detail" role="status" aria-live="polite">
           The app exposes Sculta tools locally. Starting the tunnel registers this phone with your Vercel relay.
         </div>
+        <details><summary>Guide your AI gets</summary><p id="mcp-guide"></p></details>
         <p class="mcp-note">Keep Sculta open while connected. A persistent endpoint still requires the phone tunnel to be online.</p>
       </div>
     </section>
@@ -1573,7 +1574,7 @@
     <label id="remesh-local-shells-row" hidden><input id="remesh-local-shells" type="checkbox"> Separate shell grids (preview)</label>
     <label id="remesh-parallel-row" hidden><input id="remesh-parallel" type="checkbox"> Parallel signing and normals (preview)</label>
     <p id="remesh-plan"></p>
-    <p id="remesh-warning">Use closed, overlapping solids. Thin features can disappear. Base color carries over. Masks and face sets project to the nearest surface and may shift. Fusion renumbers sets and reveals all faces. UVs, textures, weights and material assignments are lost. Rigged, animated and morph meshes are blocked.</p>
+    <p id="remesh-warning">Open or overlapping parts are closed into solids. Thin features can disappear. To fuse meshes, they must touch. Base color carries over. Masks and face sets project to the nearest surface and may shift. Fusion renumbers sets and reveals all faces. UVs, textures, weights and material assignments are lost. Rigged, animated and morph meshes are blocked.</p>
     <p id="remesh-result" role="status"></p>
     <div class="sculpt-actions">
       <button id="remesh-cancel" type="button">Cancel</button>

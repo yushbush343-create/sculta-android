@@ -19,7 +19,7 @@ export async function runRemeshTool(view,{cells=40,budget=40000,detail=true,pres
   granted();
   view.applyRemesh(job,result);
   return {trianglesBefore:before,triangles:result.indices.length/3,vertices:result.positions.length/3,cells,
-    ...(result.rawTriangles?{reducedFrom:result.rawTriangles}:{}),volumeChangePercent:Math.round(1e4*(result.volume/result.originalVolume-1))/100,undo:'one viewport history item'};
+    ...(result.rawTriangles?{reducedFrom:result.rawTriangles}:{}),...(result.closed?{closedIntoSolids:true}:{volumeChangePercent:Math.round(1e4*(result.volume/result.originalVolume-1))/100}),undo:'one viewport history item'};
 }
 
 export function bindRemeshPanel(getView, notify, protectScene) {
@@ -178,7 +178,7 @@ export function bindRemeshPanel(getView, notify, protectScene) {
               :'Check texture alignment before applying.')
           : '';
         const wasmLabel=data.boundary?' · '+data.boundary.transport.toUpperCase()+' input '+Math.ceil(data.boundary.inputBytes/1024)+' KiB · WASM source '+data.boundary.sourceEvalMs.toFixed(1)+' ms, remesh '+data.boundary.remeshEvalMs.toFixed(1)+' ms':'';
-        report(`${method==='sparse'?'Sparse preview · '+data.resolution+' cells'+gridLabel+parallelLabel+fieldLabel+mixedLabel+boundaryLabel+' · ':''}Watertight · ${data.positions.length/3} vertices · ${data.indices.length/3} triangles${reduced} · volume change ${change.toFixed(2)}%${uvRetry}${uvNotice}${wasmLabel}`);
+        report(`${method==='sparse'?'Sparse preview · '+data.resolution+' cells'+gridLabel+parallelLabel+fieldLabel+mixedLabel+boundaryLabel+' · ':''}Watertight · ${data.positions.length/3} vertices · ${data.indices.length/3} triangles${reduced} · ${data.closed?'open or overlapping parts closed into solids':`volume change ${change.toFixed(2)}%`}${uvRetry}${uvNotice}${wasmLabel}`);
       };
       // The preview snapshots own these arrays. Apply checks the live geometry versions,
       // while retaining the attribute snapshots to detect in-place paint and UV changes.

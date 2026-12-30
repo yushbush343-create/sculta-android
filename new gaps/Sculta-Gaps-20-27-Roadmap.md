@@ -71,18 +71,18 @@ Gap 20 owns existing workflow defects. Gaps 21–27 own advanced additions. Each
 
 - [x] ~~**G20.32 Sculpting.** Exercise dense strokes, adaptive topology, masks and multiresolution. Compare UVs, color, face sets and history after a topology change.~~ [Evidence](Gap20-verification-codex.md)
 - [x] ~~**G20.33 Retopology.** Check silhouette, landmarks, joint loops and deformation after transfer.~~ [Evidence](Gap20-verification-codex.md)
-- [ ] **G20.34 Character generation.** Review multiple identities, varied builds, hands, feet and facial close-ups under matched lighting.
-- [ ] **G20.35 Muscles.** Measure volume loss, attachment drift and skin sliding in representative poses.
-- [ ] **G20.36 Hair.** Test guide editing, hairline gaps, scalp penetration, collision and motion under head rotation.
-- [ ] **G20.37 Clothing.** Check layered garments, fast motion, body morph changes and seam integrity.
-- [ ] **G20.38 Rigging.** Verify bind/rest alignment, inverse binds, IK/FK transitions and corrective order after reopen.
-- [ ] **G20.39 Animation.** Check interrupted blends, NLA strips, time curves, events, scrub direction and audio timing.
-- [ ] **G20.40 Lip synchronization.** Separate amplitude guides, imported mouth cues and actual phoneme recognition. Compare closures and vowel timing with labeled speech.
-- [ ] **G20.41 Motion capture.** Test axes, units, missing joints, spikes, gaps, mapping overrides and foot contacts across proportions.
-- [ ] **G20.42 Procedural animation.** Measure stride, balance, foot locking and ground contact on slopes and stairs.
+- [x] **G20.34 Character generation.** Review multiple identities, varied builds, hands, feet and facial close-ups under matched lighting. [Measured scope](Gap20-verification.md#g2034-to-g2038-people)
+- [x] **G20.35 Muscles.** Measure volume loss, attachment drift and skin sliding in representative poses. [Measured scope](Gap20-verification.md#g2034-to-g2038-people)
+- [x] **G20.36 Hair.** Test guide editing, hairline gaps, scalp penetration, collision and motion under head rotation. [Measured scope](Gap20-verification.md#g2034-to-g2038-people)
+- [x] **G20.37 Clothing.** Check layered garments, fast motion, body morph changes and seam integrity. [Measured scope](Gap20-verification.md#g2034-to-g2038-people)
+- [x] **G20.38 Rigging.** Verify bind/rest alignment, inverse binds, IK/FK transitions and corrective order after reopen. [Measured scope](Gap20-verification.md#g2034-to-g2038-people)
+- [x] **G20.39 Animation.** Check interrupted blends, NLA strips, time curves, events, scrub direction and audio timing. [Measured scope](Gap20-verification.md#g2039-to-g2042-and-g2045-motion-and-physics)
+- [x] **G20.40 Lip synchronization.** Separate amplitude guides, imported mouth cues and actual phoneme recognition. Compare closures and vowel timing with labeled speech. [Measured scope](Gap20-verification.md#g2039-to-g2042-and-g2045-motion-and-physics)
+- [x] **G20.41 Motion capture.** Test axes, units, missing joints, spikes, gaps, mapping overrides and foot contacts across proportions. [Measured scope](Gap20-verification.md#g2039-to-g2042-and-g2045-motion-and-physics)
+- [x] **G20.42 Procedural animation.** Measure stride, balance, foot locking and ground contact on slopes and stairs. [Measured scope](Gap20-verification.md#g2039-to-g2042-and-g2045-motion-and-physics)
 - [x] ~~**G20.43 Rendering.** Compare lighting, noise, denoising, shadows, skin scattering and transparent materials with matched references.~~ [Evidence](Gap20-verification-codex.md)
 - [x] ~~**G20.44 Geometry nodes.** Verify nested modules, saved inputs, instance realization, simulation state and bake consistency.~~ [Evidence](Gap20-verification-codex.md)
-- [ ] **G20.45 Physics.** Check collision accuracy, solver convergence, torn topology, deterministic replay and cache invalidation.
+- [x] **G20.45 Physics.** Check collision accuracy, solver convergence, torn topology, deterministic replay and cache invalidation. [Measured scope](Gap20-verification.md#g2039-to-g2042-and-g2045-motion-and-physics)
 - [x] ~~**G20.46 Compositing.** Validate depth, alpha edges, color transforms, render passes and tracked masks.~~ [Evidence](Gap20-verification-codex.md)
 - [ ] **G20.47 AI generation.** Repeat seeded requests and inspect geometry, texture seams, editability and reproducibility. Record model and dataset permissions.
 - [x] ~~**G20.48 Import/export.** Exercise supported native and desktop bridge paths. Report conversions and unsupported content before writing a file.~~ [Evidence](Gap20-verification-codex.md)
@@ -91,16 +91,16 @@ Gap 20 owns existing workflow defects. Gaps 21–27 own advanced additions. Each
 ### 50–60 | Independent verification and release
 
 - [ ] **G20.50 Physical performance.** On the Tecno Spark 10 Pro, record 20-minute sessions with frame-time percentiles, peak memory, battery, thermal behavior and interruptions. Physical testing remains deferred until authorized.
-- [ ] **G20.51 Input.** Verify pressure, hover, cancellation, palm rejection and mouse controls on compatible hardware. Include finger-only alternatives.
-- [ ] **G20.52 Accessibility.** Test TalkBack, focus order, scaled text, contrast and alternatives to drag-only gestures.
+- [ ] **G20.51 Input.** [Partial evidence] Verify pressure, hover, cancellation, palm rejection and mouse controls on compatible hardware. Include finger-only alternatives.
+- [ ] **G20.52 Accessibility.** [Partial evidence] Test TalkBack, focus order, scaled text, contrast and alternatives to drag-only gestures.
 - [ ] **G20.53 Studio.** Import actual rigid props, animated rigs, layered wearables and facial assets. Record Studio warnings, playback and screenshots.
 - [ ] **G20.54 Learned 3D.** Reproduce two runs with a pinned model, seed and prompt. Inspect resulting topology and local editing.
 - [ ] **G20.55 Learned texture.** Verify model terms and generated output rights. Apply results to a seam-heavy UV fixture and inspect each map.
-- [ ] **G20.56 Worker deployment.** Verify non-root isolation, denied access, quotas, cancellation and cleanup on an authorized deployment.
-- [ ] **G20.57 Cloud synchronization.** Test production authentication, permissions, revision conflicts, backup restoration and offline recovery.
+- [ ] **G20.56 Worker deployment.** [Partial evidence] Verify non-root isolation, denied access, quotas, cancellation and cleanup on an authorized deployment.
+- [ ] **G20.57 Cloud synchronization.** [Partial evidence] Test production authentication, permissions, revision conflicts, backup restoration and offline recovery.
 - [ ] **G20.58 Video encoding.** Verify physical Android AVC/AAC encoding, long HD disk streaming, sync and interrupted export recovery.
-- [ ] **G20.59 Independent visual review.** Compare matched Blender and specialist-tool references. Publish failures, measurements and unresolved cases alongside successful examples.
-- [ ] **G20.60 Release gate.** Run all applicable suites and editor workflows. Build debug and release. Check signing status, alignment, launcher, packaged assets, SHA-256 and upgrade compatibility. Keep blocked gates visible.
+- [ ] **G20.59 Independent visual review.** [Partial evidence] Compare matched Blender and specialist-tool references. Publish failures, measurements and unresolved cases alongside successful examples.
+- [ ] **G20.60 Release gate.** [Partial evidence] Run all applicable suites and editor workflows. Build debug and release. Check signing status, alignment, launcher, packaged assets, SHA-256 and upgrade compatibility. Keep blocked gates visible.
 
 ## Gaps 21–27 | Specialized delivery plans
 
@@ -179,3 +179,5 @@ Evaluate candidates on identical scenes. Record pinned revision, code license, s
 | Item | Status and supported scope | SHA and test command | Fixture and baseline | Observed result | Evidence link | Remaining issue and next action |
 |---|---|---|---|---|---|---|
 | G20.01 | Done | See the pull request | 1,855 controls and 262 MCP operations | [Control sweep](Gap20-verification.md#g2001-control-sweep), [40 readbacks](Gap20-verification.md#editor-control-readback) | [17 targeted checks passed](Gap20-verification.md#targeted-checks-for-the-17-unchanged-replies) | 72 controls have no test, grouped in the sweep notes |
+| G20.34 to 38 | Done | See the pull request | People, muscles, hair, clothing, rigs | [Measured scope](Gap20-verification.md#g2034-to-g2038-people) | `tests/gap20-people.test.mjs` | Jacket sleeves fold roughly with arms straight up; skirts and long jackets stay stiff in a deep squat |
+| G20.39 to 42, 45 | Done | See the pull request | Animation, lip sync, motion capture, walking, physics | [Measured scope](Gap20-verification.md#g2039-to-g2042-and-g2045-motion-and-physics) | `tests/gap20-motion.test.mjs`, `tests/gap6-nla-graph-touch.py` | On 30 by 30 cm stairs at 1.4 m/s or faster the shins still cut a step. No phone or Studio check. |

@@ -296,14 +296,14 @@ export function mountPgEditor(root,{registry,initialGraph,validate=g=>g,onChange
  const autoCheck=h('input',{type:'checkbox','aria-label':'Live preview'});autoCheck.addEventListener('change',()=>{auto=autoCheck.checked;if(auto)schedule();else clearTimeout(autoTimer);});
  const viewWorld=h('div',{className:'pg-world'}),wires=sv(doc,'svg',{class:'pg-wires','aria-hidden':'true'}),cards=h('div',{className:'pg-cards'});
  viewWorld.append(wires,cards);
- const board=h('div',{className:'pg-board',tabindex:0,'aria-label':'Geometry node canvas. Pan background, pinch zoom, select nodes and connect sockets.'},viewWorld);
+ const board=h('div',{className:'pg-board',tabindex:0,role:'group','aria-label':'Geometry node canvas. Pan background, pinch zoom, select nodes and connect sockets.'},viewWorld);
  const minimap=sv(doc,'svg',{class:'pg-minimap',viewBox:'0 0 128 74','aria-label':'Graph minimap',role:'img'});
  const boardWrap=h('div',{className:'pg-board-wrap'},board,minimap);
  const zoomText=h('output',{textContent:'100%','aria-label':'Canvas zoom'});
- const inspector=h('div',{className:'pg-inspector','aria-label':'Node inspector'});
+ const inspector=h('div',{className:'pg-inspector',role:'group','aria-label':'Node inspector'});
  const groupName=h('input',{type:'text',placeholder:'Module name','aria-label':'Subgraph name',maxlength:56});
  const groupButton=btn('Group selected',guard(()=>{const name=groupName.value.trim();const next=collapseToSubgraph(graph,selection,name,registry);selection.clear();const call=next.nodes.find(n=>n.type==='module.'+name);if(call)selection.add(call.id);commit(next);fit();say('Reusable subgraph added to node catalog.');}));
- const exposedPanel=h('div',{className:'pg-inspector','aria-label':'Exposed parameters'});
+ const exposedPanel=h('div',{className:'pg-inspector',role:'group','aria-label':'Exposed parameters'});
  function setView(next){view=next;viewWorld.style.transform='translate('+view.x+'px,'+view.y+'px) scale('+view.zoom+')';zoomText.textContent=Math.round(view.zoom*100)+'%';drawMap();}
  const point=e=>{const r=board.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top];};
  const toWorld=([x,y])=>[(x-view.x)/view.zoom,(y-view.y)/view.zoom];

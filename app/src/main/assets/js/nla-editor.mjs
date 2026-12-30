@@ -180,7 +180,7 @@ export function installNla(host){
     const width=Math.max(320,(N.nlaDuration(d)+2)*zoom);
     const ruler=node('div',{className:'nla-ruler'});
     ruler.style.width=width+'px';
-    ruler.setAttribute('aria-label','Ruler. Tap to move the timeline playhead.');
+    ruler.setAttribute('role','group'); ruler.setAttribute('aria-label','Ruler. Tap to move the timeline playhead.');
     const every=zoom<15?10:zoom<40?5:1;
     for(let t=0;t*zoom<width;t+=every) ruler.append(node('span',{textContent:t+'s',style:'position:absolute;left:'+t*zoom+'px'}));
     ruler.onclick=guard(e=>seek((e.clientX-ruler.getBoundingClientRect().left)/zoom));
@@ -375,9 +375,10 @@ export function installNla(host){
   // whether or not the panel is open.
   return state=>{
     if(!state||!view()?.modelRoot) return;
-    const v=view(),playing=state.playing&&v.importedClips[v.importedClip]?.name===output();
+    const v=view(),ours=v.importedClips[v.importedClip]?.name===output(),playing=state.playing&&ours;
     if(panel.open&&(root!==v.modelRoot||!playing&&listed!==v.importedClips)) render();
-    if(!playing){lastPlayed=null;return;}
+    // The last tick of a play without looping arrives already stopped, with the time moved on.
+    if(!playing&&!(ours&&lastPlayed!==null&&state.currentTime>lastPlayed)){lastPlayed=null;return;}
     const now=state.currentTime;
     // A looped playback finishes the last lap before starting the next.
     const spans=lastPlayed===null?[[-1,now]]:now<lastPlayed?[[lastPlayed,N.nlaDuration(doc())],[-1,now]]:[[lastPlayed,now]];
@@ -385,6 +386,6 @@ export function installNla(host){
       say('Event: '+e.name+' at '+e.time.toFixed(2)+' s');
       document.dispatchEvent(new CustomEvent('sculta-animation-event',{detail:e}));
     }
-    lastPlayed=now;time=now;
+    lastPlayed=playing?now:null;time=now;
   };
 }

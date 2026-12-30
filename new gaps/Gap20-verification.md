@@ -325,3 +325,76 @@ All browser runs used Chromium at 390x844 with SwiftShader. Times are from this 
 - [x] `scripts/gap20-audit.mjs` maps all 262 operations and 1,885 controls to an implementation, with none unresolved.
 - [ ] Of the 164 controls not reached, 92 are named in another test. These 72 have no test: 10 smile, blink, brow and cheek bone sliders; 17 reconstruction, texture and review controls that need an AI worker result; 5 cage tools that need a source rig, UVs or damaged winding; 7 cancel or stop buttons that need a running job; and 33 others that need an earlier result, a second page or an add-on with extra parts.
 - [ ] A visible reaction does not prove a correct result. No Android package, phone or Studio check was made.
+
+## G20.34 to G20.38 people
+
+Sampled the eight ready-made people and 40 random ones. Regressions are in `tests/gap20-people.test.mjs`.
+
+- [x] **34 Characters.** Reviewed 12 people under one light: whole body and face for all, hands and feet for six, hair from the back and side for four. Fixed: on masculine and neutral figures the front of a skirt hung up to 17 cm lower than the rest. Five hem points hang 23 cm below one small triangle at the crotch and were scaled with it. Points far from their triangle now follow its size less. The worst uneven hem in 40 people is 6 cm.
+- [x] **35 Muscles.** Body volume stays within about 2% in most poses; bending the trunk 40 degrees loses 2.9 to 4.1%. With muscles on, a bent upper arm gains 2.1 to 4.3% girth instead of losing 3.9 to 6.9%. Skin outside the muscle patches does not move. Skin slides at most 14 mm at the elbow, 12 mm at the shoulder and 5 mm at the hip and knee.
+- [x] **36 Hair.** Spring motion under nods, shakes and turns leaves at most 1.2% of hair points over 5 mm under the skin, except a braid or long hair in a hard shake (up to 2.7%). Guide editing keeps roots and lengths (`tests/hair.test.mjs`). No hairline gap was seen in the sheets; this was a visual check, not a measurement.
+- [x] **37 Clothing.** Fixed: sweater, jacket and suit jacket left a small island of skin in the armpit that came through with raised arms. Skin ringed by covered skin is now left out too. All 24 garments are closed, with no seam gap when bent. 81 random people standing show no skin through clothes. At normal walking speed 3 hem points of a skirt enter the legs (9 mm); at double speed 7 do (16 mm).
+- [x] **38 Rigging.** The bind error is zero and rest shift under 0.001 mm for all eight people, before and after reopening. Inverse binds, corrective bones and corrected poses are the same after reopening. Switching between IK and FK without partial influence is covered by `tests/ik.test.mjs`.
+- [ ] With arms straight up, the back of a jacket sleeve folds into rough splinters. In a deep squat, skirts and long jackets do not drape over the thighs. Torn clothes keep the skin behind them, so it can come through at a bent knee.
+- [ ] A switch at partial IK influence was not measured. Clothes were not tried with running motion, because the app has no run preset. No phone or Studio check was made.
+
+## G20.39 to G20.42 and G20.45 motion and physics
+
+Regressions are in `tests/gap20-motion.test.mjs` and `tests/gap6-nla-graph-touch.py`. Each repair's test fails without it.
+
+- [x] **39 Animation.** Fixed: with looping off, an event between the last tick and the end of the clip was never announced, because the last tick arrives already stopped. Fixed: a time under 0.0001 ms before a split showed the rest pose, a possible one-frame flash. Splits outside a fade match the uncut strip; a split inside a fade is refused. Trimming a strip that another fades over leaves a jump, as the edit asks. Dragging the time slider stops playback first, so scrubbing back announces nothing. A voice guide is set right again when it is 0.12 s off; this was read in the code, not measured.
+- [x] **40 Lip synchronization.** Three separate sources: "New clip from volume" follows loudness only, imported cues come from Rhubarb run on a computer, and the app itself does not recognize phonemes. Against 12 labeled takes from the flite synthesizer, made with Rhubarb 1.14.0 and the transcript, the finished mouth curves close during 38 of 56 P, B and M sounds, and within 60 ms of 50. Open vowels average 0.61 open against 0.29 for closed consonants. The curves fit best 30 ms ahead of the sound. No code was changed.
+- [x] **41 Motion capture.** Z-up files, centimetres, missing joints, gaps, spikes and mapping overrides pass their existing tests. Foot contacts were found and held without drift on four bodies from 0.5 to 2.4 m tall with legs 0.6 to 1.4 times the usual length. No code was changed.
+- [x] **42 Procedural animation.** Planted feet do not drift on flat ground, slopes to 25 degrees or stairs. Stride is 0.82 m at 0.8 m/s and 1.17 m at 1.4 m/s. Fixed on steep stairs: a standing foot could be up to 16 to 19 cm inside a step, and the hips fell a whole step in two frames. On 18 by 28 cm stairs at 0.8 m/s the fastest hip movement went from 1.8 to 0.9 m/s going up and from 3.5 to 1.3 m/s going down. Balance was measured as hips no more than 38 cm past the standing feet, before the repair.
+- [x] **45 Physics.** Fixed in the Jolt replay: a ball at 200 m/s passed through a 10 cm wall, and one at 20 m/s went partly in; both now stop at its face up to 400 m/s. Fixed: small round bodies rested up to 16 mm inside the floor, now 2 mm. Free fall for one second is within 3 mm of the exact height. Eight stacked boxes settle 7 mm and drift 22 mm sideways. Torn cloth in five fabrics keeps a valid mesh and tears the same way twice. Cape bakes are made again when the pose, shape, collider, solver or settings change, by reading the key. Solver convergence is in `scripts/measure-cloth.mjs`.
+- [x] Stair feet, second pass: no heel, ball, toe tip or shin enters a step by more than 2 cm in 189 runs: nine stair shapes to 20 by 25 cm up and down, seven speeds from 0.3 to 1.4 m/s, three starts, sampled 120 times a second. A foot could change its foothold in the last frame before landing, and the clearance check bent the toes with the foot, which made it hop at lift-off. Up a step the foot now rises before it goes forward, and down a step it goes forward before it sinks. The fastest vertical foot movement on these stairs is about 5 m/s, down from over 20, and on a 25 degree climb at 0.8 m/s it is 1.6 m/s, down from 8.5.
+- [ ] On 30 by 30 cm stairs at 1.4 m/s or faster the shins still cut a step, by up to 16 cm.
+- [ ] The labeled speech is synthetic. No recorded human speech, phone or Studio check was made. Saved physics replays keep their old result until they are run again, and a new run can differ slightly.
+
+## G20.50 to G20.60 independent verification and release
+
+Everything here ran in a Linux container. No phone, Roblox Studio, AI model or public deployment was used, so items that need them stay open.
+
+- [ ] **50 Physical performance.** Not run. It needs the Tecno phone and the owner's go-ahead.
+- [ ] **51 Input, partial.** `tests/gap17-stylus-touch.py` passes in mobile Chromium: a pen wins over a finger, the resting palm is rejected, and a cancel ends the stroke cleanly. Pen pressure and hover from real hardware, and a mouse on Android, were not checked.
+- [ ] **52 Accessibility, partial.** `tests/gap20-52-accessibility.py` opens every tool at 390 by 844 (1,936 controls) and passes: every control has a name, every tap area is at least 24 px, no text is cut and nothing pushes the page sideways at 100% and 200% text, and the first 60 keyboard stops are visible with a focus ring. Fixed for this: 14 unlabeled groups and the camera toolbar, physics, scene list and effect buttons that cut their text, sculpt number fields wider than the page, one small checkbox, and six controls without a focus ring. axe-core finds no contrast failure, but could not decide 10 places. Small node sockets, node headings and the "Inspect geometry" button are excluded from the cut-text check. TalkBack, real Android font scaling and a full review of drag-only gestures were not done.
+- [ ] **53 Studio, 54 Learned 3D, 55 Learned texture.** Not run. They need Roblox Studio and an AI worker with a chosen model.
+- [ ] **56 Worker deployment, partial.** On this machine, as a normal user with real bubblewrap: a hostile probe could not escape, and cancel and timeout killed every child process (`tests/gap14-sandbox-live.py`, 3 of 3). `gap14-sandbox.py` (9) and `gap14-security-deploy.py` (11, real server behind TLS on loopback) pass. As root the process limit does not apply, so the worker must not run as root. No real deployment or model was tested.
+- [ ] **57 Cloud synchronization, partial.** The localhost host passes its tests for permissions, revoked access, conflicts, crash recovery and offline queues. New: a copied data folder restores on another host, access revoked before the copy stays revoked, and a client that is ahead of the restored copy is refused. There is no production service or login to test.
+- [ ] **58 Video encoding.** Not run. AVC/AAC encoding needs a physical Android device.
+- [ ] **59 Visual review, partial.** Ten matched scenes, 80 by 60, Sculta at 128 samples against Blender 5.1.2 Cycles at 512. See `docs/gap20-evidence/blender-comparison.png`; the third picture of each set is the difference times four.
+  - The old comparison script was wrong: it rolled Blender's camera by 180 degrees and left out sun lights, fog and lens blur. It is fixed.
+  - Fixed in Sculta: matte surfaces lost light at low view angles. A gray floor under an even white sky returned 0.33 where Blender returns 0.55; now 0.54. All ten scenes were 3 to 11% too dark.
+  - Fixed in Sculta: the back of an opaque sheet, such as a leaf, reflected like the inside of glass and looked gray.
+  - Mean brightness now differs from Blender by -1.1% to +0.9%, with correlation 0.9975 or higher on 5 by 5 averages.
+  - Unresolved: Sculta is noisier than Cycles at equal samples. Sculta's skin scattering has no match in the script, so the skin scenes compare plain skin color only. Point, spot and area lights, textures, hair and full characters were not compared. No specialist tool other than Blender was used.
+- [ ] **60 Release gate, partial.** Debug and release build with Android build-tools 35.0.0. 31 Java unit tests pass. Both APKs pass `zipalign -c -P 16 4`, open `dev.sculta.mobile.MainActivity`, and hold all 827 assets, byte for byte the same as the source tree. The debug APK has a valid v2 signature. The release APK is unsigned because no key is available here. No earlier signed APK or GitHub release exists to test an upgrade against; the version is still 0.4.3 (7), so raise the code before the next release. The APK was not installed on a device.
+
+Full check on the merged branch: 3,340 pass, 0 fail, 1 skipped (Luau is not installed).
+
+### First phone report: voxel remesh refused the bundled Castle
+
+The debug APK started on the owner's phone. Voxel remesh stopped with "non-manifold result" (1,177 open edges) on the library Castle at 128 cells.
+
+- [x] Cause: Standard remesh accepted closed, single-piece solids only. At 64 cells, 5 of the 58 library models passed (first mesh of each).
+- [x] Fixed: `remesh-close.mjs` rebuilds open, overlapping or loose shells as closed solids when the direct route fails. All 58 pass at 64 cells. Castle passes at 40, 64, 96 and 128 cells; at 128 it is thinned from 92,636 to 80,000 triangles.
+- [x] `tests/remesh.test.mjs` covers an open box, loose blocks, a bent sheet, Castle and the fridge. `tests/remesh-open-touch.py` adds Castle, previews at 128, applies and undoes by touch.
+- [ ] At 128 cells some models still need more than 80,000 triangles and are refused with advice to use a coarser grid. Parts thinner than about one cell, such as Castle's flags, vanish or leave small loose bits. Colors that come from a texture are lost, as before.
+- [ ] The fixed build has not been run on the phone.
+
+### AI access to every panel
+
+Paired AI agents had 262 tools, but the inventory counted 1,797 of 1,886 controls as unsupported.
+
+- [x] Added `sculta_controls`, `sculta_control_use` and `sculta_canvas_view` (265 tools). In a fresh project they reach 1,311 controls in 137 panels. More appear when a panel or dialog creates them.
+- [x] Uses pass the existing gate: read-only refusal, phone review that names the control, scene token, project rollback.
+- [x] Kept out: AI access and pairing, passwords and tokens, file pickers, add-ons, collaboration and online library, worker consent, and permanent deletion of saved items. `tests/control-tools-touch.py` checks the listing and guessed ids.
+- [x] In Chromium, tool calls alone added a video clip to the timeline, masked it, viewed it and tracked it over 31 frames.
+- [ ] Rollback restores the project, not app settings changed through a control.
+- [ ] Not tried by a real AI agent through the relay, nor on a phone. Dragging on a canvas is not offered.
+
+### Guide for AI agents
+
+- [x] `SCULTA_GUIDE` names `sculta_controls`, `sculta_control_use` and `sculta_canvas_view` as the main tools (find, do, see), with examples and limits. The relay sends it as MCP `instructions` and in the pairing reply; the phone sends it from `sculta_controls` and `sculta_capabilities` and shows it under Connect an AI. A test keeps both copies equal.
+- [x] The three tools moved next to `sculta_capabilities`, near the top of the list.
+- [ ] Some AI apps ignore `instructions`. Not tried with a real agent.

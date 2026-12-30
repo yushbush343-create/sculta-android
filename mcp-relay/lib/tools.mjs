@@ -18,6 +18,26 @@ const surfaceArgs={
 function tool(name,description,properties={},required=Object.keys(properties)){
   return {name:'sculta_'+name,description,inputSchema:{type:'object',properties,required,additionalProperties:false}};
 }
+// Sent to every AI when it connects, after pairing, and by sculta_controls and sculta_capabilities. Also shown on the phone.
+export const SCULTA_GUIDE=`Sculta is a 3D, animation and video app on the user's phone.
+
+THE MAIN TOOLS. These three work the app's own controls and reach almost every panel:
+1. sculta_controls: FIND. Lists panels, buttons, sliders, lists and text boxes with their values. No arguments lists all panels. Search example: {"search":"mask"}.
+2. sculta_control_use: DO. Presses a button or sets a value. Copy control from step 1. Example: {"control":"#export-format","value":"glb"}. Leave value out for buttons. Read messages in the reply.
+3. sculta_canvas_view: SEE. Shows a 2D picture area, such as the video preview. For the 3D scene use sculta_render.
+
+HOW TO WORK
+- Start with sculta_scene to see the model.
+- If a dedicated tool does the whole job, such as sculta_transform, sculta_sculpt or sculta_remesh, use it. It is faster and safer.
+- For everything else use the main tools: find, do, see, repeat. Do not tell the user Sculta cannot do something before you search sculta_controls.
+- Search again after each step. Controls appear, change or become enabled. A disabled control needs an earlier step.
+- Long jobs continue after the reply. Read their panel again.
+
+LIMITS
+- Ask the user to do these: AI access and pairing, passwords, picking files, add-ons, sharing, consent boxes and deleting saved items.
+- The main tools cannot drag on a picture or on the 3D view. Look for number fields or a dedicated tool.
+- The user may have to approve each edit on the phone. If access is off or read-only, ask them to change "AI access on this phone".
+- sculta_rollback restores the project from before the last AI edit, not app settings.`;
 export const SCULTA_TOOLS = [
   {
     name: 'sculta_status',
@@ -112,6 +132,9 @@ export const SCULTA_TOOLS = [
     description: 'Redo the next available viewport edit in the current session.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   },
+  {name:'sculta_controls',description:'MAIN TOOL 1 of 3: FIND. Finds any button, slider, list or text box in the app and reads its value, limits and options. Use it whenever no dedicated tool fits: video sequencer, mask tracking, render settings, motion tools and almost every other panel. No arguments: a guide and all panels. search or panel: matching controls, 40 at a time, e.g. {"search":"mask"}. Then act with sculta_control_use. While a dialog is open only its controls are listed. AI access, passwords, file pickers, add-ons and sharing are not included.',inputSchema:{type:'object',properties:{search:{type:'string',minLength:1,maxLength:80},panel:{type:'string',minLength:1,maxLength:170},offset:{type:'integer',minimum:0,maximum:5000}},additionalProperties:false}},
+  {name:'sculta_control_use',description:'MAIN TOOL 2 of 3: DO. Presses a button or changes a setting found with sculta_controls. control is copied from that result. value is the new text, number, option value, or true or false; leave it out for buttons. Example: {"control":"#export-format","value":"glb"}. Returns the control now and what the app said. Long jobs continue after this returns; read their panel again. Prefer a dedicated tool when one does the whole job.',inputSchema:{type:'object',properties:{control:{type:'string',minLength:1,maxLength:300},value:{type:'string',minLength:0,maxLength:20000}},required:['control'],additionalProperties:false}},
+  {name:'sculta_canvas_view',description:'MAIN TOOL 3 of 3: SEE. Shows a 2D picture area in the app, such as the video sequencer preview, so you can check your work. control is an item of kind canvas from sculta_controls, e.g. search "preview". Returns a PNG. For the 3D scene use sculta_render.',inputSchema:{type:'object',properties:{control:{type:'string',minLength:1,maxLength:300}},required:['control'],additionalProperties:false}},
   tool('capabilities','Discover tool schemas, current phone access and rollback availability.'),
   tool('scene','List up to 50 meshes and selected rig details. Use the UUID for select.',{offset:{type:'integer',minimum:0,maximum:100000}},[]),
   tool('select','Select a mesh by its current scene UUID.',{id}),
@@ -205,7 +228,7 @@ const VFX_TOOLS=[
   {name:'sculta_flipbook_to_scene',description:'Put the flipbook in the 3D scene as coloured meshes that show one frame at a time in the animation. size is the page height in metres, leave it out to fit the scene.',inputSchema:{type:'object',properties:{size:{type:'number',minimum:0.001,maximum:100000}},additionalProperties:false}},
   {name:'sculta_starter_models',description:'List the ready-made low-poly models (CC0) in the app, by words or category.',inputSchema:{type:'object',properties:{text:{type:'string',maxLength:80},category:{type:'string',maxLength:40}},additionalProperties:false}},
   {name:'sculta_add_starter_model',description:'Add a ready-made model beside the scene. Use an id from sculta_starter_models.',inputSchema:{type:'object',properties:{id:{type:'string',maxLength:64}},required:['id'],additionalProperties:false}},
-  {name:'sculta_remesh',description:'Voxel remesh the selected closed mesh into even triangles, or fuse all visible solids into one. More cells keep finer shapes; flat areas are thinned to stay in budget. Textures and UVs are lost.',inputSchema:{type:'object',properties:{cells:{type:'integer',enum:[16,24,40,64,96,128]},budget:{type:'integer',minimum:1000,maximum:80000},detail:{type:'boolean'},preserve_volume:{type:'boolean'},fuse:{type:'boolean'}},additionalProperties:false}}
+  {name:'sculta_remesh',description:'Voxel remesh the selected mesh into even triangles, or fuse all visible solids into one. Open or overlapping shells are rebuilt as closed solids. More cells keep finer shapes; flat areas are thinned to stay in budget. Textures and UVs are lost.',inputSchema:{type:'object',properties:{cells:{type:'integer',enum:[16,24,40,64,96,128]},budget:{type:'integer',minimum:1000,maximum:80000},detail:{type:'boolean'},preserve_volume:{type:'boolean'},fuse:{type:'boolean'}},additionalProperties:false}},
 ];
 SCULTA_TOOLS.push(...VFX_TOOLS);
 const PG_TOOLS=[{"name":"sculta_procedural_list_nodes","description":"List available procedural node types and their input/output socket types. Read-only.","inputSchema":{"type":"object","properties":{"offset":{"type":"integer","minimum":0,"maximum":10000},"limit":{"type":"integer","minimum":1,"maximum":100}},"required":[],"additionalProperties":false}},{"name":"sculta_procedural_list_presets","description":"List editable procedural benchmark preset names and categories. Read-only.","inputSchema":{"type":"object","properties":{"offset":{"type":"integer","minimum":0,"maximum":10000},"limit":{"type":"integer","minimum":1,"maximum":100}},"required":[],"additionalProperties":false}},{"name":"sculta_procedural_get_graph","description":"Read the current normalized procedural graph document, not baked mesh data. Read-only.","inputSchema":{"type":"object","properties":{},"required":[],"additionalProperties":false}},{"name":"sculta_procedural_validate","description":"Validate graph JSON, a named preset, or the current graph. Read-only.","inputSchema":{"type":"object","properties":{"graph":{"type":"string","minLength":2,"maxLength":1048576,"description":"Optional version 1 procedural graph JSON."},"preset":{"type":"string","minLength":1,"maxLength":120,"description":"Optional exact name from the procedural preset catalogue."}},"required":[],"additionalProperties":false}},{"name":"sculta_procedural_metrics","description":"Evaluate a graph, named preset, or current graph and summarize counts/bounds without returning geometry arrays. Does not create a preview or change the scene.","inputSchema":{"type":"object","properties":{"graph":{"type":"string","minLength":2,"maxLength":1048576,"description":"Optional version 1 procedural graph JSON."},"preset":{"type":"string","minLength":1,"maxLength":120,"description":"Optional exact name from the procedural preset catalogue."},"quality":{"type":"string","enum":["draft","preview","high","final","balanced"],"description":"Generation budget, not automatic decimation. Default balanced."}},"required":[],"additionalProperties":false}}];
@@ -214,7 +237,7 @@ SCULTA_TOOLS.push(...AI_TOOL_DEFINITIONS.map(({read,...entry})=>structuredClone(
 const AI_READ=new Set(AI_TOOL_DEFINITIONS.filter(t=>t.read).map(t=>t.name));
 const read=new Set(['status','get_script','inspect','render','export','material_get','capabilities','scene','project','landscape_plan']);
 for(const name of ['surface_inspect','surface_preview','surface_roblox'])read.add(name);
-for(const name of ['cinematic_inspect','cinematic_bake','roblox_animation_preflight'])read.add(name);
+for(const name of ['cinematic_inspect','cinematic_bake','roblox_animation_preflight','controls','canvas_view'])read.add(name);
 for(const entry of SCULTA_TOOLS){
   const readOnlyHint=read.has(entry.name.slice(7))||AI_READ.has(entry.name)||GAP5_READ.has(entry.name)||GAP7_READ.has(entry.name)||['sculta_vfx_search','sculta_vfx_emitters','sculta_vfx_show','sculta_starter_models','sculta_flipbook_get','sculta_flipbook_render','sculta_vfx_presets','sculta_vfx_get','sculta_vfx_roblox','sculta_vfx_audio_presets','sculta_vfx_audio_get','sculta_vfx_audio_measure'].includes(entry.name)||PG_TOOLS.some(t=>t.name===entry.name);
   entry.annotations={readOnlyHint,destructiveHint:!readOnlyHint};

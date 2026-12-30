@@ -316,6 +316,9 @@ export function pinnedPoints(file,{p,unit}){
     if(span[i]){
       const around=Math.hypot(p[a]-p[b],p[a+1]-p[b+1],p[a+2]-p[b+2])+Math.hypot(p[b]-p[c],p[b+1]-p[c+1],p[b+2]-p[c+2])+Math.hypot(p[c]-p[a],p[c+1]-p[a+1],p[c+2]-p[a+2]);
       k=Math.min(1.6*unit,Math.max(.6*unit,around/(span[i]*file.span)));
+      // A small triangle says little about cloth that hangs far from it, like the front of a skirt's hem under the crotch.
+      const far=Math.hypot(o[3*i],o[3*i+1],o[3*i+2])*size;
+      if(far>span[i]*file.span) k=unit+(k-unit)*span[i]*file.span/far;
     }
     for(let q=0;q<3;q++) out[3*i+q]=wa*p[a+q]+wb*p[b+q]+wc*p[c+q]+o[3*i+q]*size*k;
   }
