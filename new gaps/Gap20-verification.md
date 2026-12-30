@@ -392,3 +392,9 @@ Paired AI agents had 262 tools, but the inventory counted 1,797 of 1,886 control
 - [x] In Chromium, tool calls alone added a video clip to the timeline, masked it, viewed it and tracked it over 31 frames.
 - [ ] Rollback restores the project, not app settings changed through a control.
 - [ ] Not tried by a real AI agent through the relay, nor on a phone. Dragging on a canvas is not offered.
+
+### Guide for AI agents
+
+- [x] `SCULTA_GUIDE` names `sculta_controls`, `sculta_control_use` and `sculta_canvas_view` as the main tools (find, do, see), with examples and limits. The relay sends it as MCP `instructions` and in the pairing reply; the phone sends it from `sculta_controls` and `sculta_capabilities` and shows it under Connect an AI. A test keeps both copies equal.
+- [x] The three tools moved next to `sculta_capabilities`, near the top of the list.
+- [ ] Some AI apps ignore `instructions`. Not tried with a real agent.

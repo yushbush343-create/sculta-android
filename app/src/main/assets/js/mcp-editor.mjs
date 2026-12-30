@@ -2,7 +2,7 @@ import {sceneState} from './scene-changes.mjs';
 import {PG_MCP_TOOL_NAMES,runPgMcpTool} from './pg-mcp.mjs';
 import {plan} from './landscape-core.mjs';
 import {createAccess,changePreview} from './mcp-access.mjs';
-import {executeScultaTool} from './mcp-tools.mjs';
+import {executeScultaTool,SCULTA_GUIDE} from './mcp-tools.mjs';
 import {GAP5_MCP_TOOL_NAMES,runGap5McpTool} from './gap5-rig-host.mjs';
 import {GAP7_MCP_TOOL_NAMES,runGap7McpTool} from './gap7-physics-host.mjs';
 const GAP5_TOOL_SET=new Set(GAP5_MCP_TOOL_NAMES);
@@ -162,6 +162,7 @@ export function bindMcpEditor({view,context,prepareSurface,snapshot,restore,refr
       refresh();
     }
   });
+  el('guide').textContent=SCULTA_GUIDE;
   mode.value='read';
   mode.onchange=()=>{access.revoke();deny?.();};
   window.addEventListener('sculta-disconnected',event=>{

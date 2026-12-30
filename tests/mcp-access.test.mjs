@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createAccess} from '../app/src/main/assets/js/mcp-access.mjs';
 import {SCULTA_TOOLS} from '../app/src/main/assets/js/mcp-tools.mjs';
-import {SCULTA_TOOLS as relay} from '../mcp-relay/lib/tools.mjs';
+import {SCULTA_TOOLS as relay,SCULTA_GUIDE as relayGuide} from '../mcp-relay/lib/tools.mjs';
 const args={operation:'move',x:2,y:0,z:0};
 function setup(){
  const state={mode:'read',approved:false,count:0,snapshots:0,target:'A'};
@@ -96,4 +96,10 @@ test('review and preview share a read-only transform diff and refuse changed sta
  await assert.rejects(api.call('sculta_transform',args),/changed/);
  assert.deepEqual(x.impact,preview);
  assert.equal(called,0);
+});
+
+test('phone and relay give the same guide, and it names real tools',async()=>{
+  const {SCULTA_GUIDE}=await import('../app/src/main/assets/js/mcp-tools.mjs');
+  assert.equal(relayGuide,SCULTA_GUIDE);
+  for(const [name] of SCULTA_GUIDE.matchAll(/\bsculta_\w+/g)) assert.ok(relay.some(t=>t.name===name),name);
 });

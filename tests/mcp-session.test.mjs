@@ -58,6 +58,7 @@ test('relay tool session connects to an active Sculta device and disconnects', a
     params: { protocolVersion: '2025-03-26' }
   }), initRes);
   assert.equal(initRes.statusCode, 200);
+  assert.match(JSON.parse(initRes.body).result.instructions, /MAIN TOOLS[^]*sculta_controls[^]*sculta_control_use[^]*sculta_canvas_view/);
   const actualSession = initRes.headers['mcp-session-id'];
   assert.ok(actualSession);
 

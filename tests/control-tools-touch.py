@@ -29,6 +29,7 @@ with sync_playwright() as p:
         assert found, (search, panel); return found[0]
 
     access('read'); overview = call('controls'); print(overview['total'], 'controls in', len(overview['panels']), 'panels')
+    assert 'MAIN TOOLS' in overview['guide'] and page.evaluate("()=>document.querySelector('#mcp-guide').textContent") == overview['guide']
     assert overview['total'] > 1200 and not any(re.search('Connect an AI', k) for k in overview['panels'])
     # Every listed control, not just a search, stays clear of what belongs to the person.
     refs, at = [], 0

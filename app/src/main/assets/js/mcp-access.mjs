@@ -1,4 +1,4 @@
-import {SCULTA_TOOLS} from './mcp-tools.mjs';
+import {SCULTA_GUIDE,SCULTA_TOOLS} from './mcp-tools.mjs';
 import {sceneChanges,sceneToken} from './scene-changes.mjs';
 
 // Tools that leave the saved project as it was, so Rollback must keep the backup of the last real edit.
@@ -32,7 +32,7 @@ export function createAccess(api){
     const tool=SCULTA_TOOLS.find(t=>t.name===name);
     if(!tool) throw Error('Unknown Sculta tool.');
     validate(tool,input);
-    if(name==='sculta_capabilities') return {tools:SCULTA_TOOLS,access:api.mode(),rollback:available(),busy};
+    if(name==='sculta_capabilities') return {guide:SCULTA_GUIDE,tools:SCULTA_TOOLS,access:api.mode(),rollback:available(),busy};
     if(!local&&api.mode()==='off') throw Error('MCP access disabled.');
     if(busy) throw Error('MCP busy. Wait for the pending request.');
     busy=true;

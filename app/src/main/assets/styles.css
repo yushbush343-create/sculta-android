@@ -944,3 +944,4 @@ fieldset input, fieldset select { min-width:0; max-width:100%; box-sizing:border
 label > input[type=file] { max-width:100%; }
 #gap15-cache-seek { margin-inline:0; }
 input[aria-label="Enable adaptive sampling"] { min-width:24px; min-height:24px; }
+#mcp-guide { white-space:pre-wrap; overflow-wrap:anywhere; -webkit-user-select:text; user-select:text; }

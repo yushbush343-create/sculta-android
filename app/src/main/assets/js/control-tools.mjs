@@ -1,6 +1,7 @@
 // Lets a paired AI find and use the app's own controls, for features without a dedicated tool.
 // Every use passes the normal MCP gate: access mode, phone review, scene token and rollback.
 import {reveal} from './reveal.mjs';
+import {SCULTA_GUIDE} from './mcp-tools.mjs';
 
 export const CONTROL_TOOL_NAMES=['sculta_controls','sculta_control_use','sculta_canvas_view'];
 const CONTROLS='button,input,select,textarea,canvas',PAGE=40;
@@ -111,7 +112,7 @@ export async function runControlTool(name,args,granted){
     const all=collect(),dialog=topDialog(),open=dialog?{dialog:clean(dialog.getAttribute('aria-label')||dialog.querySelector('h1,h2,h3')?.textContent)||dialog.id}:{};
     if(!args.search&&!args.panel){
       const panels={};for(const c of all) panels[c.where]=(panels[c.where]??0)+1;
-      return {...open,total:all.length,panels};
+      return {guide:SCULTA_GUIDE,...open,total:all.length,panels};
     }
     const words=(args.search??'').toLowerCase().split(/\s+/).filter(Boolean),from=args.offset??0;
     const hits=all.filter(c=>(!args.panel||c.where.toLowerCase().includes(args.panel.toLowerCase()))&&words.every(w=>(c.name+' '+c.where+' '+c.e.id).toLowerCase().includes(w)));

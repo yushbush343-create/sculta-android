@@ -33,7 +33,7 @@ test('publishes the supported Sculta MCP tool catalogue', () => {
     'sculta_material_get',
     'sculta_material_set',
     'sculta_material_preset',
-    'sculta_undo', 'sculta_redo', 'sculta_capabilities', 'sculta_scene', 'sculta_select',
+    'sculta_undo', 'sculta_redo', 'sculta_controls', 'sculta_control_use', 'sculta_canvas_view', 'sculta_capabilities', 'sculta_scene', 'sculta_select',
     'sculta_transform', 'sculta_sculpt', 'sculta_paint',
     'sculta_surface_inspect','sculta_surface_preview','sculta_surface_uv','sculta_surface_apply',
     'sculta_surface_layer','sculta_surface_bake','sculta_surface_roblox','sculta_rig', 'sculta_pose',
@@ -42,7 +42,7 @@ test('publishes the supported Sculta MCP tool catalogue', () => {
     'sculta_cinematic_inspect','sculta_cinematic_set','sculta_cinematic_bake','sculta_roblox_animation_preflight',
     ...GAP7_MCP_TOOL_NAMES,
     'sculta_vfx_audio_presets', 'sculta_vfx_audio_get', 'sculta_vfx_audio_preset', 'sculta_vfx_audio_set', 'sculta_vfx_audio_measure', 'sculta_vfx_presets', 'sculta_vfx_get', 'sculta_vfx_add_preset', 'sculta_vfx_set', 'sculta_vfx_roblox',
-    'sculta_vfx_search', 'sculta_vfx_mix', 'sculta_vfx_tune', 'sculta_vfx_vary', 'sculta_vfx_emitters', 'sculta_vfx_emitter_update', 'sculta_vfx_emitter_duplicate', 'sculta_vfx_emitter_remove', 'sculta_vfx_show', 'sculta_add_text', 'sculta_add_tree', 'sculta_scatter', 'sculta_add_shape', 'sculta_draw', 'sculta_quick_motion', 'sculta_flipbook_get', 'sculta_flipbook_edit', 'sculta_flipbook_render', 'sculta_flipbook_to_scene', 'sculta_starter_models', 'sculta_add_starter_model', 'sculta_remesh', 'sculta_controls', 'sculta_control_use', 'sculta_canvas_view',
+    'sculta_vfx_search', 'sculta_vfx_mix', 'sculta_vfx_tune', 'sculta_vfx_vary', 'sculta_vfx_emitters', 'sculta_vfx_emitter_update', 'sculta_vfx_emitter_duplicate', 'sculta_vfx_emitter_remove', 'sculta_vfx_show', 'sculta_add_text', 'sculta_add_tree', 'sculta_scatter', 'sculta_add_shape', 'sculta_draw', 'sculta_quick_motion', 'sculta_flipbook_get', 'sculta_flipbook_edit', 'sculta_flipbook_render', 'sculta_flipbook_to_scene', 'sculta_starter_models', 'sculta_add_starter_model', 'sculta_remesh',
     "sculta_procedural_list_nodes","sculta_procedural_list_presets","sculta_procedural_get_graph","sculta_procedural_validate","sculta_procedural_metrics",
     ...AI_TOOL_NAMES
   ]);
